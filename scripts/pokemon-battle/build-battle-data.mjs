@@ -151,6 +151,7 @@ export async function build() {
     species[id] = {
       types: p.types.sort((a, b) => a.slot - b.slot).map((t) => t.type.name),
       weight: p.weight,
+      sd: s.name.replace(/[^a-z0-9]/g, ''),
       base: ['hp', 'attack', 'defense', 'special-attack', 'special-defense', 'speed'].map((n) => p.stats.find((x) => x.stat.name === n).base_stat),
       abilities: p.abilities.filter((a) => !a.is_hidden).sort((a, b) => a.slot - b.slot).map((a) => a.ability.name.replace(/-/g, '')),
       legendary: Boolean(s.is_legendary || s.is_mythical || ULTRA_BEASTS.has(id)),

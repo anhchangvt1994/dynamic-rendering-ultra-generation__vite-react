@@ -1,0 +1,72 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { activeOf } from '../engine/state.mjs'
+import { stepMut } from '../engine/turn.mjs'
+import { legalCommands } from '../engine/turn.mjs'
+import { createRng, nextInt } from '../engine/rng.mjs'
+import { A, B, duel, scripted } from '../engine/testkit.mjs'
+import { cellsOf, commandFromSelection, perspective, slotOf, targetCell } from './fieldView.mjs'
+
+test('a side has 15 cells, the Pokémon stands in its own, and slots mirror around the net', () => {
+  const s = duel()
+  const mine = cellsOf(s, 0, { selected: 'a' })
+  assert.equal(mine.length, 15)
+  assert.equal(mine.filter((c) => c.uid).length, 1)
+  assert.equal(mine.find((c) => c.uid).uid, 'a')
+  assert.equal(slotOf(0, 0), 4)
+  assert.equal(slotOf(0, 4), 0)
+  assert.equal(slotOf(1, 0), 5)
+  assert.equal(slotOf(1, 4), 9)
+})
+test('legal step cells are flagged for the selected Pokémon only, never off the grid or onto an ally', () => {
+  const s = duel({ mode: '2v2', extraA: [{}], extraB: [{}] })
+  A(s).pos = { lane: 0, col: 0 }
+  s.sides[0].team[1].pos = { lane: 1, col: 0 }
+  const cells = cellsOf(s, 0, { selected: 'a' })
+  const steps = cells.filter((c) => c.legalStep).map((c) => `${c.lane}:${c.col}`).sort()
+  assert.deepEqual(steps, ['0:1'], 'only one step down the field: the ally blocks lane 1 and the edge is the net')
+  assert.equal(cellsOf(s, 1, { selected: 'a' }).filter((c) => c.legalStep).length, 0)
+  A(s).energy = 5
+  assert.equal(cellsOf(s, 0, { selected: 'a' }).filter((c) => c.legalStep).length, 0, 'no energy, no steps')
+})
+test('danger cells are the lanes the opponent can shoot down', () => {
+  const s = duel()
+  const cells = cellsOf(s, 0, { selected: 'a' })
+  assert.ok(cells.filter((c) => c.lane === 1).every((c) => c.danger))
+  assert.ok(cells.filter((c) => c.lane !== 1).every((c) => !c.danger))
+  const calm = duel({ b: { moves: [{ id: 'tackle', energyCost: 8 }] } })
+  assert.ok(cellsOf(calm, 0, { selected: 'a' }).every((c) => !c.danger))
+})
+test('perspective: nearer lanes are bigger and column 0 sits next to the net', () => {
+  assert.ok(perspective(0, 2, 0).scale > perspective(0, 0, 0).scale)
+  assert.ok(Math.abs(perspective(0, 1, 0).x - 4.5) < Math.abs(perspective(4, 1, 0).x - 4.5))
+  assert.ok(Math.abs(perspective(0, 1, 1).x - 4.5) < Math.abs(perspective(4, 1, 1).x - 4.5))
+  assert.equal(perspective(2, 1, 0).x + perspective(2, 1, 1).x, 9, 'the two sides mirror each other')
+})
+test('targetCell is where a Pokémon would stand after a step', () => {
+  const s = duel()
+  assert.deepEqual(targetCell(A(s), 'left'), { lane: 0, col: 0 })
+  assert.deepEqual(targetCell(A(s), 'down'), { lane: 1, col: 1 })
+  assert.deepEqual(targetCell(A(s), 'stay'), { lane: 1, col: 0 })
+})
+test('every selection made from the legal lists is accepted by the engine', () => {
+  const rng = createRng(11)
+  for (let g = 0; g < 200; g++) {
+    const s = duel({ seed: g + 1, mode: '2v2', extraA: [{}], extraB: [{}] })
+    for (let t = 0; t < g % 5; t++) if (!s.over && s.phase === 'command') stepMut(s, scripted(s))
+    if (s.over || s.phase !== 'command') continue
+    const taken = new Set()
+    const cmds = activeOf(s, 0).map((c) => {
+      const l = legalCommands(s, c.uid)
+      const open = l.moves.filter((d) => {
+        const key = `${c.pos.lane + ({ left: -1, right: 1 }[d] ?? 0)}:${c.pos.col + ({ up: -1, down: 1 }[d] ?? 0)}`
+        return !taken.has(key)
+      })
+      const dir = open[nextInt(rng, open.length)] ?? 'stay'
+      taken.add(`${c.pos.lane + ({ left: -1, right: 1 }[dir] ?? 0)}:${c.pos.col + ({ up: -1, down: 1 }[dir] ?? 0)}`)
+      const stepOk = dir === 'stay' ? l.uses : l.stepUses
+      return commandFromSelection({ uid: c.uid, dir, use: stepOk[nextInt(rng, stepOk.length)] })
+    })
+    assert.doesNotThrow(() => stepMut(structuredClone(s), [...cmds, ...scripted(s).filter((c) => B(s) && c.uid.startsWith('b'))]), `game ${g}`)
+  }
+})

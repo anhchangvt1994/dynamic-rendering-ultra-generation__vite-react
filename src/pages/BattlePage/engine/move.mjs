@@ -105,6 +105,46 @@ const hitsFor = (state, move) => {
   return lo === 2 && hi === 5 ? MULTI[nextInt(state.rng, 8)] : lo + nextInt(state.rng, hi - lo + 1)
 }
 
+/** The damage one hit of `move` would do, for a given crit flag and random roll (0..15). Shared by play and by the previews. */
+export function calcDamage(state, user, move, t, sp, { crit, rand, spread = false }) {
+  const eff = move.struggle ? 1 : typeEffectiveness(move.type, t.types)
+  const off = move.cls === 'physical' ? 'atk' : 'spa'
+  const def = move.cls === 'physical' ? 'def' : 'spd'
+  const stages = runHook(state, 'modifyBoosts', { user, target: t, move, ob: user.boosts[off], db: t.boosts[def] }, [[t, 'target'], [user, 'user']])
+  let ob = stages.ob
+  let db = stages.db
+  if (crit) {
+    if (ob < 0) ob = 0
+    if (db > 0) db = 0
+  }
+  const atk = modifyStat(state, user, off, applyStage(user.stats[off], ob), { attacking: true, move, opponent: t })
+  let dfn = modifyStat(state, t, def, applyStage(t.stats[def], db), { attacking: false, move, opponent: user })
+  const dmod = defenseMod(state, t, move.cls)
+  if (dmod !== 4096) dfn = mod4096(dfn, dmod)
+  const bp = []
+  const terrain = terrainPowerMod(state, user, move.type)
+  if (terrain !== 4096) bp.push(terrain)
+  runHook(state, 'modifyBasePower', { user, target: t, move, mods: bp }, [[user, 'user'], [t, 'target']])
+  const power = bp.length ? mod4096(move.power, chain(bp)) : move.power
+  const stab = user.types.includes(move.type) ? runHook(state, 'modifyStab', { user, move, stab: 6144 }, [[user, 'self']]).stab : 4096
+  const other = [sp.dmg, terrainTargetMod(state, t, move), screenMod(state, t.side, move.cls, crit)].filter((n) => n !== 4096)
+  runHook(state, 'modifyDamage', { user, target: t, move, crit, effectiveness: eff, mods: other }, [[user, 'user'], [t, 'target']])
+  return computeDamage({
+    level: user.level,
+    power,
+    atk,
+    def: dfn,
+    rand,
+    crit,
+    stab,
+    effectiveness: eff,
+    burn: user.status === 'brn' && move.cls === 'physical' && move.id !== 'facade' && user.ability !== 'guts',
+    spread,
+    weather: weatherDamageMod(state, move.type),
+    other,
+  })
+}
+
 function damagingHit(state, user, move, t, sp, spread, events) {
   const eff = move.struggle ? 1 : typeEffectiveness(move.type, t.types)
   let dealt = 0
@@ -115,41 +155,7 @@ function damagingHit(state, user, move, t, sp, spread, events) {
     else if (move.fixed != null) d = damageTo(state, t, move.fixed === 'level' ? user.level : move.fixed, events, { by: user.uid, effectiveness: eff })
     else {
       const crit = move.willCrit || rollCrit(state.rng, critStage(move, user, state))
-      const off = move.cls === 'physical' ? 'atk' : 'spa'
-      const def = move.cls === 'physical' ? 'def' : 'spd'
-      const stages = runHook(state, 'modifyBoosts', { user, target: t, move, ob: user.boosts[off], db: t.boosts[def] }, [[t, 'target'], [user, 'user']])
-      let ob = stages.ob
-      let db = stages.db
-      if (crit) {
-        if (ob < 0) ob = 0
-        if (db > 0) db = 0
-      }
-      const atk = modifyStat(state, user, off, applyStage(user.stats[off], ob), { attacking: true, move, opponent: t })
-      let dfn = modifyStat(state, t, def, applyStage(t.stats[def], db), { attacking: false, move, opponent: user })
-      const dmod = defenseMod(state, t, move.cls)
-      if (dmod !== 4096) dfn = mod4096(dfn, dmod)
-      const bp = []
-      const terrain = terrainPowerMod(state, user, move.type)
-      if (terrain !== 4096) bp.push(terrain)
-      runHook(state, 'modifyBasePower', { user, target: t, move, mods: bp }, [[user, 'user'], [t, 'target']])
-      const power = bp.length ? mod4096(move.power, chain(bp)) : move.power
-      const stab = user.types.includes(move.type) ? runHook(state, 'modifyStab', { user, move, stab: 6144 }, [[user, 'self']]).stab : 4096
-      const other = [sp.dmg, terrainTargetMod(state, t, move), screenMod(state, t.side, move.cls, crit)].filter((n) => n !== 4096)
-      runHook(state, 'modifyDamage', { user, target: t, move, crit, effectiveness: eff, mods: other }, [[user, 'user'], [t, 'target']])
-      const amount = computeDamage({
-        level: user.level,
-        power,
-        atk,
-        def: dfn,
-        rand: nextInt(state.rng, 16),
-        crit,
-        stab,
-        effectiveness: eff,
-        burn: user.status === 'brn' && move.cls === 'physical' && move.id !== 'facade' && user.ability !== 'guts',
-        spread,
-        weather: weatherDamageMod(state, move.type),
-        other,
-      })
+      const amount = calcDamage(state, user, move, t, sp, { crit, rand: nextInt(state.rng, 16), spread })
       d = damageTo(state, t, amount, events, { by: user.uid, crit, effectiveness: eff })
     }
     dealt += d

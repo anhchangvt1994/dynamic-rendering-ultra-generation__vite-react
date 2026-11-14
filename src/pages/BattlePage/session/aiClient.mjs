@@ -1,0 +1,83 @@
+import { chooseCommands } from '../ai/search.mjs'
+import { commandsForSide } from '../ai/policy.mjs'
+import { estimateWinrate } from '../ai/winrate.mjs'
+
+/**
+ * Talks to the AI Worker with a deadline. `worker` is anything with postMessage and an onmessage slot (or null:
+ * everything then runs here). A slow, failing or missing worker never leaves the UI waiting: after `deadlineMs`
+ * the choice is made right here by the cheap one-ply policy.
+ */
+export function createAiClient({ worker = null, deadlineMs = 1200 } = {}) {
+  let next = 1
+  const waiting = new Map()
+  if (worker) {
+    worker.onmessage = (e) => {
+      const r = e.data
+      const w = waiting.get(r?.id)
+      if (!w) return
+      waiting.delete(r.id)
+      w(r)
+    }
+    worker.onerror = () => {
+      for (const [id, w] of waiting) {
+        waiting.delete(id)
+        w({ type: 'error' })
+      }
+    }
+  }
+  const ask = (request) =>
+    new Promise((resolve) => {
+      const id = next++
+      const timer = setTimeout(() => {
+        waiting.delete(id)
+        resolve({ type: 'timeout' })
+      }, deadlineMs)
+      waiting.set(id, (r) => {
+        clearTimeout(timer)
+        resolve(r)
+      })
+      try {
+        worker.postMessage({ ...request, id })
+      } catch {
+        waiting.delete(id)
+        clearTimeout(timer)
+        resolve({ type: 'error' })
+      }
+    })
+
+  return {
+    /** Commands for `side`: the Worker's searched answer, else the one-ply policy. */
+    async choose(state, side, opts = {}) {
+      if (worker) {
+        const r = await ask({ type: 'choose', state, side, opts })
+        if (r.type === 'commands') return { commands: r.commands, source: 'worker' }
+      } else {
+        try {
+          return { commands: chooseCommands(state, side, opts), source: 'local' }
+        } catch {
+          /* fall through */
+        }
+      }
+      return { commands: commandsForSide(state, side), source: 'fallback' }
+    },
+    /** Win-rate estimate, or null when it could not be had in time (the bar then stays where it was). */
+    async winrate(state, { games = 150, seed = 1 } = {}) {
+      if (worker) {
+        const r = await ask({ type: 'winrate', state, games, seed })
+        return r.type === 'winrate' ? { p0: r.p0, p1: r.p1, draws: r.draws } : null
+      }
+      try {
+        return estimateWinrate(state, { games, seed })
+      } catch {
+        return null
+      }
+    },
+    dispose() {
+      for (const [id, w] of waiting) {
+        waiting.delete(id)
+        w({ type: 'error' })
+      }
+      worker?.terminate?.()
+    },
+  }
+}
