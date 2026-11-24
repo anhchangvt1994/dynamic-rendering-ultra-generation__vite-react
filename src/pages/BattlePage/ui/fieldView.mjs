@@ -43,7 +43,9 @@ export function pathTo(state, uid, cell) {
 export function cellsOf(state, side, { selected = null, positions = null } = {}) {
   const me = selected ? findCombatant(state, selected) : null
   const reach = new Map()
-  if (me && me.side === side) for (const p of legalPaths(state, me)) {
+  // asleep or frozen: the Pokémon loses the turn, so no cell is offered
+  const stuck = me && (me.statuses?.slp != null || me.statuses?.frz != null)
+  if (me && me.side === side && !stuck) for (const p of legalPaths(state, me)) {
     const e = cellAfterPath(me.pos, p)
     const k = `${e.lane}:${e.col}`
     if (!reach.has(k) || reach.get(k) > p.length) reach.set(k, p.length)

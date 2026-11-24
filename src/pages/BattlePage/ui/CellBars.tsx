@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { STUCK_LABEL } from './cellPreview.mjs'
 
 // side by side the net is to the right of the player's court; stacked on a phone it is above it
 export const arrowsFor = (stacked: boolean): Record<string, string> => (stacked ? { up: '↑', down: '↓', left: '←', right: '→' } : { up: '→', down: '←', left: '↑', right: '↓' })
@@ -25,9 +26,13 @@ const CellBars = memo(function CellBars({ p, stacked = false }: { p: any; stacke
       <span className="bt-cb-arrow">{arrow}</span>
       {p.deal ? <i className="bt-cb-deal" style={{ ['--pct' as string]: `${p.deal.pct}%` }} /> : fx ? <span className="bt-cb-fx">{fx}</span> : <i className="bt-cb-gap" />}
       <i className="bt-cb-take" style={{ ['--pct' as string]: `${p.take.pct}%` }} />
-      {p.stuck && <span className="bt-cb-lock">🔒{p.stuck.chance === 100 ? '' : ` ${p.stuck.chance}%`}</span>}
-      {!p.affordable && <span className="bt-cb-lock">⚡</span>}
-      {p.allyHere && <span className="bt-cb-lock">⚠</span>}
+      {(p.stuck || !p.affordable || p.allyHere) && (
+        <span className="bt-cb-badges">
+          {p.stuck && <span className="bt-cb-lock">🔒 {p.stuck.chance === 100 ? (STUCK_LABEL as any)[p.stuck.reason] ?? '' : `${p.stuck.chance}%`}</span>}
+          {!p.affordable && <span className="bt-cb-lock">⚡</span>}
+          {p.allyHere && <span className="bt-cb-lock">⚠</span>}
+        </span>
+      )}
     </span>
   )
 })

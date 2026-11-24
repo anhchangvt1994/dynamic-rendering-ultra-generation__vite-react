@@ -210,7 +210,8 @@ export function stepMut(state, commands) {
       continue
     }
     const path = normalizePath(cmd.move)
-    if (cmd.use) state.plans[c.uid] = cmd.use.move
+    // a recharging Pokémon plans nothing (Sucker Punch must see that)
+    if (cmd.use && !c.volatile.recharge) state.plans[c.uid] = cmd.use.move
     // one action per Pokémon: it checks what holds it back, walks, then uses its move, before the next one acts
     actions.push({ uid: c.uid, phase: 0, priority: cmd.use ? movePriority(state, c, getMove(cmd.use.move)) : 0, path, use: cmd.use ?? null })
   }

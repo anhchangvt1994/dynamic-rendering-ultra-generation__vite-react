@@ -16,12 +16,13 @@ const moveName = (id) => (id === 'struggle' ? 'Struggle' : MOVES[id]?.name ?? id
  * Battle-log entries for a turn's events, one per action (in the same split the beat timeline uses), plus one
  * "Cuối lượt" entry per Pokémon for the end-of-turn effects.
  */
-export function logEntries(events, { nameOf, sideOf }) {
+export function logEntries(events, { nameOf, sideOf, turn: lastTurn = 0 }) {
   const acts = actOf(events)
   const out = []
   const byAct = new Map()
   const ends = new Map()
-  let turn = 0
+  // a replacement batch has no turn event: it belongs to the turn that made it
+  let turn = lastTurn
   let residual = false
   let first = { 0: true, 1: true }
   let selfHitPending = null
@@ -82,7 +83,15 @@ export function logEntries(events, { nameOf, sideOf }) {
       case 'status': entry(i, e, residual ? e.uid : (byAct.get(acts[i])?.uid ?? e.uid)).lines.push({ icon: '☠️', text: `${nameOf(e.uid)} bị ${STATUS[e.status] ?? e.status}`, tone: 'down' }); break
       case 'cure': { const x = entry(i, e, residual ? e.uid : (byAct.get(acts[i])?.uid ?? e.uid)); x.lines.push({ icon: '✨', text: `${x.uid !== e.uid ? `${nameOf(e.uid)}: ` : ''}Hết ${STATUS[e.status] ?? e.status}`, tone: 'up', source: e.source?.kind === 'move' || e.source?.kind === 'item' ? sourceLabel(e.source) : undefined }); break }
       case 'faint': entry(i, e, residual ? e.uid : (byAct.get(acts[i])?.uid ?? e.uid)).lines.push({ icon: '💀', text: `${nameOf(e.uid)} gục ngã`, tone: 'dmg' }); break
-      case 'switchIn': if (turn > 0) entry(i, e, e.uid).lines.push({ icon: '🔄', text: `${nameOf(e.uid)} vào sân` }); break
+      case 'switchIn': {
+        if (turn <= 0) break
+        // a Pokémon coming in after the end of turn is its own action, not part of "Cuối lượt"
+        const was = residual
+        residual = false
+        entry(i, e, e.uid).lines.push({ icon: '🔄', text: `${nameOf(e.uid)} vào sân` })
+        residual = was
+        break
+      }
       default: break
     }
   }

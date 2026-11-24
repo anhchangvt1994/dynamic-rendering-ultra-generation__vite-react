@@ -71,7 +71,9 @@ export function previewMove(state, uid, use, dir = 'stay') {
       const v = move.fixed === 'level' ? c.level : move.fixed
       out.expected = { min: v, max: v }
     } else if (out.effectiveness > 0) {
-      const at = (rand) => calcDamage(state, moved, move, target, sp, { crit: false, rand })
+      // a spread move hitting two or more is weakened ×0.75, exactly as the engine decides it
+      const spread = SPREAD_TARGETS.has(move.target) && spreadCount(state, c, move) >= 2
+      const at = (rand) => calcDamage(state, moved, move, target, sp, { crit: false, rand, spread })
       const [lo, hi] = move.multihit ?? [1, 1]
       out.expected = { min: at(15) * lo, max: at(0) * hi }
     } else out.expected = { min: 0, max: 0 }
@@ -100,18 +102,23 @@ export function previewMove(state, uid, use, dir = 'stay') {
 }
 
 const SPREAD_TARGETS = new Set(['allAdjacentFoes', 'allAdjacent', 'all', 'foeSide'])
+// how many the engine strikes with a spread move (pickTargets): every foe, plus the user's partners for allAdjacent
+const spreadCount = (state, user, move) => activeOf(state, 1 - user.side).filter((f) => !f.fainted).length + (move.target === 'allAdjacent' ? activeOf(state, user.side).filter((a) => a.uid !== user.uid && !a.fainted).length : 0)
 /** Foes other than the target that the move also reaches: everyone for a spread move, the ones behind for a straight shot (pierce). */
 function othersHit(state, user, move, target, from) {
   const range = (t, mul = 1) => {
     const sp = spatialFactors(move, user, t, { aim: t.pos, from })
     if (sp.outOfReach || moveEffectiveness(state, move, t) === 0) return null
-    const at = (rand) => Math.floor(calcDamage(state, user, move, t, sp, { crit: false, rand, spread: true }) * mul)
+    const spread = SPREAD_TARGETS.has(move.target) && spreadCount(state, user, move) >= 2
+    const at = (rand) => Math.floor(calcDamage(state, user, move, t, sp, { crit: false, rand, spread }) * mul)
     const [lo, hi] = move.multihit ?? [1, 1]
     return { min: at(15) * lo, max: at(0) * hi }
   }
   const out = []
   if (SPREAD_TARGETS.has(move.target)) {
     for (const t of activeOf(state, target.side)) if (t.uid !== target.uid && !t.fainted) { const r = range(t); if (r) out.push({ uid: t.uid, ...r, pierce: false }) }
+    // Earthquake, Surf, Discharge… also strike the user's own partners
+    if (move.target === 'allAdjacent') for (const t of activeOf(state, user.side)) if (t.uid !== user.uid && !t.fainted) { const r = range(t); if (r) out.push({ uid: t.uid, ...r, pierce: false, ally: true }) }
   } else if (move.spatial === 'line' || move.spatial === 'long') {
     const share = pierceFactor(state, user, move, target, false)
     if (share > 0) for (const t of behindInLane(state, target)) { const r = range(t, share); if (r && r.max > 0) out.push({ uid: t.uid, ...r, pierce: true }) }

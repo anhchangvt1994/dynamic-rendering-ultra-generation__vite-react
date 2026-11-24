@@ -76,7 +76,7 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
     const timeline = beatsFromEvents(events, { positions, nameOf })
     release(Infinity)
     const sideOf = (uid: string) => session.state.sides.findIndex((s: any) => s.team.some((m: any) => m.uid === uid))
-    queued.current = logEntries(events, { nameOf, sideOf })
+    queued.current = logEntries(events, { nameOf, sideOf, turn: session.turn })
     player.current?.skip()
     player.current = createPlayer(timeline, { reduced: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches })
     const next = { before, after: clone(session.state), display: snapshotOf(before) }

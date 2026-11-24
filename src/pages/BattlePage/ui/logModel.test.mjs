@@ -83,3 +83,17 @@ test('a heal or cure on another Pokémon inside an action names that Pokémon', 
   assert.match(e.lines[1].text, /^B/)
   assert.match(e.lines[2].text, /^B/)
 })
+
+// --- deferred minors ---
+test('a replacement batch (no turn event) logs who came in, under the last turn', () => {
+  const list = logEntries([{ t: 'switchIn', uid: 'a2' }], { nameOf: (u) => u.toUpperCase(), sideOf: () => 0, turn: 4 })
+  assert.equal(list.length, 1)
+  assert.equal(list[0].turn, 4)
+  assert.match(list[0].lines[0].text, /A2 vào sân/)
+})
+test('an AI replacement after the end of turn is its own entry, not "Cuối lượt"', () => {
+  const ev = [{ t: 'turn', n: 2 }, { t: 'residual', turn: 2 }, { t: 'damage', uid: 'b', amount: 5, cause: 'burn', source: { kind: 'status', id: 'brn' } }, { t: 'faint', uid: 'b' }, { t: 'switchIn', uid: 'b2' }]
+  const list = logEntries(ev, { nameOf: (u) => u.toUpperCase(), sideOf: (u) => (u.startsWith('a') ? 0 : 1) })
+  const sw = list.find((x) => x.uid === 'b2')
+  assert.ok(sw && sw.kind === 'action' && sw.title === 'B2')
+})

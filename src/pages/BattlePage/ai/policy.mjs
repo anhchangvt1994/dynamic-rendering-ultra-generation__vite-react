@@ -94,7 +94,7 @@ export function rankCommands(state, uid) {
       let gain = 0
       if (use) {
         const move = getMove(use.move)
-        if (!move.struggle && dir !== 'stay' && left < (me.moves.find((m) => m.id === move.id)?.energyCost ?? 0)) continue
+        if (!move.struggle && !legal.fixed && dir !== 'stay' && left < (me.moves.find((m) => m.id === move.id)?.energyCost ?? 0)) continue
         const target = use.target ? findCombatant(state, use.target) : null
         if (move.cls === 'status') gain = statusValue(me, move, target)
         else if (target) {

@@ -4,6 +4,7 @@ import { applyStage } from './math.mjs'
 import { getMove } from './move.mjs'
 import { chance, nextInt, shuffle } from './rng.mjs'
 import { activeOf } from './state.mjs'
+import { src, withSource } from './source.mjs'
 import { hasStatus } from './statuses.mjs'
 
 /** Odds (%) of what holds a Pokémon back; project rules, not the official ones. */
@@ -39,29 +40,30 @@ export function gate(state, c, { path = [], use = null } = {}, events) {
   const out = { step: path.length > 0, move: Boolean(use) }
   if (!out.step && !out.move) return out
   const move = use ? getMove(use.move) : null
-  if (c.volatile.recharge) {
-    delete c.volatile.recharge
-    if (out.move) lose(c, 'move', 'recharge', events)
-    out.move = false
-  }
+  // a recharge only explains the turn when nothing bigger (sleep, freeze…) already does
+  const recharging = Boolean(c.volatile.recharge)
+  delete c.volatile.recharge
+  if (recharging) out.move = false
   if (hasStatus(c, 'slp')) {
-    if (move?.id === 'sleep-talk' && out.move) return { step: false, move: true }
-    lose(c, 'turn', 'slp', events)
-    return { step: false, move: false }
-  }
-  if (hasStatus(c, 'frz')) {
-    if (move?.flags.includes('defrost') && out.move) {
-      cureStatus(c, events, 'frz')
-      return { step: false, move: true }
+    if (!(move?.id === 'sleep-talk' && out.move)) {
+      lose(c, 'turn', 'slp', events)
+      return { step: false, move: false }
     }
-    lose(c, 'turn', 'frz', events)
-    return { step: false, move: false }
+    out.step = false // Sleep Talk is a move, not a walk; the rolls below still apply
+  } else if (hasStatus(c, 'frz')) {
+    if (!(move?.flags.includes('defrost') && out.move)) {
+      lose(c, 'turn', 'frz', events)
+      return { step: false, move: false }
+    }
+    withSource(src('move', move.id), () => cureStatus(c, events, 'frz'))
+    out.step = false
   }
   if (hasStatus(c, 'par') && chance(state.rng, GATE.par, 100)) {
     lose(c, 'turn', 'par', events)
     return { step: false, move: false }
   }
-  if (c.volatile.flinch) {
+  // a flinch landed earlier this same turn waits for the next one
+  if (c.volatile.flinch && c.volatile.flinchTurn !== state.turn) {
     const r = nextInt(state.rng, 100)
     if (r < GATE.flinchLose) {
       lose(c, 'turn', 'flinch', events)
@@ -81,5 +83,6 @@ export function gate(state, c, { path = [], use = null } = {}, events) {
     out.step = false
   }
   if (c.fainted) return { step: false, move: false }
+  if (recharging && use) lose(c, 'move', 'recharge', events)
   return out
 }

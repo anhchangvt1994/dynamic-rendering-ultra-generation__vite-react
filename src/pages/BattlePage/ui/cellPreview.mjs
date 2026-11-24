@@ -3,7 +3,7 @@ import { cellAfterPath, legalPaths } from '../engine/grid.mjs'
 import { pathCost } from '../engine/mobility.mjs'
 import { incoming, previewMove } from '../engine/preview.mjs'
 import { activeOf, findCombatant } from '../engine/state.mjs'
-import { isSelfTarget } from '../engine/turn.mjs'
+import { isSelfTarget, legalCommands } from '../engine/turn.mjs'
 import { pathTo } from './fieldView.mjs'
 
 /** One sentence per cell; `{x}` slots are filled by the screen with names. */
@@ -47,6 +47,7 @@ export function cellPreviews(state, uid, { move = null, target = null } = {}) {
   const self = data ? isSelfTarget(data) : false
   const ends = new Map([[key(c.pos), []]])
   const stuckAll = incoming(state, uid, []).stuck?.chance === 100
+  const legal = legalCommands(state, uid)
   if (!stuckAll) for (const p of legalPaths(state, c)) {
     const k = key(cellAfterPath(c.pos, p))
     if (!ends.has(k)) ends.set(k, pathTo(state, uid, cellAfterPath(c.pos, p)))
@@ -57,7 +58,8 @@ export function cellPreviews(state, uid, { move = null, target = null } = {}) {
     const end = cellAfterPath(c.pos, path)
     const cell = {
       path, steps: path.length, energy: pathCost(state, c, path),
-      affordable: pv ? pv.affordable : c.energy >= pathCost(state, c, path),
+      // a fixed move (charging, locked, recharge) is free: only the walk costs
+      affordable: legal.fixed ? c.energy >= pathCost(state, c, path) : pv ? pv.affordable : c.energy >= pathCost(state, c, path),
       target: aim?.uid ?? null,
       deal: !stuckAll && pv?.expected && data?.cls !== 'status' && aim ? { min: pv.expected.min, max: pv.expected.max, pct: pct(pv.expected.max, aim.hp) } : null,
       effects: stuckAll ? [] : pv?.effects ?? [], others: pv?.others ?? [], note: pv?.note ?? null,

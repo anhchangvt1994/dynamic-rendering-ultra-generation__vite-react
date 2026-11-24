@@ -56,3 +56,25 @@ test('fieldEffects lists weather, terrain, trick room, screens and tailwind with
   for (const f of fieldEffects(s)) assert.ok(f.label && f.icon)
   assert.match(field, /bt-fieldfx/)
 })
+
+// --- deferred minors (UI) ---
+const bars = readFileSync(new URL('./CellBars.tsx', import.meta.url), 'utf8')
+const detail = readFileSync(new URL('./CellDetail.tsx', import.meta.url), 'utf8')
+const logUi = readFileSync(new URL('./BattleLog.tsx', import.meta.url), 'utf8')
+test('cell badges sit in one row container, never stacked on the same spot', () => {
+  assert.match(bars, /className="bt-cb-badges"/)
+  assert.match(css, /\.bt-cb-badges\s*\{[^}]*display:\s*flex/s)
+})
+test('a 100% stuck cell names the status ("🔒 Ngủ")', async () => {
+  assert.match(bars, /STUCK_LABEL/)
+})
+test('the detail strip names every extra foe hit, one per line', () => {
+  assert.match(detail, /p\.others\.map/)
+  assert.match(css, /\.bt-cd-others/)
+})
+test('the log only follows new entries while the reader is at the bottom', () => {
+  assert.match(logUi, /atBottom/)
+})
+test('with the order panel open, tapping a living ally opens its orders instead of walking into it', () => {
+  assert.match(sheet, /cell\.uid !== unit\.uid[^\n]*openFor\(cell\.uid\)/)
+})

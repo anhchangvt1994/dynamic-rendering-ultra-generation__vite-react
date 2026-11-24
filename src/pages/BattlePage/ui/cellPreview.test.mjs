@@ -99,3 +99,10 @@ test('asleep or frozen: no green bar, no effects', () => {
     assert.deepEqual(p.effects, [])
   }
 })
+test('a fixed move (charging, locked) is free: no cell is marked short of energy', () => {
+  const s = duel({ a: { moves: [{ id: 'solar-beam', energyCost: 10 }] } })
+  s.started = true
+  A(s).volatile.charging = { move: 'solar-beam', target: 'b' }
+  A(s).energy = 22
+  for (const p of cellPreviews(s, 'a', { move: 'solar-beam', target: 'b' }).values()) assert.equal(p.affordable, true, p.path.join())
+})

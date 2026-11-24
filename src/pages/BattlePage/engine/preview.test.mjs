@@ -253,3 +253,10 @@ test('a straight shot aimed at a foe behind another foe: the front takes the hit
   assert.ok(front && !front.pierce && front.max > p.expected.max, JSON.stringify(p.others))
   assert.equal(p.pierced, true)
 })
+test('others: the main number and the other foes use the same spread rule; an Earthquake lists the hit ally too', () => {
+  const s = duel({ mode: '2v2', extraA: [{}], extraB: [{}] })
+  const p = previewMove(s, 'a', { move: 'earthquake', target: 'b' })
+  const b2 = p.others.find((o) => o.uid === 'b2')
+  assert.equal(b2.max, p.expected.max, 'twin foes with equal stats take the same')
+  assert.ok(p.others.some((o) => o.uid === 'a2' && o.ally))
+})

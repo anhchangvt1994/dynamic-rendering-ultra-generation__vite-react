@@ -243,6 +243,7 @@ export default function GameSheet({ encounter, seed, onResult }: { encounter: an
       <Field state={view} display={{ ...display, active: view.sides.map((s: any) => s.active) }} cells={cells} selected={popup ? selected : null} targeted={choice.target} ordered={ordered} stepMotion={stepMotion} anims={anims} surface={arena.surface} onCell={(cell) => {
         if (b.phase !== 'choose') return
         if (cell.side === 0 && cell.uid && unit && popup && cell.uid === unit.uid) choosePath([])
+        else if (cell.side === 0 && cell.uid && unit && cell.uid !== unit.uid && !display.fainted?.[cell.uid]) openFor(cell.uid)
         else if (cell.side === 0 && cell.uid && !(popup && previews?.has(`${cell.lane}:${cell.col}`))) openFor(cell.uid)
         else if (cell.side === 0 && previews?.has(`${cell.lane}:${cell.col}`) && unit && popup) {
           const path = pathTo(view, unit.uid, cell)

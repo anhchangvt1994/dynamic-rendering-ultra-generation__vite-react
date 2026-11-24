@@ -122,3 +122,8 @@ test('a fast Pokémon in a corner only gets two-step cells inside the grid; an a
   assert.equal(ally.allyHere, true)
   assert.equal(ally.steps, 1)
 })
+test('an asleep or frozen Pokémon has no steppable cells on the field', () => {
+  const s = duel()
+  A(s).statuses.slp = 3
+  assert.equal(cellsOf(s, 0, { selected: 'a' }).filter((c) => c.legalStep).length, 0)
+})

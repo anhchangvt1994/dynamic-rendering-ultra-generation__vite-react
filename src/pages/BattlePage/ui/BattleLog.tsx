@@ -26,7 +26,9 @@ export default function BattleLog({ entries, speciesOf, filter, onFilter, onClos
     return () => { document.removeEventListener('keydown', onKey); prev?.focus?.() }
   }, [onClose])
   const shown = filterEntries(entries, filter)
-  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }) }, [shown.length])
+  // follow new entries only while the reader is at the bottom; scrolling up to read stays put
+  const atBottom = useRef(true)
+  useEffect(() => { if (atBottom.current) list.current?.scrollTo({ top: list.current.scrollHeight }) }, [shown.length])
   let lastTurn = -1
   return (
     <>
@@ -39,7 +41,7 @@ export default function BattleLog({ entries, speciesOf, filter, onFilter, onClos
         <div className="bt-log-filters" role="group" aria-label="Lọc">
           {FILTERS.map(([k, label]) => <button key={k} type="button" className="bt-log-chip" aria-pressed={filter === k} onClick={() => onFilter(k)}>{label}</button>)}
         </div>
-        <div ref={list} className="bt-log-list" aria-live="polite">
+        <div ref={list} className="bt-log-list" aria-live="polite" onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24 }}>
           {!shown.length && <p className="bt-log-empty">Chưa có diễn biến nào.</p>}
           {shown.map((x, i) => {
             const sep = x.turn !== lastTurn

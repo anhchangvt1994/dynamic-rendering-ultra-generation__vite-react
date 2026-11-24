@@ -91,3 +91,51 @@ test('paralysed, flinched and confused at once: at most one blocked turn or self
     assert.ok(n <= 1, `seed ${seed}: ${n}`)
   }
 })
+
+// --- deferred minors ---
+import { rankCommands } from '../ai/policy.mjs'
+test('recharging and asleep: one blocked event for the turn, not two', () => {
+  const s = open(duel())
+  A(s).volatile.recharge = 1
+  A(s).statuses.slp = 3
+  const ev = stepMut(s, [{ uid: 'a', use: { move: 'tackle', target: 'b' } }, { uid: 'b' }])
+  assert.equal(ev.filter((e) => e.t === 'blocked' && e.uid === 'a').length, 1)
+  assert.ok(has(ev, 'blocked', { uid: 'a', what: 'turn', reason: 'slp' }))
+})
+test('Sleep Talk and a defrost move still face paralysis, flinch and confusion; neither walks', () => {
+  let par = 0
+  for (let seed = 1; seed <= 300; seed++) {
+    const s = open(duel({ seed, a: { moves: mvs(['tackle', 'sleep-talk']) } }))
+    A(s).statuses = { slp: 3, par: 5 }
+    const ev = stepMut(s, [{ uid: 'a', move: 'left', use: { move: 'sleep-talk', target: null } }, { uid: 'b' }])
+    if (has(ev, 'blocked', { uid: 'a', what: 'turn', reason: 'par' })) par++
+    assert.ok(!has(ev, 'step', { uid: 'a' }))
+  }
+  assert.ok(par > 40 && par < 110, String(par))
+})
+test('a defrost cure is credited to the move that thawed it', () => {
+  const s = open(duel({ a: { moves: mvs(['flame-wheel']) } }))
+  A(s).statuses.frz = 3
+  const ev = stepMut(s, [{ uid: 'a', use: { move: 'flame-wheel', target: 'b' } }, { uid: 'b' }])
+  assert.deepEqual(ev.find((e) => e.t === 'cure' && e.status === 'frz').source, { kind: 'move', id: 'flame-wheel' })
+})
+test('a flinch landed this turn is not rolled again this turn: n turns of rolls in all', () => {
+  const s = open(duel())
+  B(s).volatile.flinch = 3
+  B(s).volatile.flinchTurn = s.turn + 1
+  const ev = stepMut(s, [{ uid: 'a' }, { uid: 'b', use: { move: 'tackle', target: 'a' } }])
+  assert.ok(!ev.some((e) => e.uid === 'b' && (e.t === 'selfHit' || (e.t === 'blocked' && e.reason === 'flinch'))))
+  assert.equal(B(s).volatile.flinch, 3)
+})
+test('Sucker Punch fails against a recharging foe', () => {
+  const s = open(duel({ a: { moves: mvs(['sucker-punch']) } }))
+  B(s).volatile.recharge = 1
+  const ev = stepMut(s, [{ uid: 'a', use: { move: 'sucker-punch', target: 'b' } }, { uid: 'b', use: { move: B(s).moves[0].id, target: 'a' } }])
+  assert.ok(has(ev, 'fail', { uid: 'a', reason: 'suckerPunch' }))
+})
+test('the AI may walk during a charge or lock turn (the fixed move is free)', () => {
+  const s = open(duel({ a: { moves: mvs(['solar-beam']) } }))
+  A(s).volatile.charging = { move: 'solar-beam', target: 'b' }
+  A(s).energy = 25
+  assert.ok(rankCommands(s, 'a').some((r) => r.cmd.move !== 'stay'))
+})

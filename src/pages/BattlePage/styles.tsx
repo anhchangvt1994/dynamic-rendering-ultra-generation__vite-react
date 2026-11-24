@@ -5314,10 +5314,14 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
     white-space: nowrap;
     overflow: visible;
   }
-  .bt-cb-lock {
+  .bt-cb-badges {
     position: absolute;
     top: calc(100% + 2px);
     right: 0;
+    display: flex;
+    gap: 2px;
+  }
+  .bt-cb-lock {
     padding: 1px 4px;
     border-radius: 6px;
     background: #111827;
@@ -5340,7 +5344,7 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
   /* S2: the picked cell's estimate, three fixed lines */
   .bt-cd {
     display: grid;
-    grid-template-rows: repeat(3, 1.4em);
+    grid-template-rows: repeat(3, 1.4em) auto;
     gap: 2px;
     padding: 8px 10px;
     border: 2.5px solid var(--ink);
@@ -5677,5 +5681,20 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
   }
   .bt-fieldfx li[data-side='1'] {
     border-color: rgb(239, 83, 80);
+  }
+
+  .bt-cd-others {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 1px;
+    font-size: 11px;
+    color: #374151;
+  }
+  .bt-cd-others li {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 `
