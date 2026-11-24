@@ -120,9 +120,11 @@ const localStatus = () => {
   }
 } // localStatus
 
-const startLocal = () =>
+const START_ATTEMPTS = 4
+const START_RETRY_DELAY = 5000
+
+const startLocalOnce = () =>
   new Promise((resolve, reject) => {
-    log('Starting the local stack (the first run downloads its images)...')
     const child = spawn(CLI, ['start'], { cwd: ROOT, stdio: 'inherit' })
     child.once('error', reject)
     child.once('close', (code) =>
@@ -131,6 +133,23 @@ const startLocal = () =>
         : reject(new Error(`supabase start exited with code ${code}`))
     )
   })
+
+// NOTE - Right after the VM boots, containers are still restarting and
+// supabase start fails with "container is not ready: starting": retry
+const startLocal = async () => {
+  log('Starting the local stack (the first run downloads its images)...')
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await startLocalOnce()
+    } catch (err) {
+      if (attempt >= START_ATTEMPTS) throw err
+      log(
+        `${err.message}; containers may still be starting, retrying (${attempt}/${START_ATTEMPTS - 1})...`
+      )
+      await new Promise((res) => setTimeout(res, START_RETRY_DELAY))
+    }
+  }
+} // startLocal
 
 const waitForHealth = async (url, key) => {
   const startTime = Date.now()
