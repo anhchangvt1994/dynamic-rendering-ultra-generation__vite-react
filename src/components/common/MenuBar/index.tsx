@@ -69,6 +69,12 @@ const MenuBar = ({ isOpen, onClose }: MenuBarProps) => {
       path: '/ban-do',
     },
     {
+      title: 'Đối kháng',
+      id: 'BattlePage',
+      icon: 'battle',
+      path: '/doi-khang',
+    },
+    {
       title: 'So sánh Pokémon',
       id: 'ComparePage',
       icon: 'compare',

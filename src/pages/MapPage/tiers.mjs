@@ -1,4 +1,5 @@
 import { metaOf } from './data/species-meta.mjs'
+import { encounterScoreOf } from './data/encounter-score.mjs'
 
 // Relative spawn weight of each rarity tier.
 export const WEIGHTS = {
@@ -22,8 +23,10 @@ export function tierOf(id) {
   if (meta.flag === 2) return 'mythical'
   if (meta.flag === 1) return 'legendary'
   if (PSEUDO.includes(Number(id))) return 'pseudo'
-  if (meta.capture >= 190) return 'common'
-  if (meta.capture >= 120) return 'uncommon'
-  if (meta.capture >= 45) return 'rare'
+  // how widely and how often PokéAPI lists the species in the wild (not its capture rate)
+  const seen = encounterScoreOf(id)
+  if (seen >= 1500) return 'common'
+  if (seen >= 600) return 'uncommon'
+  if (seen >= 200) return 'rare'
   return 'veryRare'
 }

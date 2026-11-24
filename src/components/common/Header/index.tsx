@@ -91,6 +91,16 @@ const Header = ({
           >
             Bản đồ
           </LinkCustom>
+          {(account.status !== 'off' || import.meta.env.DEV) && (
+            <LinkCustom
+              to="/doi-khang"
+              aria-current={
+                location.pathname === '/doi-khang' ? 'page' : undefined
+              }
+            >
+              Đối kháng
+            </LinkCustom>
+          )}
           <LinkCustom
             to="/blogs"
             aria-current={

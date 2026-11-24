@@ -11,6 +11,7 @@ import BlogDetailSkeleton from './BlogDetailSkeleton'
 import MyPokemonSkeleton from './MyPokemonSkeleton'
 import MiniGameSkeleton from './MiniGameSkeleton'
 import MapSkeleton from './MapSkeleton'
+import BattleSkeleton from './BattleSkeleton'
 
 export { default as HeaderSkeleton } from './HeaderSkeleton'
 
@@ -43,6 +44,8 @@ export default function PageSkeleton({ routeId }: { routeId?: string }) {
       return <MiniGameSkeleton />
     case 'MapPage':
       return <MapSkeleton />
+    case 'BattlePage':
+      return <BattleSkeleton />
     case 'MyPokemonPage':
       return <MyPokemonSkeleton />
     default:

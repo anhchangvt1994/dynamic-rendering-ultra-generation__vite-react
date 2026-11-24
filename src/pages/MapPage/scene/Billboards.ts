@@ -1,13 +1,14 @@
 import {
-  AdditiveBlending, CanvasTexture, Color, Group, SRGBColorSpace, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Sprite,
+  AdditiveBlending, CanvasTexture, Color, DoubleSide, Group, RingGeometry, SRGBColorSpace, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Sprite,
   SpriteMaterial, Texture, TextureLoader, Vector3,
 } from 'three'
 import { getPokemonImage, getPokemonSprite } from 'pages/PokemonPage/navigation.mjs'
 import { TYPE_DATA } from '../../../components/pokemon-page/type-data.mjs'
 import { typesOf } from '../../../components/pokemon-page/type-index.mjs'
 import { auraOf, textureBudget, visibleKinds } from '../billboardState.mjs'
+import { challengeCueGeometry, challengeMarker, challengeVisual, markerGlyph } from './challengeMarker.mjs'
 import { declutter, pickNearest, spriteLimits, spriteScale } from '../framing.mjs'
-import { spread } from '../spread.mjs'
+import { scheduleSpread } from './spreadScheduler.mjs'
 import { portraitSvg } from '../portrait.mjs'
 import { hashSeed, makeRng } from '../rng.mjs'
 import { tierOf } from '../tiers.mjs'
@@ -28,6 +29,9 @@ type Item = {
   shadow: Mesh
   bias: { value: number }
   aura?: Sprite
+  challengeRing?: Mesh
+  challengeIcon?: Sprite
+  challenge: 'open' | 'locked' | null
   pos: [number, number, number]
   size: number
   ratio: number
@@ -59,6 +63,7 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
   const busy = new Map<string, Promise<Texture | null>>()
   const items = new Map<string, Item>()
   const byRegion = new Map<string, Item[]>()
+  const generations = new Map<string, number>()
   const spawns = new Map<string, { rolled: Record<string, number[]>; npcs: any[]; gyms: any[] }>()
   let owned = new Set<number>()
   let shown = visibleKinds({ pokemon: true, npc: true, gym: true })
@@ -66,6 +71,9 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
   let active: string | null = null
   let frame = 0
   let hovered: Item | null = null
+  let selected: Item | null = null
+  let challengeStates = new Map<string, { need: string } | null>()
+  const challengeRingGeo = new RingGeometry(0.78, 1, 40)
   const shadowGeo = new PlaneGeometry(1, 1)
   const glowTex = (() => {
     const c = document.createElement('canvas')
@@ -131,6 +139,18 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
           small.anisotropy = 4
           small.colorSpace = SRGBColorSpace
           remember(key, small)
+          if (key.startsWith('p:')) {
+            const id = Number(key.slice(2))
+            const canvasUrl = URL.createObjectURL(await new Promise<Blob>((resolve, reject) =>
+              c.toBlob((blob) => blob ? resolve(blob) : reject(new Error('image encode failed')), 'image/png')
+            ))
+            artUrls.set(id, canvasUrl)
+            if (artUrls.size > 80) {
+              const oldest = artUrls.keys().next().value as number
+              URL.revokeObjectURL(artUrls.get(oldest)!)
+              artUrls.delete(oldest)
+            }
+          }
           return small
         } catch {
           // next source
@@ -197,9 +217,50 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
     shadow.rotation.x = -Math.PI / 2
     shadow.position.y = 0.2
     group.add(line, sprite, shadow)
+    const challenge = challengeMarker(kind, id, challengeStates)
     const it: Item = {
       kind, id, island, group, sprite, line, shadow, bias, pos, size, ratio: 1, priority: extra.priority, phase: makeRng(hashSeed(id))() * 6.28,
-      fade: 0, want: 0, hover: 0, age: 9, pokemonId: extra.pokemonId, colours: extra.colours, px: 40, sx: 0, sy: 0, depth: 0,
+      fade: 0, want: 0, hover: 0, age: 9, pokemonId: extra.pokemonId, colours: extra.colours, px: 40, sx: 0, sy: 0, depth: 0, challenge,
+    }
+    if (challenge) {
+      // a small 2D pictogram is drawn once per marker-state and then shared by every billboard
+      const glyph = markerGlyph(challenge)!
+      const iconKey = `challenge-icon:${glyph}`
+      let iconTex = cache.get(iconKey)
+      if (!iconTex) {
+        const c = document.createElement('canvas')
+        c.width = c.height = 64
+        const ctx = c.getContext('2d')!
+        ctx.strokeStyle = glyph === 'sword' ? '#fff4c2' : '#eee8f3'
+        ctx.fillStyle = glyph === 'sword' ? '#fff4c2' : '#504557'
+        ctx.lineWidth = 6
+        ctx.lineCap = 'round'
+        ctx.lineJoin = 'round'
+        if (glyph === 'sword') {
+          ctx.beginPath(); ctx.moveTo(16, 48); ctx.lineTo(41, 21); ctx.lineTo(52, 9); ctx.lineTo(46, 27); ctx.lineTo(22, 51); ctx.stroke()
+          ctx.beginPath(); ctx.moveTo(12, 42); ctx.lineTo(22, 52); ctx.moveTo(15, 50); ctx.lineTo(10, 55); ctx.stroke()
+        } else {
+          ctx.beginPath(); ctx.arc(32, 26, 13, Math.PI, 0); ctx.stroke()
+          ctx.beginPath(); ctx.roundRect(13, 26, 38, 29, 6); ctx.fill(); ctx.stroke()
+          ctx.fillStyle = '#eee8f3'; ctx.beginPath(); ctx.arc(32, 38, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.fillRect(30, 38, 4, 8)
+        }
+        iconTex = new CanvasTexture(c)
+        iconTex.colorSpace = SRGBColorSpace
+        remember(iconKey, iconTex)
+      }
+      const ring = new Mesh(challengeRingGeo, new MeshBasicMaterial({ color: challenge === 'open' ? '#ffd24a' : '#51485a', transparent: true, opacity: 0.52, depthWrite: false, side: DoubleSide }))
+      ring.rotation.x = -Math.PI / 2
+      ring.position.y = 0.28
+      ring.scale.setScalar(size * 1.04)
+      ring.renderOrder = 4
+      const marker = new Sprite(new SpriteMaterial({ map: iconTex, transparent: true, depthWrite: false, depthTest: false, alphaTest: 0.02, opacity: 0.9 }))
+      marker.userData.challengeMark = challenge
+      marker.position.set(0, size * 1.0, 0)
+      marker.scale.setScalar(size * 0.55)
+      marker.renderOrder = 8
+      group.add(ring, marker)
+      it.challengeRing = ring
+      it.challengeIcon = marker
     }
     if (extra.aura && auraOf(extra.aura) !== 'none') {
       const aura = new Sprite(new SpriteMaterial({ map: glowTex, color: AURA[extra.aura], transparent: true, depthWrite: false, opacity: 0.55, blending: AdditiveBlending }))
@@ -214,12 +275,16 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
   }
   const clear = (regionId: string) => {
     for (const it of byRegion.get(regionId) ?? []) {
-      items.delete(`${it.kind}:${it.id}`)
+      // a newer build may already own this key: drop only our own entry
+      if (items.get(`${it.kind}:${it.id}`) === it) items.delete(`${it.kind}:${it.id}`)
       if (hovered === it) hovered = null
+      if (selected === it) selected = null
       it.group.removeFromParent()
       ;(it.sprite.material as SpriteMaterial).dispose()
       ;(it.line.material as SpriteMaterial).dispose()
       ;(it.shadow.material as MeshBasicMaterial).dispose()
+      if (it.challengeRing) (it.challengeRing.material as MeshBasicMaterial).dispose()
+      if (it.challengeIcon) (it.challengeIcon.material as SpriteMaterial).dispose()
       ;(it.aura?.material as SpriteMaterial | undefined)?.dispose()
     }
     byRegion.delete(regionId)
@@ -236,10 +301,12 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
     return [x, water ? zone.y + 0.5 : island.groundAt(x, z), z]
   }
 
-  const build = (regionId: string) => {
+  const build = async (regionId: string) => {
     const island = islands.get(regionId)
     const sp = spawns.get(regionId)
     if (!island || !sp) return
+    const buildGeneration = (generations.get(regionId) ?? 0) + 1
+    generations.set(regionId, buildGeneration)
     clear(regionId)
     const made: Item[] = []
     const all = Object.entries(sp.rolled).flatMap(([zone, ids]) => ids.map((id) => ({ id, zone })))
@@ -292,10 +359,24 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
     // nobody stands on anybody: push the movers apart, towns and landmark stay put
     const movers = made.filter((it) => it.kind !== 'town')
     const fixed = island.towns.map((t) => ({ x: t.x, z: t.z, r: 20, fixed: true }))
-    const pts = spread(
+    const pts = await scheduleSpread(
       [...fixed, ...movers.map((it) => ({ x: it.pos[0], z: it.pos[2], r: it.size * 0.62, clamp: (p: { x: number; z: number }) => island.keepOnLand(p.x, p.z, it.kind === 'pokemon' && it.group.userData.water) }))],
-      { iterations: 160 }
+      { iterations: 160, yieldEvery: 4 },
     )
+    if (!alive || generations.get(regionId) !== buildGeneration || active !== regionId) {
+      for (const it of made) {
+        // a newer build owns these keys now: never delete its entries (that left nothing clickable)
+        if (items.get(`${it.kind}:${it.id}`) === it) items.delete(`${it.kind}:${it.id}`)
+        it.group.removeFromParent()
+        ;(it.sprite.material as SpriteMaterial).dispose()
+        ;(it.line.material as SpriteMaterial).dispose()
+        ;(it.shadow.material as MeshBasicMaterial).dispose()
+        if (it.challengeRing) (it.challengeRing.material as MeshBasicMaterial).dispose()
+        if (it.challengeIcon) (it.challengeIcon.material as SpriteMaterial).dispose()
+        ;(it.aura?.material as SpriteMaterial | undefined)?.dispose()
+      }
+      return
+    }
     movers.forEach((it, i) => {
       const p = pts[fixed.length + i]
       it.pos = [p.x, it.group.userData.water ? it.pos[1] : island.groundAt(p.x, p.z), p.z]
@@ -304,6 +385,7 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
     byRegion.set(regionId, made)
   }
 
+  const artUrls = new Map<number, string>()
   const tmp = new Vector3()
   const colourOf = (it: Item) => it.colours[Math.floor(Math.random() * it.colours.length)]
 
@@ -315,6 +397,27 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
     setFilters(f: Filters) {
       shown = visibleKinds(f)
       for (const it of items.values()) if (it.kind !== 'town') it.group.visible = shown.has(it.kind)
+    },
+    setChallengeState(next: Map<string, { need: string } | null>) {
+      challengeStates = next
+      for (const it of items.values()) {
+        if (it.kind !== 'gym') continue
+        it.challenge = challengeMarker(it.kind, it.id, challengeStates)
+        if (it.challengeRing) {
+          const locked = it.challenge === 'locked'
+          const mat = it.challengeRing.material as MeshBasicMaterial
+          mat.color.set(locked ? '#625b69' : '#ffd24a')
+          mat.opacity = locked ? 0.18 : 0.52
+        }
+        if (it.challengeIcon) {
+          const glyph = markerGlyph(it.challenge)!
+          const tex = cache.get(`challenge-icon:${glyph}`)
+          const mat = it.challengeIcon.material as SpriteMaterial
+          if (tex && mat.map !== tex) { mat.map = tex; mat.needsUpdate = true }
+          mat.opacity = it.challenge === 'locked' ? 0.56 : 0.96
+          it.challengeIcon.userData.challengeMark = it.challenge
+        }
+      }
     },
     setOwned(next: Set<number>) {
       owned = next
@@ -329,6 +432,20 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
       if (!it) return null
       const w = it.group.getWorldPosition(new Vector3())
       return { island: it.island.regionId, local: it.pos, world: [w.x, w.y, w.z] as [number, number, number] }
+    },
+    /** Marks the clicked character (null clears it): it keeps a gold outline, a ring underfoot and a gentle bounce. */
+    select(h: Hit | null) {
+      const it = h && h.kind !== 'town' ? ([...items.values()].find((v) => v.kind === h.kind && (h.kind === 'pokemon' ? v.id.split('@')[0] === h.id : v.id === h.id) && v.island.regionId === active) ?? null) : null
+      selected = it
+    },
+    /** True while a screen point is still within reach of a hit's sprite, jump and bob included. */
+    near(h: Hit, x: number, y: number): boolean {
+      const it = [...items.values()].find((v) => v.kind === h.kind && (h.kind === 'pokemon' ? v.id.split('@')[0] === h.id : v.id === h.id) && v.island.regionId === active)
+      return !!it && it.group.visible && Math.hypot(it.sx - x, it.sy - y) <= it.px * 0.8
+    },
+    /** A Pokémon's cached 256px canvas as a Blob URL, built off the click path. */
+    artOf(pokemonId: number): string | null {
+      return artUrls.get(pokemonId) ?? null
     },
     /** The character under a screen point (a fingertip gets a generous radius). */
     pick(x: number, y: number, minRadius: number): Hit | null {
@@ -369,6 +486,7 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
         const base = it.kind === 'town' ? 12 : it.size
         const lim = it.kind === 'town' ? { minPx: 24, maxPx: 38 } : limits
         const w = spriteScale({ base: base * rs, dist, fovDeg: camera.fov, viewportH: vh, ...lim }) / rs
+        const sel = it === selected ? 1 : 0
         const hv = it.hover
         const age = it.age
         it.age += dt
@@ -376,20 +494,34 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
         const idle = opts.reduced || it.kind === 'town' ? 0 : Math.sin(t * 2 + it.phase) * w * 0.025
         const squash = hv && !opts.reduced ? 1 - Math.sin(age * 18) * Math.exp(-age * 4) * 0.12 : 1 + Math.sin(t * 2 + it.phase) * 0.012
         const flipX = it.kind === 'npc' && hv && !opts.reduced ? Math.cos(Math.min(age, 0.9) * 7) : 1
-        const h = w * squash * (1 + hv * 0.08)
-        const wd = w * it.ratio * (it.kind === 'town' ? 1 : 1) / squash * (1 + hv * 0.08)
+        const lift = sel && !opts.reduced ? Math.abs(Math.sin(t * 4)) * w * 0.12 : 0
+        const h = w * squash * (1 + Math.max(hv, sel * 0.6) * 0.08)
+        const wd = w * it.ratio * (it.kind === 'town' ? 1 : 1) / squash * (1 + Math.max(hv, sel * 0.6) * 0.08)
         it.bias.value = h * rs * 0.55
         it.sprite.center.set(0.5, 0)
         it.line.center.set(0.5, 0.02)
         it.sprite.scale.set(wd * flipX, h, 1)
-        const grow = 1.1 + hv * 0.1
+        const grow = 1.1 + Math.max(hv, sel) * 0.1 + sel * 0.06
         it.line.scale.set(wd * flipX * grow, h * grow, 1)
-        it.sprite.position.y = it.line.position.y = jump + idle + (it.kind === 'town' ? w * 1.4 : 0)
+        it.sprite.position.y = it.line.position.y = jump + lift + idle + (it.kind === 'town' ? w * 1.4 : 0)
         const lm = it.line.material as SpriteMaterial
-        ;(lm.userData.uOutline.value as Color).set(hv ? '#ffe27a' : '#ffffff')
-        it.shadow.scale.set(wd * 0.8, wd * 0.42, 1)
-        ;(it.shadow.material as MeshBasicMaterial).opacity = 0.28 * (1 - Math.min(1, jump / (w * 0.7)) * 0.5)
+        ;(lm.userData.uOutline.value as Color).set(sel ? '#ffb800' : hv ? '#ffe27a' : '#ffffff')
+        const pulse = sel ? 1 + (opts.reduced ? 0 : Math.sin(t * 5) * 0.08) : 1
+        it.shadow.scale.set(wd * (sel ? 1.15 : 0.8) * pulse, wd * (sel ? 0.6 : 0.42) * pulse, 1)
+        const shm = it.shadow.material as MeshBasicMaterial
+        shm.color.set(sel ? '#ffb800' : '#3b2a52')
+        shm.opacity = sel ? 0.55 : 0.28 * (1 - Math.min(1, jump / (w * 0.7)) * 0.5)
         it.sprite.rotation.z = hv && !opts.reduced ? Math.sin(age * 14) * 0.14 * Math.exp(-age * 2) : it.kind === 'npc' ? Math.sin(t * 1.4 + it.phase) * 0.025 : 0
+        if (it.challengeRing && it.challengeIcon) {
+          const visual = challengeVisual(it.challenge!, opts.reduced, t * 2.5 + it.phase)
+          const cue = challengeCueGeometry(w, h, it.challenge!)
+          it.challengeRing.scale.setScalar(cue.ringScale)
+          it.challengeRing.position.y = 0.28 + (it.challenge === 'open' && !opts.reduced ? Math.sin(t * 2.5 + it.phase) * 0.08 : 0)
+          ;(it.challengeRing.material as MeshBasicMaterial).opacity = visual.ringOpacity * it.fade
+          it.challengeIcon.position.y = cue.iconY
+          it.challengeIcon.scale.setScalar(cue.iconScale)
+          ;(it.challengeIcon.material as SpriteMaterial).opacity = visual.iconOpacity * it.fade
+        }
         if (it.aura) {
           const k = opts.reduced ? 1 : 0.7 + 0.3 * Math.sin(t * 2.4 + it.phase)
           ;(it.aura.material as SpriteMaterial).opacity = (0.3 + 0.3 * k) * it.fade
@@ -421,7 +553,10 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
     },
     dispose() {
       alive = false
+      challengeRingGeo.dispose()
       for (const id of [...byRegion.keys()]) clear(id)
+      for (const url of artUrls.values()) URL.revokeObjectURL(url)
+      artUrls.clear()
       for (const t of cache.values()) t.dispose()
       cache.clear()
       placeholder.dispose()

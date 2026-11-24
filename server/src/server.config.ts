@@ -63,6 +63,12 @@ const ServerConfig = defineServerConfig({
             name: 'ban-do-page',
           },
         }
+      else if (pathSlitted[1] === 'doi-khang')
+        return {
+          loader: {
+            name: 'doi-khang-page',
+          },
+        }
       else if (pathSlitted[1] === 'so-sanh')
         return {
           loader: {

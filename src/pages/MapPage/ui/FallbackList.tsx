@@ -1,16 +1,21 @@
-import { GYMS } from '../data/gyms.mjs'
 import { REGIONS } from '../data/regions.mjs'
+import { challengeStates } from '../data/unlock.mjs'
 
 /** The map without WebGL: every region with its gyms and the Pokémon out now. */
 export default function FallbackList({
+  gyms,
+  beaten = [],
   pokemon,
   nameOf,
   onPick,
 }: {
+  gyms: { id: string; region: string; kind: string; leader: string }[]
+  beaten?: string[]
   pokemon: { id: number; zone?: string; regionId: string }[]
   nameOf: (id: number) => string
   onPick: (kind: string, id: string) => void
 }) {
+  const states = challengeStates(beaten)
   return (
     <div className="mp-fallback">
       <p className="mp-note">Thiết bị này chưa hiển thị được bản đồ 3D. Đây là danh sách các vùng.</p>
@@ -18,10 +23,10 @@ export default function FallbackList({
         <section key={r.id} style={{ ['--c' as string]: r.palette.glow }}>
           <h3>{r.name}</h3>
           <ul>
-            {GYMS.filter((g) => g.region === r.id && (g.kind === 'gym' || g.kind === 'kahuna')).map((g) => (
+            {gyms.filter((g) => g.region === r.id && (g.kind === 'gym' || g.kind === 'kahuna')).map((g) => (
               <li key={g.id}>
-                <button type="button" onClick={() => onPick('gym', g.id)}>
-                  {g.leader}
+                <button type="button" onClick={() => onPick('gym', g.id)} data-challenge={states.get(g.id) ? 'locked' : 'open'}>
+                  {g.leader}<small aria-label={states.get(g.id) ? 'Chưa mở khoá' : 'Có thể thách đấu'}>{states.get(g.id) ? ' 🔒 Chưa mở khoá' : ' ⚔ Có thể thách đấu'}</small>
                 </button>
               </li>
             ))}

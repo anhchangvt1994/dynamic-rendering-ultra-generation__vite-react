@@ -28,3 +28,7 @@ test('meta covers the whole dex', () => {
   assert.equal(metaOf(0), null)
   assert.equal(metaOf(25).bst, 320)
 })
+
+test('frequently encountered Tauros is not labeled rare', () => {
+  assert.equal(tierOf(128), 'common')
+})

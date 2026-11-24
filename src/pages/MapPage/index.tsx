@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation } from 'react-router'
+import { regionFromMapUrl } from './regionRoute.mjs'
 import { getCaught, subscribeCaught } from 'utils/caught.mjs'
 import { useSpeciesNames } from 'pages/MiniGamePage/useSpeciesNames'
 import { GYMS } from './data/gyms.mjs'
 import { REGIONS } from './data/regions.mjs'
 import { slotOf } from './spawn.mjs'
 import { mapData } from './mapData.mjs'
+import { clearDefeated, getDefeated, refreshDefeated, subscribeDefeated } from '../BattlePage/progress.mjs'
+import { useAccount } from 'app/supabase/account'
+import { getSupabase } from 'app/supabase/client'
 import { MapStyle } from './styles'
 import FallbackList from './ui/FallbackList'
 import InfoCard, { describe } from './ui/InfoCard'
@@ -42,6 +47,8 @@ function Tip({ tip, owned, nameOf, npcs, pokemon }: { tip: HoverInfo; owned: Set
 
 /** The floating islands: public, but drawn on the device, so never indexed. */
 export default function MapPage() {
+  const location = useLocation()
+  const initialRegion = regionFromMapUrl(location.search)
   setSeoTag({
     title: 'Bản đồ Pokémon | Pokédex',
     description: 'Khám phá 9 vùng Pokémon trên những hòn đảo nổi.',
@@ -51,8 +58,8 @@ export default function MapPage() {
   const world = useRef<World | null>(null)
   const nameOf = useSpeciesNames()
   const [owned, setOwned] = useState<Set<number>>(() => getCaught())
-  const [region, setRegion] = useState<string | null>(null)
-  const [active, setActive] = useState('kanto')
+  const [region, setRegion] = useState<string | null>(initialRegion)
+  const [active, setActive] = useState(initialRegion ?? 'kanto')
   const [filters, setFilters] = useState<Filters>({ pokemon: true, npc: true, gym: true })
   const [picked, setPicked] = useState<Picked | null>(null)
   const [ready, setReady] = useState(false)
@@ -66,13 +73,24 @@ export default function MapPage() {
   activeRef.current = active
 
   useEffect(() => subscribeCaught(() => setOwned(getCaught())), [])
+  const [beaten, setBeaten] = useState(() => getDefeated())
+  useEffect(() => subscribeDefeated(() => setBeaten(getDefeated())), [])
+  // the beaten list lives on the server, per account
+  const account = useAccount()
+  useEffect(() => {
+    if (account.status !== 'signed-in') {
+      if (account.status !== 'checking') clearDefeated()
+      return
+    }
+    void getSupabase().then(refreshDefeated).catch(() => {})
+  }, [account.status, account.user?.id])
   useEffect(() => {
     setNow(Date.now())
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
   }, [])
   const slot = slotOf(now || Date.now())
-  const data = useMemo(() => mapData(slot, owned), [slot, owned])
+  const data = useMemo(() => mapData(slot, owned, beaten), [slot, owned, beaten])
 
   const ctx = useMemo(() => ({ regions: REGIONS, gyms: data.gyms, npcs: data.npcs, pokemon: data.pokemon, speciesName: nameOf }), [data, nameOf])
   const closeCard = useCallback(() => setPicked(null), [])
@@ -125,6 +143,7 @@ export default function MapPage() {
           })
           world.current = w
           w.setOwned(getCaught())
+          if (initialRegion) void w.setRegion(initialRegion)
           setReady(true)
         } catch {
           setFlat(true)
@@ -136,10 +155,21 @@ export default function MapPage() {
       world.current?.dispose()
       world.current = null
     }
-  }, [goRegion])
+  }, [goRegion, initialRegion])
 
+  // the character whose card is open stays marked on the map
+  useEffect(() => world.current?.select(picked ? ({ kind: picked.kind, id: picked.id } as any) : null), [picked, ready])
   useEffect(() => world.current?.setOwned(owned), [owned, ready])
   useEffect(() => world.current?.setFilters(filters), [filters, ready])
+  const beatenKey = [...beaten].sort().join('|')
+  useEffect(() => world.current?.setChallengeState([...beaten]), [beatenKey, ready])
+  // redraw the island only when the beaten list really changed (a redraw mid-build used to race the first one)
+  const drawnBeaten = useRef(beatenKey)
+  useEffect(() => {
+    if (!ready || drawnBeaten.current === beatenKey) return
+    drawnBeaten.current = beatenKey
+    world.current?.refreshDefeated()
+  }, [beatenKey, ready])
 
   const focus = (hit: { kind: string; id: string; regionId: string }) => {
     if (hit.kind === 'region') return goRegion(hit.id)
@@ -151,7 +181,7 @@ export default function MapPage() {
   return (
     <MapStyle>
       {!flat && <canvas ref={canvas} className="mp-canvas" aria-label="Các hòn đảo Pokémon" />}
-      {flat && <FallbackList pokemon={data.pokemon} nameOf={nameOf} onPick={(kind, id) => setPicked({ kind: kind as Picked['kind'], id })} />}
+      {flat && <FallbackList gyms={data.gyms} beaten={[...beaten]} pokemon={data.pokemon} nameOf={nameOf} onPick={(kind, id) => setPicked({ kind: kind as Picked['kind'], id })} />}
       <Overlay
         region={region}
         active={active}
@@ -165,8 +195,8 @@ export default function MapPage() {
         now={now}
         ctx={ctx}
       />
-      {tip && !picked && <Tip tip={tip} owned={owned} nameOf={nameOf} npcs={data.npcs} pokemon={data.pokemon} />}
-      {picked && <InfoCard picked={picked} owned={owned} nameOf={nameOf} npcs={data.npcs} onClose={closeCard} />}
+      {tip && !(picked && picked.kind === tip.hit.kind && picked.id === tip.hit.id) && <Tip tip={tip} owned={owned} nameOf={nameOf} npcs={data.npcs} pokemon={data.pokemon} />}
+      {picked && <InfoCard picked={picked} owned={owned} nameOf={nameOf} npcs={data.npcs} artOf={(id) => world.current?.artOf(id) ?? null} regionId={regionRef.current ?? activeRef.current} onClose={closeCard} />}
       {!flat && (
         <div className="mp-veil" data-gone={ready || undefined}>
           <div />

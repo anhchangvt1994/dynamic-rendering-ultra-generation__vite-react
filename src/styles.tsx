@@ -28,6 +28,10 @@ export const BodyStyle = styled.main`
 
 export const ContentStyle = styled.div`
   min-height: 100%;
+  &:has(.bt-root) {
+    height: 100%;
+    overflow: hidden;
+  }
   &:has(.pokemon-page),
   &:has(.blog-page),
   &:has(.blog-detail-page) {

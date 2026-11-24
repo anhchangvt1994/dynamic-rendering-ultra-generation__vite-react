@@ -107,6 +107,11 @@ const routes: RouteObjectCustomize[] = defineRoute([
         id: 'MapPage',
       }, // Map Page
       {
+        path: 'doi-khang',
+        element: <ROUTE_MODULES.battle.Route />,
+        id: 'BattlePage',
+      }, // Battle Page
+      {
         // the individuals a player got from amber: /pokemon-cua-toi, /pokemon-cua-toi/:id
         path: 'pokemon-cua-toi/:id?',
         element: <ROUTE_MODULES.myPokemon.Route />,

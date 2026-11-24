@@ -15,6 +15,7 @@ import LoadingBoundary from 'utils/LoadingBoundary'
 import useScrollRestoration from 'hooks/useScrollRestoration'
 import { preloadPath, preloadWhenIdle } from 'app/router/routeModules'
 import EvolutionHost from 'pages/MyPokemonPage/evolution/EvolutionHost'
+import PortraitGuard from 'components/PortraitGuard'
 
 // Memoized Outlet wrapper that only re-renders when route location changes
 const OutletWrapper = React.memo(() => {
@@ -163,6 +164,7 @@ function Layout() {
         {searchBarOfPage}
         <EvolutionHost />
       </MainContainerStyle>
+      <PortraitGuard />
     </div>
   )
 }

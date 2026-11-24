@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { TYPE_DATA } from 'components/pokemon-page/type-data.mjs'
 import { typesOf } from 'components/pokemon-page/type-index.mjs'
 import { GYMS } from '../data/gyms.mjs'
@@ -6,6 +6,11 @@ import { REGIONS } from '../data/regions.mjs'
 import { CLASSES } from '../npc.mjs'
 import { tierOf } from '../tiers.mjs'
 import { getPokemonSprite } from 'pages/PokemonPage/navigation.mjs'
+import { useNavigate } from 'react-router'
+import { battleUrl, safeZone } from 'pages/BattlePage/route.mjs'
+import { getDefeated, issueTicket, subscribeDefeated } from 'pages/BattlePage/progress.mjs'
+import { FREE, lockOf } from '../data/unlock.mjs'
+import { getSupabase } from 'app/supabase/client'
 
 export type Picked = { kind: 'pokemon' | 'npc' | 'gym'; id: string }
 const TIER: Record<string, string> = { common: 'Phổ biến', uncommon: 'Ít gặp', rare: 'Hiếm', veryRare: 'Rất hiếm', pseudo: 'Bán thần', legendary: 'Huyền thoại', mythical: 'Thần thoại' }
@@ -13,7 +18,7 @@ const KIND: Record<string, string> = { gym: 'Thủ lĩnh gym', kahuna: 'Kahuna',
 const type = (t: string) => (TYPE_DATA as any)[t]
 
 /** Name, kind and colour of anything on the map (the card and the hover bubble share it). */
-export function describe(picked: Picked, owned: Set<number>, nameOf: (id: number) => string, npcs: { id: string; name: string; cls: string; regionId: string }[]) {
+export function describe(picked: Picked, owned: Set<number>, nameOf: (id: number) => string, npcs: { id: string; name: string; cls: string; regionId: string; habitat?: string[] }[]) {
   let title = ''
   let sub = ''
   let colour = '#ffd24a'
@@ -48,14 +53,46 @@ export function describe(picked: Picked, owned: Set<number>, nameOf: (id: number
 }
 
 /** A bottom sheet: a tap on a character opens it; swipe it down, press Esc or tap × to close. */
-export default function InfoCard({ picked, owned, nameOf, npcs, onClose }: {
+export default function InfoCard({ picked, owned, nameOf, npcs, artOf, onClose, regionId }: {
   picked: Picked
   owned: Set<number>
   nameOf: (id: number) => string
-  npcs: { id: string; name: string; cls: string; regionId: string }[]
+  npcs: { id: string; name: string; cls: string; regionId: string; habitat?: string[] }[]
+  /** the picture the map already decoded for a Pokémon: no download, so the card opens with it */
+  artOf?: (id: number) => string | null
+  regionId: string
   onClose: () => void
 }) {
   const d = describe(picked, owned, nameOf, npcs)
+  const canBattle = picked.kind !== 'pokemon' || !(['legendary', 'mythical'] as string[]).includes(tierOf(Number(picked.id)) as string)
+  const drawn = picked.kind === 'pokemon' ? (artOf?.(Number(picked.id)) ?? null) : null
+  const navigate = useNavigate()
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => setErr(null), [picked.kind, picked.id])
+  // the ladder: a leader opens when the one before is beaten (the server checks the same rule)
+  const [beaten, setBeaten] = useState(() => getDefeated())
+  useEffect(() => subscribeDefeated(() => setBeaten(getDefeated())), [])
+  const lock = picked.kind === 'gym' ? lockOf(picked.id, new Set([...beaten].filter((k: string) => k.startsWith('gym:')).map((k: string) => k.slice(4)))) : null
+  const need = lock ? GYMS.find((g: any) => g.id === lock.need) : null
+  const free = picked.kind === 'gym' && FREE.includes(picked.id)
+  // every press asks the server for a fresh one-use ticket: a reload, a pasted copy or the back button finds it spent
+  const challenge = async () => {
+    if (busy) return
+    const region = picked.kind === 'gym' ? GYMS.find((g) => g.id === picked.id)?.region : picked.kind === 'npc' ? npcs.find((n) => n.id === picked.id)?.regionId : regionId
+    const zone = picked.kind === 'npc' ? safeZone(npcs.find((n) => n.id === picked.id)?.habitat?.[0]) : undefined
+    setBusy(true)
+    setErr(null)
+    try {
+      const ticket = await issueTicket(await getSupabase(), { kind: picked.kind, id: picked.id, region, zone })
+      navigate(battleUrl({ ticket, region }))
+    } catch (e: any) {
+      if (e?.code === 'not_signed_in') navigate('/dang-nhap')
+      else setErr(e?.message ?? 'Mất kết nối, thử lại nhé.')
+    } finally {
+      setBusy(false)
+    }
+  }
   const ref = useRef<HTMLElement>(null)
   const y0 = useRef<number | null>(null)
   const close = useRef(onClose)
@@ -82,12 +119,16 @@ export default function InfoCard({ picked, owned, nameOf, npcs, onClose }: {
       }}
     >
       <span className="mp-grip" aria-hidden />
-      {d.art && <img src={d.art} alt="" width={72} height={72} draggable={false} />}
+      {(drawn ?? d.art) && <img src={drawn ?? d.art!} alt="" width={72} height={72} draggable={false} decoding="async" data-smooth={drawn ? '' : undefined} />}
       <div className="mp-card-text">
         <strong>{d.title}</strong>
         <span>{d.sub}</span>
         <p>{d.tags.map((t) => <i key={t}>{t}</i>)}</p>
-        <em>Sắp có thêm</em>
+        {picked.kind !== 'gym' ? <em>Sắp có thêm</em> : null}
+        {free && !lock && <i className="mp-free">Mở sẵn</i>}
+        {canBattle && <button type="button" className="mp-battle" onClick={challenge} disabled={busy || !!lock} aria-busy={busy} aria-label={lock ? `${d.title} chưa mở khoá` : `Thách đấu với ${d.title}`}>{lock ? '🔒 Chưa mở khoá' : busy ? 'Đang chuẩn bị…' : 'Thách đấu ⚔'}</button>}
+        {lock && need && <em>Cần đánh bại {need.leader} trước.</em>}
+        {err && <em role="alert">{err}</em>}
       </div>
       <button type="button" className="mp-x" aria-label="Đóng" onClick={onClose}>×</button>
     </aside>

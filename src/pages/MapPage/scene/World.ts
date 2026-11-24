@@ -4,6 +4,8 @@ import { SPACING, approach, clampIndex, settle, slotAt } from '../carousel.mjs'
 import { REGIONS } from '../data/regions.mjs'
 import { REGION_R, TRAY, layoutRegion } from '../layout.mjs'
 import { GYMS } from '../data/gyms.mjs'
+import { getDefeated, rolledWithoutDefeated, withoutDefeated } from '../../BattlePage/progress.mjs'
+import { challengeStates } from '../data/unlock.mjs'
 import { NPC_COUNT, gymLeaderLook, generateNpcs } from '../npc.mjs'
 import { rollRegion, slotOf } from '../spawn.mjs'
 import { nextSlotDelay } from '../billboardState.mjs'
@@ -14,6 +16,7 @@ import type { Island } from './Island'
 import { createParticles } from './Particles'
 import { createSky } from './Sky'
 import { viewH } from './Weather'
+import { retainHover } from './hoverState.mjs'
 
 export type { Filters, Hit }
 export type HoverInfo = { hit: Hit; x: number; y: number; touch: boolean }
@@ -32,8 +35,15 @@ export type World = {
   setActive(id: string): void
   setRegion(id: string | null): Promise<void>
   setFilters(f: Filters): void
+  setChallengeState(beatenKeys: string[]): void
   setOwned(owned: Set<number>): void
+  /** the beaten opponents changed (see BattlePage/progress.mjs): redraw the island without them */
+  refreshDefeated(): void
   focus(kind: string, id: string, regionId?: string): void
+  /** mark the character whose card is open (null clears it) */
+  select(hit: Hit | null): void
+  /** a Pokémon's picture as the map decoded it (data URL), null if not loaded */
+  artOf(pokemonId: number): string | null
   resetView(): void
   resize(): void
   dispose(): void
@@ -163,9 +173,14 @@ export function createWorld(opts: WorldOptions): World {
   const populate = (id: string) => {
     const r = REGIONS.find((x) => x.id === id)!
     const layout = layouts.get(id)!
-    const rolled = rollRegion({ regionId: id, zones: layout.zones, slot: slotOf(Date.now()), owned })
-    const npcs = generateNpcs({ regionId: id, zones: layout.zones, towns: layout.towns, seed: 1, count: NPC_COUNT })
-    const gyms = GYMS.filter((g: any) => g.region === id).map((g: any) => ({ ...g, look: gymLeaderLook(g) }))
+    const slot = slotOf(Date.now())
+    const beaten = getDefeated()
+    // beaten gym leaders, Elite Four, champions, trainers and wild Pokémon are no longer on the map
+    const rolled = rolledWithoutDefeated(rollRegion({ regionId: id, zones: layout.zones, slot, owned }), id, slot, beaten)
+    const left = withoutDefeated({ npcs: generateNpcs({ regionId: id, zones: layout.zones, towns: layout.towns, seed: 1, count: NPC_COUNT }), pokemon: [], gyms: GYMS.filter((g: any) => g.region === id) }, slot, beaten)
+    const npcs = left.npcs
+    const gyms = left.gyms.map((g: any) => ({ ...g, look: gymLeaderLook(g) }))
+    boards.setChallengeState(challengeStates([...beaten]))
     boards.populate(r.id, rolled, npcs, gyms)
     boards.setFilters(filters)
   }
@@ -265,7 +280,9 @@ export function createWorld(opts: WorldOptions): World {
     return i ? { kind: 'island', id: i.regionId } : null
   }
   let hoverKey = ''
+  let hoverHit: Hit | null = null
   const setHover = (h: Hit | null, x = 0, y = 0, touch = false) => {
+    hoverHit = h
     const key = h ? `${h.kind}:${h.id}` : ''
     for (const i of islands) i.setHover(h?.kind === 'island' && h.id === i.regionId)
     if (key !== hoverKey) {
@@ -319,7 +336,7 @@ export function createWorld(opts: WorldOptions): World {
     const now = local(e)
     if (!p) {
       if (e.pointerType === 'mouse') {
-        const h = what(now.x, now.y, 18)
+        const h = retainHover(hoverHit, what(now.x, now.y, 18), !!hoverHit && hoverHit.kind !== 'island' && boards.near(hoverHit, now.x, now.y))
         setHover(h, now.x, now.y)
         canvas.style.cursor = h ? 'pointer' : 'grab'
       }
@@ -480,17 +497,25 @@ export function createWorld(opts: WorldOptions): World {
       filters = f
       boards.setFilters(f)
     },
+    setChallengeState(keys) {
+      boards.setChallengeState(challengeStates(keys))
+    },
     setOwned(next) {
       const same = next.size === owned.size && [...next].every((i) => owned.has(i))
       owned = next
       boards.setOwned(next)
       if (!same && region) populate(region)
     },
+    refreshDefeated() {
+      if (region) populate(region)
+    },
     focus(kind, id, regionId) {
       const at = boards.positionOf(kind, id, regionId)
       if (!at) return
       fly(focusPose(at.local, poseFor(at.island), 0.4))
     },
+    select: (hit) => boards.select(hit),
+    artOf: (pokemonId) => boards.artOf(pokemonId),
     resetView() {
       fly(poseFor(region))
     },

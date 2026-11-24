@@ -2,6 +2,9 @@ import { getSupabase } from 'app/supabase/client'
 import IndividualArt from 'pages/BagPage/individuals/IndividualArt'
 import { useIndividualList } from 'pages/BagPage/individuals/individualStore'
 import GameSheet from 'pages/MiniGamePage/GameSheet'
+import BadgeCase from 'pages/BattlePage/ui/BadgeCase'
+import { fetchBattleProfile } from 'pages/BattlePage/progress.mjs'
+import { titleOf } from 'pages/BattlePage/rewards.mjs'
 import {
   tiltFromOrientation,
   tiltFromPointer,
@@ -83,7 +86,14 @@ export default function TrainerCard() {
   const onLeave = () => apply({ rx: 0, ry: 0, sx: 50, sy: 50 })
 
   const trainer = mg.status?.trainer
-  const [sheet, setSheet] = useState<'avatar' | 'team' | null>(null)
+  const [sheet, setSheet] = useState<'avatar' | 'team' | 'badges' | null>(null)
+  // the title worn and the badge count, from the battle profile
+  const [battle, setBattle] = useState<{ title: string | null; badges: number } | null>(null)
+  useEffect(() => {
+    let live = true
+    getSupabase().then(fetchBattleProfile).then((p: any) => live && setBattle({ title: p.title, badges: p.badges.length }), () => {})
+    return () => { live = false }
+  }, [])
   const [cares, setCares] = useState<Record<string, { affection: number }>>({})
   const {
     items,
@@ -221,6 +231,7 @@ export default function TrainerCard() {
         </button>
         <div className="hc-info">
           <b className="hc-level">Trainer level {trainer.level}</b>
+          {battle?.title && <span className="hc-title">{titleOf(battle.title).label}</span>}
           <span
             className="hc-xp"
             role="img"
@@ -235,6 +246,13 @@ export default function TrainerCard() {
             Pokémon
           </span>
         </div>
+        <button type="button" className="hc-medal" onClick={() => setSheet('badges')} aria-label={`Hộp huy hiệu và danh hiệu, ${battle?.badges ?? 0} huy hiệu`} title="Huy hiệu & danh hiệu">
+          <span className="hc-ribbon" aria-hidden="true" />
+          <span className="hc-disc" aria-hidden="true">
+            <b>{battle?.badges ?? 0}</b>
+          </span>
+          <span className="hc-tag" aria-hidden="true">Huy hiệu ›</span>
+        </button>
         <div className="hc-actions">
           {(() => {
             const cur = teams?.find((t) => t.slot === activeSlot)
@@ -319,6 +337,9 @@ export default function TrainerCard() {
           loadImage={mg.avatarImage}
           onDone={close}
         />
+      </GameSheet>
+      <GameSheet open={sheet === 'badges'} onClose={close} title="Huy hiệu & danh hiệu">
+        {sheet === 'badges' && <BadgeCase onTitle={(title) => setBattle((b) => ({ title, badges: b?.badges ?? 0 }))} />}
       </GameSheet>
       <GameSheet open={sheet === 'team'} onClose={close} title="Đội hình">
         {sheet === 'team' && !items && !listError && <TeamSkeleton />}
@@ -442,6 +463,7 @@ const TrainerCardStyle = styled.section`
     display: grid;
     align-content: start;
     gap: 6px;
+    padding-right: 66px;
   }
   .hc-level {
     font-size: 22px;
@@ -474,6 +496,120 @@ const TrainerCardStyle = styled.section`
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     overflow: hidden;
+  }
+  .hc-title {
+    justify-self: start;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 900;
+    color: #3b2a52;
+    background: #ffe48a;
+  }
+  /* the badge medal hangs from the card's top edge: ribbon, gold disc, badge count; a tap opens the case */
+  .hc-medal {
+    position: absolute;
+    top: 0;
+    right: 12px;
+    width: 64px;
+    height: 80px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    transform-origin: 50% 0;
+    animation: hc-swing 1.6s ease-out 0.4s 1 both;
+  }
+  .hc-medal:hover,
+  .hc-medal:focus-visible {
+    animation: hc-swing 1.1s ease-out 1 both;
+  }
+  .hc-medal:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
+  .hc-ribbon {
+    position: absolute;
+    top: 0;
+    left: 18px;
+    width: 28px;
+    height: 36px;
+    background: linear-gradient(90deg, #ff6b8a 0 33%, #fff 33% 66%, #7aa8ff 66%);
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+  }
+  .hc-disc {
+    position: absolute;
+    left: 12px;
+    top: 28px;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    color: #3b2a52;
+    background:
+      radial-gradient(circle at 35% 30%, #fff8d6 0 14%, transparent 40%),
+      radial-gradient(circle, #ffe48a 0 52%, #ffb23f 100%);
+    box-shadow:
+      inset 0 0 0 3px #ffcf5a,
+      inset 0 0 0 5px rgba(59, 42, 82, 0.3),
+      0 4px 8px rgba(4, 8, 30, 0.5);
+  }
+  .hc-disc::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: 50%;
+    border: 2px solid #ffe48a;
+    animation: hc-ping 2.2s ease-out 1.6s infinite;
+  }
+  .hc-tag {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 1px 0;
+    border-radius: 999px;
+    font-size: 10px;
+    line-height: 14px;
+    font-weight: 900;
+    text-align: center;
+    color: #ffe48a;
+    background: rgba(4, 8, 30, 0.55);
+    box-shadow: inset 0 0 0 1px rgba(255, 228, 138, 0.6);
+  }
+  .hc-medal:hover .hc-tag,
+  .hc-medal:focus-visible .hc-tag {
+    color: #3b2a52;
+    background: #ffe48a;
+  }
+  @keyframes hc-ping {
+    0% { transform: scale(1); opacity: 0.9; }
+    70%, 100% { transform: scale(1.7); opacity: 0; }
+  }
+  .hc-disc b {
+    font-size: 17px;
+    line-height: 1;
+    font-weight: 900;
+  }
+  @keyframes hc-swing {
+    0% { transform: rotate(0); }
+    20% { transform: rotate(14deg); }
+    45% { transform: rotate(-9deg); }
+    70% { transform: rotate(4deg); }
+    100% { transform: rotate(0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hc-medal,
+    .hc-medal:hover,
+    .hc-medal:focus-visible,
+    .hc-disc::after {
+      animation: none;
+    }
+    .hc-disc::after {
+      display: none;
+    }
   }
   .hc-actions {
     grid-column: 1 / -1;
