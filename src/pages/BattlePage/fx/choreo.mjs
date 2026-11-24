@@ -9,7 +9,7 @@ export const IGNORED = new Set(['turnEnd', 'energy', 'unsupported', 'needReplace
 /** Everything the engine can emit that choreo turns into beats. */
 export const HANDLED = new Set([
   'turn', 'step', 'move', 'miss', 'damage', 'status', 'cure', 'boost', 'heal', 'faint', 'weather', 'weatherEnd', 'terrain', 'terrainEnd',
-  'field', 'switchIn', 'over', 'noEnergy', 'immune', 'protect', 'charge', 'fail', 'cant', 'confusedHit', 'volatile', 'item',
+  'field', 'switchIn', 'over', 'noEnergy', 'immune', 'protect', 'charge', 'fail', 'cant', 'confusedHit', 'volatile', 'item', 'blocked', 'selfHit',
 ])
 
 const STAT = { atk: 'Công', def: 'Thủ', spa: 'Công đặc biệt', spd: 'Thủ đặc biệt', spe: 'Tốc độ', acc: 'Chính xác', eva: 'Né tránh' }
@@ -20,11 +20,41 @@ const TERRAIN = { electric: 'Sân điện', grassy: 'Sân cỏ', misty: 'Sân s�
 const CANT = {
   sleep: 'đang ngủ say', frozen: 'đang bị đóng băng', flinch: 'chùn bước', paralysis: 'tê liệt, không cử động được', recharge: 'đang nạp lại sức',
 }
-const MISS = { accuracy: 'Trượt!', dodged: 'Trượt vì đã né sang bên!', outOfReach: 'Ngoài tầm — phải tiến lên trước!', protect: 'Bị chặn lại!', ohko: 'Không thể trúng!', terrain: 'Sân tâm linh chặn đòn ưu tiên!', noTarget: 'Không có mục tiêu!' }
+// why a Pokémon lost its turn, its step or its move (engine `blocked` event)
+const BLOCKED = {
+  occupied: 'bị đồng đội chắn đường, đứng lại',
+  slp: 'đang ngủ say, mất lượt', frz: 'bị đóng băng, mất lượt', par: 'tê liệt, mất lượt',
+  flinch: 'choáng, mất lượt', trap: 'bị trói, không nhúc nhích được', recharge: 'đang nạp lại sức, không ra chiêu',
+}
+const SELF_HIT = { confusion: 'rối loạn', flinch: 'choáng' }
+const MISS = { accuracy: 'Trượt!', dodged: 'Trượt vì đã né sang bên!', outOfReach: 'Ngoài tầm từ đầu lượt — phải tiến lên trước!', protect: 'Bị chặn lại!', ohko: 'Không thể trúng!', terrain: 'Sân tâm linh chặn đòn ưu tiên!', noTarget: 'Không có mục tiêu!' }
 
-const T = { cast: 0.5, text: 0.9, step: 0.35, impact: 0.55, faint: 0.8, status: 0.7, tick: 0.45, gap: 0.12 }
+const T = { cast: 0.5, text: 0.9, step: 0.35, lead: 0.16, impact: 0.55, faint: 0.8, status: 0.7, tick: 0.45, gap: 0.12 }
 
 /** The Vietnamese line for one event (null when it needs no words). */
+// Effects as Bulbapedia / the games state them (Gen 9)
+const FIELD = { reflect: 'Reflect (5 lượt: sát thương vật lý vào phe mình giảm ½)', lightscreen: 'Light Screen (5 lượt: sát thương đặc biệt vào phe mình giảm ½)', auroraveil: 'Aurora Veil (5 lượt: mọi sát thương vào phe mình giảm ½)', tailwind: 'Tailwind (4 lượt: Tốc độ phe mình ×2)', trickroom: 'Trick Room (5 lượt: Pokémon chậm hơn ra đòn trước)', stealthrock: 'Stealth Rock (đá sắc gây sát thương khi đối thủ vào sân)', spikes: 'Spikes (gai gây sát thương khi đối thủ vào sân)', toxicspikes: 'Toxic Spikes (đối thủ vào sân bị nhiễm độc)', mist: 'Mist (5 lượt: chỉ số phe mình không bị đối thủ hạ)', safeguard: 'Safeguard (5 lượt: phe mình không bị trạng thái bất lợi)', courtchange: 'Court Change (hai phe đổi hiệu ứng sân cho nhau)' }
+const VOLATILE = {
+  // moves that rewrite stats, types, abilities or boosts: named after the move that did it
+  confusion: (n) => `${n} bị rối loạn!`,
+  leechseed: (n) => `${n} bị gieo hạt hút máu (mất ⅛ HP mỗi lượt)!`,
+  focusenergy: (n) => `${n} tập trung: dễ chí mạng hơn!`,
+  haze: (n) => `Mọi thay đổi chỉ số của ${n} bị xoá!`,
+  aquaRing: (n) => `${n} được vòng nước bao quanh (hồi 1/16 HP mỗi lượt)!`,
+  wish: (n) => `${n} cầu nguyện (lượt sau hồi ½ HP)!`,
+  substitute: (n) => `${n} tạo hình nhân thế mạng!`,
+  destinybond: (n) => `${n} muốn kéo đối thủ gục ngã cùng!`,
+  taunt: (n) => `${n} bị khiêu khích: chỉ dùng được chiêu tấn công!`,
+  magnetrise: (n) => `${n} bay lên nhờ từ trường (miễn chiêu hệ Đất)!`,
+  lockon: (n) => `${n} đã khoá mục tiêu: đòn sau chắc trúng!`,
+  redirect: (n) => `${n} thu hút mọi đòn về phía mình!`,
+  imprison: (n) => `${n} phong ấn các chiêu nó biết!`,
+  transform: (n) => `${n} biến hình!`,
+}
+const SELF_LIKE = new Set(['self', 'allySide', 'allyTeam', 'adjacentAllyOrSelf', 'all', 'foeSide', 'allies', 'adjacentAlly'])
+const VOLATILE_AURA = { aquaRing: 'heal', wish: 'heal', substitute: 'shield', magnetrise: 'up', focusenergy: 'up', haze: 'field', lockon: 'up', redirect: 'shield' }
+const FIELD_AURA = { reflect: 'reflect', lightscreen: 'lightscreen', auroraveil: 'auroraveil', mist: 'shield', safeguard: 'shield', tailwind: 'tailwind', stealthrock: 'hazard', spikes: 'hazard', toxicspikes: 'hazard' }
+
 export function textFor(e, ctx = {}) {
   const name = (uid) => ctx.nameOf?.(uid) ?? uid
   const mv = (id) => (id === 'struggle' ? STRUGGLE.name : (ctx.moveName?.(id) ?? MOVES[id]?.name ?? id))
@@ -36,11 +66,13 @@ export function textFor(e, ctx = {}) {
     case 'noEnergy': return `${name(e.uid)} hết năng lượng — dùng Struggle!`
     case 'charge': return `${name(e.uid)} đang tích lực…`
     case 'fail': return 'Nhưng thất bại!'
+    case 'selfHit': return e.target === e.uid ? `${name(e.uid)} ${SELF_HIT[e.reason] ?? ''} và tự đánh mình!` : `${name(e.uid)} ${SELF_HIT[e.reason] ?? ''} và đánh nhầm ${name(e.target)}!`
+    case 'blocked': return `${name(e.uid)} ${BLOCKED[e.reason] ?? CANT[e.reason] ?? 'không thể hành động'}!`
     case 'cant': return `${name(e.uid)} ${CANT[e.reason] ?? 'không thể hành động'}!`
     case 'confusedHit': return `${name(e.uid)} rối loạn và tự đánh mình!`
     case 'status': return `${name(e.uid)} ${STATUS[e.status] ?? e.status}!`
     case 'cure': return `${name(e.uid)} ${CURED[e.status] ?? 'hồi phục'}!`
-    case 'volatile': return e.name === 'confusion' ? `${name(e.uid)} bị rối loạn!` : e.name === 'leechseed' ? `${name(e.uid)} bị gieo hạt hút máu!` : null
+    case 'volatile': return VOLATILE[e.name] ? VOLATILE[e.name](name(e.uid)) : null
     case 'boost': return `${STAT[e.stat] ?? e.stat} của ${name(e.uid)} ${e.stages > 0 ? 'tăng' : 'giảm'}${Math.abs(e.stages) > 1 ? ' mạnh' : ''}!`
     case 'heal': return `${name(e.uid)} hồi ${e.amount} HP!`
     case 'faint': return `${name(e.uid)} gục ngã!`
@@ -48,7 +80,7 @@ export function textFor(e, ctx = {}) {
     case 'weatherEnd': return `${WEATHER[e.weather] ?? 'Thời tiết'} đã tan.`
     case 'terrain': return `${TERRAIN[e.terrain] ?? e.terrain}!`
     case 'terrainEnd': return `${TERRAIN[e.terrain] ?? 'Địa hình'} đã biến mất.`
-    case 'field': return e.on ? `${e.name} bắt đầu có hiệu lực.` : `${e.name} đã hết.`
+    case 'field': return e.on ? `${FIELD[e.name] ?? e.name} bắt đầu có hiệu lực!` : `${FIELD[e.name] ?? e.name} đã hết.`
     case 'item': return e.consumed ? `${name(e.uid)} dùng hết vật phẩm!` : e.popped ? `Bóng bay của ${name(e.uid)} đã vỡ!` : null
     case 'over': return e.winner === 'draw' ? 'Trận hoà!' : e.winner === 0 ? 'Bạn thắng!' : 'Bạn thua…'
     default: return null
@@ -75,23 +107,45 @@ export function beatsFromEvents(events, ctx = {}) {
   const at = (uid) => pos[uid] ?? null
   const push = (b) => beats.push({ dur: 0, ...b })
   let pendingSteps = []
+  let opened = false // before the first turn: the line-up already stands on the field, so its entrance never holds the turn
 
   const flushSteps = () => {
     if (!pendingSteps.length) return
-    for (const s of pendingSteps) push({ at: t, dur: T.step, kind: 'step', uid: s.uid, dir: s.dir, from: s.from, to: s.to, side: pos[s.uid]?.side })
-    t += T.step + T.gap
+    const moved = pendingSteps.filter((s) => s.from && s.to && (s.from.lane !== s.to.lane || s.from.col !== s.to.col))
+    // a two-cell walk plays its hops one after the other
+    const hops = {}
+    for (const s of moved) {
+      const k = hops[s.uid] ?? 0
+      hops[s.uid] = k + 1
+      push({ at: t + k * T.step, dur: T.step, kind: 'step', uid: s.uid, dir: s.dir, from: s.from, to: s.to, side: pos[s.uid]?.side })
+    }
+    // the cast starts while the last hop settles (its CSS tween is ~0.15 s): no idle wait after a step
+    if (moved.length) t += (Math.max(...Object.values(hops)) - 1) * T.step + T.lead
     pendingSteps = []
   }
   const say = (e, extra = {}) => {
     const text = textFor(e, ctx)
     if (text) push({ at: t, dur: T.text, kind: 'text', text, ...extra })
   }
-  const travel = (target) => {
+  const aura = (uid, key, extra = {}) => {
+    if (cur) cur.shown = true
+    push({ at: t, dur: T.status, kind: 'aura', uid, aura: key, cell: at(uid), ...extra })
+  }
+  // a support move that changed something the engine has no event for still shows on who it worked on
+  const settle = () => {
+    if (!cur || cur.shown || cur.failed || cur.move?.cls !== 'status') return
+    const self = SELF_LIKE.has(cur.move.target)
+    const on = self ? cur.uid : cur.targets?.[0]
+    if (!on || !at(on)) return
+    aura(on, 'effect')
+    t += T.status
+  }
+  const travel = (target, missed = false) => {
     if (!cur?.travelPending) return
     cur.travelPending = false
     const tr = cur.fx.travel
     if (!tr) return
-    push({ at: t, dur: tr.dur, kind: 'travel', uid: cur.uid, target, fx: tr, palette: cur.fx.palette, from: at(cur.uid), to: at(target), type: cur.fx.type })
+    push({ at: t, dur: tr.dur, kind: 'travel', uid: cur.uid, target, fx: tr, palette: cur.fx.palette, from: at(cur.uid), to: at(target), type: cur.fx.type, ...(missed ? { missed: true } : {}) })
     t += tr.dur
   }
 
@@ -104,16 +158,19 @@ export function beatsFromEvents(events, ctx = {}) {
     flushSteps()
     switch (e.t) {
       case 'turn':
+        settle()
         cur = null
+        // the banner overlays the turn: the first action starts at once
         push({ at: t, dur: 0.6, kind: 'text', text: `Lượt ${e.n}`, banner: true })
-        t += 0.6
+        opened = true
         break
       case 'switchIn':
         pos[e.uid] = { side: e.side, lane: e.pos.lane, col: e.pos.col }
-        push({ at: t, dur: 0.5, kind: 'switchIn', uid: e.uid, side: e.side, pos: e.pos })
-        t += 0.5
+        push({ at: t, dur: 0.5, kind: 'switchIn', uid: e.uid, side: e.side, pos: e.pos, ...(e.out ? { out: e.out } : {}) })
+        if (opened) t += 0.5
         break
       case 'move': {
+        settle()
         const move = e.move === 'struggle' ? STRUGGLE : moves[e.move]
         const fx = effectFor(move ?? STRUGGLE)
         cur = { uid: e.uid, fx, move, travelPending: true, targets: e.targets }
@@ -143,15 +200,28 @@ export function beatsFromEvents(events, ctx = {}) {
         break
       }
       case 'miss':
-        if (cur && cur.uid === e.uid && e.reason !== 'outOfReach' && e.reason !== 'noTarget') travel(e.target)
+        // a move that never started (out of reach, nobody to hit) still shows its cast, so the player sees it was tried
+        if (e.move && !(cur && cur.uid === e.uid)) {
+          settle()
+          const move = e.move === 'struggle' ? STRUGGLE : moves[e.move]
+          const fx = effectFor(move ?? STRUGGLE)
+          cur = { uid: e.uid, fx, move, travelPending: false, targets: [] }
+          push({ at: t, dur: T.cast, kind: 'cast', uid: e.uid, fx: fx.cast, palette: fx.palette, cell: at(e.uid), type: fx.type, move: e.move })
+          t += T.cast
+        }
+        if (cur) cur.failed = true
+        if (cur && cur.uid === e.uid && e.reason !== 'outOfReach' && e.reason !== 'noTarget') travel(e.target, ['accuracy', 'dodged', 'ohko'].includes(e.reason))
         push({ at: t, dur: T.text, kind: 'miss', uid: e.uid, target: e.target, reason: e.reason, text: textFor(e, ctx), dir: e.reason === 'dodged' ? 'side' : null })
         t += 0.5
         break
       case 'heal':
+        if (cur) cur.shown = true
         push({ at: t, dur: T.status, kind: 'heal', uid: e.uid, fx: { id: HEAL_FX, dur: 0.9, anchor: 'self' }, hp: { uid: e.uid, delta: e.amount }, cell: at(e.uid) })
+        say(e)
         t += T.status
         break
       case 'status':
+        if (cur) cur.shown = true
         push({ at: t, dur: T.status, kind: 'status', uid: e.uid, status: e.status, fx: { id: STATUS_FX[e.status], dur: 1.1, anchor: 'self' }, palette: null, cell: at(e.uid) })
         say(e)
         t += T.status
@@ -162,15 +232,48 @@ export function beatsFromEvents(events, ctx = {}) {
         t += T.tick
         break
       case 'boost':
+        if (cur) cur.shown = true
         travel(e.uid)
         push({ at: t, dur: T.status, kind: 'boost', uid: e.uid, stat: e.stat, stages: e.stages, fx: { id: e.stages > 0 ? BOOST_FX.up : BOOST_FX.down, dur: 0.9, anchor: 'self' }, cell: at(e.uid) })
         say(e)
         t += T.status
         break
       case 'volatile':
-        push({ at: t, dur: T.status, kind: 'status', uid: e.uid, status: e.name, fx: STATUS_FX[e.name] ? { id: STATUS_FX[e.name], dur: 1.1, anchor: 'self' } : null, cell: at(e.uid) })
+        if (cur) cur.shown = true
+        if (e.name?.startsWith('fx:')) {
+          const mv = moves[e.name.slice(3)]
+          push({ at: t, dur: T.text, kind: 'text', text: `${mv?.name ?? e.name.slice(3)} có hiệu lực!` })
+          push({ at: t, dur: T.status, kind: 'aura', uid: e.uid, aura: 'effect', cell: at(e.uid) })
+        } else if (VOLATILE_AURA[e.name]) push({ at: t, dur: T.status, kind: 'aura', uid: e.uid, aura: VOLATILE_AURA[e.name], cell: at(e.uid) })
+        else push({ at: t, dur: T.status, kind: 'status', uid: e.uid, status: e.name, fx: STATUS_FX[e.name] ? { id: STATUS_FX[e.name], dur: 1.1, anchor: 'self' } : null, cell: at(e.uid) })
         say(e)
         t += T.status
+        break
+      case 'protect':
+        aura(e.uid, 'shield')
+        say(e)
+        t += T.status
+        break
+      case 'field': {
+        if (e.side != null) push({ at: t, dur: 0, kind: 'field', name: e.name, side: e.side, on: e.on })
+        const key = FIELD_AURA[e.name] ?? 'field'
+        if (e.on) {
+          // a screen or tailwind covers the user's whole side; hazards land on the other side
+          const on = Object.entries(pos).filter(([, p]) => p.side === e.side).map(([uid]) => uid)
+          for (const uid of on.length ? on : cur ? [cur.uid] : []) aura(uid, key)
+          say(e)
+          t += T.status
+        } else {
+          say(e)
+          t += 0.45
+        }
+        break
+      }
+      case 'fail':
+      case 'immune':
+        if (cur) cur.failed = true
+        say(e)
+        t += 0.45
         break
       case 'faint':
         push({ at: t, dur: T.faint, kind: 'faint', uid: e.uid })
@@ -193,6 +296,16 @@ export function beatsFromEvents(events, ctx = {}) {
         say(e)
         t += T.status
         break
+      case 'blocked':
+        say(e)
+        push({ at: t, dur: T.tick, kind: 'blocked', uid: e.uid, what: e.what, reason: e.reason, cell: at(e.uid) })
+        t += T.tick
+        break
+      case 'selfHit':
+        say(e)
+        push({ at: t, dur: T.tick, kind: 'tick', uid: e.target, cause: e.reason, shake: 2 })
+        t += T.tick
+        break
       case 'confusedHit':
         say(e)
         push({ at: t, dur: T.tick, kind: 'tick', uid: e.uid, cause: 'confusion', shake: 2 })
@@ -212,6 +325,7 @@ export function beatsFromEvents(events, ctx = {}) {
     }
   }
   flushSteps()
+  settle()
   beats.sort((a, b) => a.at - b.at)
   const total = totalDuration(beats)
   if (total > MAX_TURN_SECONDS) {

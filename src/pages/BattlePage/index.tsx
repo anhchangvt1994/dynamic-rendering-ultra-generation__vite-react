@@ -1,0 +1,85 @@
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
+import { useAccount } from 'app/supabase/account'
+import { loadPlayerTeam, averageLevel } from './loadTeam.mjs'
+import { buildEncounter } from './encounter.mjs'
+import { GYMS } from '../MapPage/data/gyms.mjs'
+import { REGIONS } from '../MapPage/data/regions.mjs'
+import { mapData } from '../MapPage/mapData.mjs'
+import { getCaught } from 'utils/caught.mjs'
+import { useSpeciesNames } from 'pages/MiniGamePage/useSpeciesNames'
+import { mapReturnUrl, safeZone, ticketFromUrl } from './route.mjs'
+import { claimTicket, finishTicket, releaseTicket } from './progress.mjs'
+import { refreshBag } from 'pages/BagPage/bagStore'
+import { refreshShards } from 'pages/BagPage/shardStore'
+import { getSupabase } from 'app/supabase/client'
+import { slotOf } from '../MapPage/spawn.mjs'
+import GameSheet from './ui/GameSheet'
+import { BattleStyle } from './styles'
+
+const MOUNTED = new Map<string, number>()
+/** /doi-khang?ticket=… — one encounter per ticket issued by a map card; no rematch, a reload finds it spent. */
+export default function BattlePage() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const account = useAccount()
+  const nameOf = useSpeciesNames()
+  const ticket = ticketFromUrl(`${location.pathname}${location.search}`)
+  const [loaded, setLoaded] = useState<any>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+
+  useEffect(() => {
+    let live = true
+    setLoaded(null)
+    setProblem(null)
+    if (account.status !== 'signed-in') return () => { live = false }
+    if (!ticket) {
+      setProblem('Đường dẫn trận đấu không hợp lệ. Hãy chọn đối thủ trên bản đồ và bấm Thách đấu.')
+      return () => { live = false }
+    }
+    // the server spends the ticket and hands out the opponent and the seed: a reload finds it used
+    void getSupabase().then((supabase) => claimTicket(supabase, ticket)).then(async (pick: any) => {
+      const team = await loadPlayerTeam()
+      const seed = Number(pick.seed) >>> 0
+      if (!live) return
+      if (!team.length) {
+        setProblem('Đội hình đang trống. Hãy mang theo ít nhất một Pokémon trong trang quản lý đội hình rồi quay lại thách đấu.')
+        return
+      }
+      const level = averageLevel(team)
+      const map = mapData(pick.slot ?? slotOf(Date.now()), getCaught())
+      const pickedNpc = map.npcs.find((n) => n.id === pick.id)
+      const pickedPokemon = pick.kind === 'pokemon' ? Number(pick.id) : null
+      const pickedGym = pick.kind === 'gym' ? GYMS.find((g) => g.id === pick.id) : null
+      const regionId = pickedNpc?.regionId ?? pickedGym?.region ?? pick.region ?? 'kanto'
+      const zoneKind = pick.kind === 'pokemon' ? map.pokemon.find((p) => p.id === pickedPokemon && p.regionId === regionId)?.zone ?? 'grass' : safeZone(pick.zone)
+      const built = buildEncounter({
+        pick,
+        playerTeam: team,
+        playerLevel: level,
+        seed,
+        mapContext: { gyms: GYMS, npcs: map.npcs, zoneKind, regionId, playerSpecies: team.map((c) => c.species) },
+      })
+      if ('blocked' in built) setProblem(built.blocked)
+      else setLoaded({ ...built, pick, seed })
+    }).catch((e) => {
+      if (live) setProblem(e?.message || 'Không tải được đội hình. Hãy đăng nhập lại rồi thử tiếp.')
+    })
+    return () => { live = false }
+  }, [account.status, ticket])
+  // leaving the page spends the ticket for this page load too; React's immediate remount keeps it
+  useEffect(() => {
+    if (!ticket) return
+    MOUNTED.set(ticket, (MOUNTED.get(ticket) ?? 0) + 1)
+    return () => {
+      MOUNTED.set(ticket, (MOUNTED.get(ticket) ?? 1) - 1)
+      window.setTimeout(() => { if (!((MOUNTED.get(ticket) ?? 0) > 0)) releaseTicket(ticket) }, 0)
+    }
+  }, [ticket])
+
+  if (account.status !== 'signed-in') return <BattleStyle><div className="bt-sticker bt-gate"><h2 className="bt-disp">Đăng nhập để đấu</h2><p>Chỉ số và đội hình của bạn được lấy từ tài khoản. Đăng nhập rồi quay lại từ bản đồ.</p><div className="bt-gate-row"><button className="bt-btn" onClick={() => navigate('/dang-nhap')}>Đăng nhập</button><button className="bt-btn" onClick={() => navigate(mapReturnUrl(`${location.pathname}${location.search}`))}>Về bản đồ</button></div></div></BattleStyle>
+  if (problem) return <BattleStyle><div className="bt-sticker bt-gate"><h2 className="bt-disp">Chưa thể bắt đầu trận</h2><p>{problem}</p><div className="bt-gate-row"><button className="bt-btn" onClick={() => navigate(mapReturnUrl(`${location.pathname}${location.search}`))}>Về bản đồ</button></div></div></BattleStyle>
+  if (!loaded) return <BattleStyle><div className="bt-veil"><div><div className="bt-ball" /><p>Đang tập hợp đội hình…</p></div></div></BattleStyle>
+  // the server rolls the rewards of a win: the result card shows them once they arrive
+  return <GameSheet encounter={loaded} seed={loaded.seed} onResult={(over) => getSupabase().then((supabase) => finishTicket(supabase, ticket, over.winner, over.turns)).then((r: any) => { if (r?.rewards) { refreshBag(); refreshShards() } return r?.rewards ?? null })} />
+}

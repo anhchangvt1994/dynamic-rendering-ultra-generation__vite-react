@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { beatsFromEvents } from '../fx/choreo.mjs'
+import { createPlayer } from '../fx/player.mjs'
+import { aiLevel } from '../ai/levels.mjs'
 import { createAiClient } from './aiClient.mjs'
 import { createSession } from './session.mjs'
+import { applyBeatToSnapshot, snapshotOf } from './playback.mjs'
 
 export type Phase = 'choose' | 'playing' | 'replace' | 'over'
 export type Winrate = { p0: number; p1: number; draws: number }
@@ -9,32 +12,33 @@ type Snapshot = any
 
 const clone = <T,>(x: T): T => structuredClone(x)
 
-/**
- * Drives one battle for the UI. The engine state is the truth; `beats` is only the replay of the last step.
- * Cutting a replay short (skip, unmount) never changes the state, and a turn can be submitted only once.
- */
+/** Engine state is authoritative. `display` advances beat-by-beat and snaps to the final state on skip. */
 export function useBattle(setup: any, seed: number, speciesName: (id: number) => string = (id) => `#${id}`) {
   const session = useMemo(() => createSession(setup, seed), [setup, seed])
+  const level = useMemo(() => aiLevel(setup?.ai), [setup])
   const ai = useRef<ReturnType<typeof createAiClient> | null>(null)
   const alive = useRef(true)
   const [phase, setPhase] = useState<Phase>('choose')
-  const [view, setView] = useState<{ before: Snapshot; after: Snapshot }>(() => ({ before: clone(session.state), after: clone(session.state) }))
+  const [view, setView] = useState<{ before: Snapshot; after: Snapshot; display: Snapshot }>(() => {
+    const state = clone(session.state)
+    return { before: state, after: state, display: snapshotOf(state) }
+  })
+  const latest = useRef(view)
+  latest.current = view
   const [beats, setBeats] = useState<any[]>([])
   const [turnKey, setTurnKey] = useState(0)
   const [thinking, setThinking] = useState(false)
   const [winrate, setWinrate] = useState<Winrate | null>(null)
   const busy = useRef(false)
+  const player = useRef<ReturnType<typeof createPlayer> | null>(null)
 
-  const nameOf = useCallback(
-    (uid: string) => {
-      for (const side of session.state.sides) {
-        const c = side.team.find((m: any) => m.uid === uid)
-        if (c) return c.name ?? speciesName(c.species)
-      }
-      return uid
-    },
-    [session, speciesName]
-  )
+  const nameOf = useCallback((uid: string) => {
+    for (const side of session.state.sides) {
+      const c = side.team.find((m: any) => m.uid === uid)
+      if (c) return c.name ?? speciesName(c.species)
+    }
+    return uid
+  }, [session, speciesName])
 
   const refreshWinrate = useCallback(() => {
     const client = ai.current
@@ -48,67 +52,115 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
   useEffect(() => {
     alive.current = true
     let worker: Worker | null = null
-    try {
-      worker = new Worker(new URL('./ai.worker.ts', import.meta.url), { type: 'module' })
-    } catch {
-      worker = null // no Worker here: the client then runs the search itself
-    }
-    ai.current = createAiClient({ worker, deadlineMs: 1200 })
+    try { worker = new Worker(new URL('./ai.worker.ts', import.meta.url), { type: 'module' }) } catch { worker = null }
+    ai.current = createAiClient({ worker, deadlineMs: level.deadlineMs })
     refreshWinrate()
-    return () => {
-      alive.current = false
-      ai.current?.dispose()
-      ai.current = null
+    return () => { alive.current = false; ai.current?.dispose(); ai.current = null }
+  }, [refreshWinrate, level])
+
+  const play = useCallback((events: any[], before: Snapshot) => {
+    const positions = Object.fromEntries(before.sides.flatMap((s: any) => s.active.map((u: string) => {
+      const c = s.team.find((m: any) => m.uid === u)
+      return [u, { side: c.side, lane: c.pos.lane, col: c.pos.col }]
+    })))
+    const timeline = beatsFromEvents(events, { positions, nameOf })
+    player.current?.skip()
+    player.current = createPlayer(timeline, { reduced: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches })
+    const next = { before, after: clone(session.state), display: snapshotOf(before) }
+    latest.current = next
+    setView(next)
+    setBeats(timeline)
+    setTurnKey((k) => k + 1)
+    setPhase('playing')
+  }, [session, nameOf])
+
+  // The AI never sees the player's orders (turns are simultaneous), so its answer is worked out while the player
+  // is still choosing; confirming then starts the turn at once instead of waiting for the search.
+  const pending = useRef<{ key: string; answer: Promise<any> } | null>(null)
+  const aiFor = useCallback((turn: number) => {
+    // a replacement changes who is on the field without a new turn: the key follows both
+    const key = `${turn}:${session.state.sides.map((s: any) => s.active.join(',')).join('|')}`
+    if (pending.current?.key !== key) {
+      pending.current = { key, answer: ai.current!.choose(clone(session.state), 1, { ...level, seed: seed + turn }) }
     }
-  }, [refreshWinrate])
+    return pending.current.answer
+  }, [session, seed, level])
+  useEffect(() => {
+    if (phase === 'choose' && ai.current && !session.result()) void aiFor(session.turn)
+  }, [phase, aiFor, session])
 
-  const play = useCallback(
-    (events: any[], before: Snapshot) => {
-      setBeats(beatsFromEvents(events, { positions: Object.fromEntries(before.sides.flatMap((s: any) => s.active.map((u: string) => { const c = s.team.find((m: any) => m.uid === u); return [u, { side: c.side, lane: c.pos.lane, col: c.pos.col }] }))), nameOf }))
-      setView({ before, after: clone(session.state) })
-      setTurnKey((k) => k + 1)
-      setPhase('playing')
-    },
-    [session, nameOf]
-  )
-
-  const choose = useCallback(
-    async (playerCommands: any[]) => {
-      if (busy.current || phase !== 'choose') return
-      busy.current = true
-      setThinking(true)
-      try {
-        const turn = session.turn
-        const before = clone(session.state)
-        const { commands } = await ai.current!.choose(clone(session.state), 1, { evals: 150, budgetMs: 300, seed: seed + turn })
-        if (!alive.current) return
-        const r = session.submit(turn, playerCommands, commands)
-        if (!r.stale) play(r.events, before)
-      } finally {
-        busy.current = false
-        if (alive.current) setThinking(false)
-      }
-    },
-    [session, seed, phase, play]
-  )
-
-  const replace = useCallback(
-    (uid: string) => {
-      if (busy.current || phase !== 'replace') return
+  const choose = useCallback(async (playerCommands: any[]) => {
+    if (busy.current || phase !== 'choose') return
+    busy.current = true
+    setThinking(true)
+    try {
+      const turn = session.turn
       const before = clone(session.state)
-      const r = session.submitReplacement(session.turn, uid)
-      if (!r.stale) play(r.events, before)
-    },
-    [session, phase, play]
-  )
+      const { commands } = await aiFor(turn)
+      if (!alive.current) return
+      const result = session.submit(turn, playerCommands, commands)
+      if (!result.stale) play(result.events, before)
+    } finally {
+      busy.current = false
+      if (alive.current) setThinking(false)
+    }
+  }, [session, phase, play, aiFor])
 
-  /** The replay is over (or was skipped): show what the state says is next. */
+  /** `picks`: one uid per empty slot of the player's side, in slot order (a single uid is accepted when one slot is empty). */
+  const replace = useCallback((picks: string | string[]) => {
+    if (busy.current || phase !== 'replace') return
+    const before = clone(session.state)
+    const result = session.submitReplacement(session.turn, picks)
+    if (!result.stale) play(result.events, before)
+  }, [session, phase, play])
+
+  const advancePlayback = useCallback((dt: number) => {
+    const activePlayer = player.current
+    if (!activePlayer || phase !== 'playing') return { started: [], done: true }
+    const started = activePlayer.update(dt)
+    if (started.length) {
+      const display = started.reduce(applyBeatToSnapshot, latest.current.display)
+      const next = { ...latest.current, display }
+      latest.current = next
+      setView(next)
+    }
+    return { started, done: activePlayer.done() }
+  }, [phase])
+
+  const clock = useCallback(() => player.current?.time() ?? 0, [])
+
   const finishPlayback = useCallback(() => {
     if (phase !== 'playing') return
-    setView((v) => ({ before: v.after, after: v.after }))
+    player.current?.skip()
+    const next = { before: latest.current.after, after: latest.current.after, display: snapshotOf(latest.current.after) }
+    latest.current = next
+    setView(next)
     setPhase(session.result() ? 'over' : session.phase === 'replace' ? 'replace' : 'choose')
     refreshWinrate()
   }, [phase, session, refreshWinrate])
 
-  return { session, state: view.after as Snapshot, before: view.before as Snapshot, phase, beats, turnKey, thinking, winrate, choose, replace, finishPlayback, pending: phase === 'replace' ? session.pending() : [] }
+  const skipPlayback = useCallback(() => {
+    if (phase !== 'playing') return
+    finishPlayback()
+  }, [phase, finishPlayback])
+
+  return {
+    session,
+    state: view.after as Snapshot,
+    before: view.before as Snapshot,
+    display: view.display as Snapshot,
+    phase,
+    beats,
+    turnKey,
+    thinking,
+    winrate,
+    choose,
+    replace,
+    advancePlayback,
+    /** seconds into the turn on the player's clock (it holds still during a hit-stop) */
+    clock,
+    skipPlayback,
+    finishPlayback,
+    pending: phase === 'replace' ? session.pending() : [],
+  }
 }

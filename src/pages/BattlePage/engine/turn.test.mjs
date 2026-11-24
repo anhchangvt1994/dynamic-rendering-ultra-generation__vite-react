@@ -60,7 +60,8 @@ test('bad commands are rejected with bad_command', () => {
   const d = duel({ mode: '2v2', extraA: [{}], extraB: [{}] })
   findCombatant(d, 'a').pos = { lane: 0, col: 0 }
   findCombatant(d, 'a2').pos = { lane: 1, col: 0 }
-  assert.throws(() => step(d, [{ uid: 'a', move: 'right' }, stay('a2'), stay('b'), stay('b2')]), /cannot step right/)
+  // an ally that stays put keeps its cell: both would end there
+  assert.throws(() => step(d, [{ uid: 'a', move: 'right' }, stay('a2'), stay('b'), stay('b2')]), /share a cell/)
 })
 test('step leaves the input state alone', () => {
   const s = duel()
@@ -92,10 +93,11 @@ test('recharge forces a skipped turn', () => {
   stepMut(s, [stay('a', { move: 'hyper-beam', target: 'b' }), stay('b', tackle('a'))])
   assert.ok(A(s).volatile.recharge || A(s).fainted === false)
   const ev = stepMut(s, [stay('a', legalCommands(s, 'a').uses[0]), stay('b', tackle('a'))])
-  assert.ok(has(ev, 'cant', { uid: 'a', reason: 'recharge' }))
+  assert.ok(has(ev, 'blocked', { uid: 'a', what: 'move', reason: 'recharge' }))
 })
 test('stepping aside before a straight shot lands makes it miss; a melee hit still lands', () => {
-  const s = duel({ a: { stats: { spe: 50 } }, b: { stats: { spe: 200 } } })
+  // S1: only a Pokémon that acts before the shooter can step out of its way
+  const s = duel({ a: { stats: { spe: 200 } }, b: { stats: { spe: 50 } } })
   const ev = stepMut(s, [{ uid: 'a', move: 'left', use: tackle('b') }, stay('b', { move: 'flamethrower', target: 'a' })])
   assert.ok(has(ev, 'miss', { uid: 'b', reason: 'dodged' }))
   assert.ok(has(ev, 'move', { uid: 'b', move: 'flamethrower' }), 'the shot was still fired, and cost energy')
@@ -111,4 +113,49 @@ test('events stay in order and the turn is bracketed', () => {
   assert.equal(ev.at(-1).t, 'turnEnd')
   assert.ok(MOVES.tackle)
   assert.ok(B(s))
+})
+
+// --- S1: one action per Pokémon (gate → walk → move) ---
+import { dealt } from './testkit.mjs'
+
+test('the faster Pokémon steps out of the lane before the slower one shoots: the shot misses as dodged', () => {
+  const s = duel({ a: { stats: { spe: 150 } }, b: { stats: { spe: 100 } } })
+  const ev = stepMut(s, [{ uid: 'a', move: 'left' }, { uid: 'b', use: { move: 'water-gun', target: 'a' } }])
+  assert.ok(has(ev, 'miss', { uid: 'b', reason: 'dodged' }))
+})
+test('the slower Pokémon cannot outrun a faster shooter', () => {
+  const s = duel({ a: { stats: { spe: 100 } }, b: { stats: { spe: 150 } } })
+  const ev = stepMut(s, [{ uid: 'a', move: 'left' }, { uid: 'b', use: { move: 'water-gun', target: 'a' } }])
+  assert.ok(dealt(ev, 'a') > 0)
+})
+test('each Pokémon steps then uses its move before the next one acts', () => {
+  const s = duel({ a: { stats: { spe: 150 } }, b: { stats: { spe: 100 } } })
+  const ev = stepMut(s, [{ uid: 'a', move: 'left', use: { move: 'tackle', target: 'b' } }, { uid: 'b', move: 'left', use: { move: 'tackle', target: 'a' } }])
+  const seq = ev.filter((e) => e.t === 'step' || e.t === 'move').map((e) => `${e.t}:${e.uid}`)
+  assert.deepEqual(seq, ['step:a', 'move:a', 'step:b', 'move:b'])
+})
+test('swapping allies: the outcome depends only on the seed and a failed step refunds and explains', () => {
+  let sawBlocked = false
+  for (let seed = 1; seed <= 20; seed++) {
+    const run = () => {
+      const s = duel({ seed, mode: '2v2', extraA: [{}], extraB: [{}] })
+      const [x, y] = s.sides[0].active.map((u) => findCombatant(s, u))
+      x.pos = { lane: 0, col: 1 }
+      y.pos = { lane: 1, col: 1 }
+      x.energy = y.energy = 60
+      const foes = s.sides[1].active.map((u) => ({ uid: u }))
+      const ev = stepMut(s, [{ uid: x.uid, move: 'right' }, { uid: y.uid, move: 'right' }, ...foes])
+      return { ev, x: { ...x.pos, energy: x.energy } }
+    }
+    const one = run()
+    assert.equal(JSON.stringify(one), JSON.stringify(run()))
+    const blocked = one.ev.find((e) => e.t === 'blocked' && e.reason === 'occupied')
+    if (blocked) {
+      sawBlocked = true
+      assert.equal(blocked.what, 'step')
+      assert.deepEqual({ lane: one.x.lane, col: one.x.col }, { lane: 0, col: 1 })
+      assert.equal(one.x.energy, Math.min(100, 60 + 20))
+    }
+  }
+  assert.ok(sawBlocked, 'some seed orders the blocked ally first')
 })

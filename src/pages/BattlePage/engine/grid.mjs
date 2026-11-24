@@ -1,26 +1,76 @@
-import { COLS, GRID, LANES, MELEE_REACH, STEP_COST } from './constants.mjs'
+import { COLS, GRID, LANES, MELEE_REACH } from './constants.mjs'
+import { maxCells, stepCost } from './mobility.mjs'
 import { activeOf } from './state.mjs'
 
 const DIRS = { stay: [0, 0], up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] } // [lane, col]; "up" = toward the net
 
 const badCommand = (why) => Object.assign(new Error(`bad_command: ${why}`), { code: 'bad_command' })
 
-/** Directions this Pokémon may step this turn (always includes 'stay'); allies block their cells and a step costs energy. */
+const shift = (pos, dir) => ({ lane: pos.lane + DIRS[dir][0], col: pos.col + DIRS[dir][1] })
+const onGrid = (p) => p.lane >= 0 && p.lane < LANES && p.col >= 0 && p.col < COLS
+const allyAt = (state, c, p) => activeOf(state, c.side).some((m) => m.uid !== c.uid && m.pos.lane === p.lane && m.pos.col === p.col)
+const STEPS = ['up', 'down', 'left', 'right']
+
+/** 'stay' → [], 'left' → ['left'], ['left', 'up'] → itself. */
+export const normalizePath = (move) => (Array.isArray(move) ? [...move] : !move || move === 'stay' ? [] : [move])
+
+/**
+ * Single-cell directions this Pokémon may choose this turn (always includes 'stay'); a cell costs energy.
+ * An ally's cell may be chosen (the ally may leave first); if it is still there when this one walks, the step is blocked.
+ */
 export function legalMoves(state, c) {
-  const allies = activeOf(state, c.side).filter((m) => m.uid !== c.uid)
-  return Object.keys(DIRS).filter((dir) => {
-    if (dir !== 'stay' && c.energy < STEP_COST) return false
-    const lane = c.pos.lane + DIRS[dir][0]
-    const col = c.pos.col + DIRS[dir][1]
-    if (lane < 0 || lane >= LANES || col < 0 || col >= COLS) return false
-    return !allies.some((m) => m.pos.lane === lane && m.pos.col === col)
-  })
+  const cost = stepCost(state, c)
+  return ['stay', ...STEPS.filter((dir) => c.energy >= cost && onGrid(shift(c.pos, dir)))]
+}
+
+/** Every path of one cell, and of two cells for a fast Pokémon (never back to the start, never through an ally). */
+export function legalPaths(state, c) {
+  const cost = stepCost(state, c)
+  const out = []
+  for (const d1 of legalMoves(state, c)) {
+    if (d1 === 'stay') continue
+    out.push([d1])
+    // a two-cell path never walks through an ally's cell
+    if (allyAt(state, c, shift(c.pos, d1))) continue
+    if (maxCells(state, c) < 2 || c.energy < 2 * cost) continue
+    const p1 = shift(c.pos, d1)
+    for (const d2 of STEPS) {
+      const p2 = shift(p1, d2)
+      if (onGrid(p2) && !(p2.lane === c.pos.lane && p2.col === c.pos.col) && !allyAt(state, c, p2)) out.push([d1, d2])
+    }
+  }
+  return out
+}
+
+/** Cell reached after walking `path` from `pos` (no checks). */
+export const cellAfterPath = (pos, path) => path.reduce(shift, { ...pos })
+
+/**
+ * Walk `path` one cell at a time, paying each cell. A cell taken by an ally at this moment stops the walk:
+ * the rest is not paid, and a `blocked` event says why.
+ */
+export function applyPath(state, c, path, events) {
+  let moved = 0
+  for (const dir of path) {
+    const next = shift(c.pos, dir)
+    if (!onGrid(next) || allyAt(state, c, next)) {
+      events.push({ t: 'blocked', uid: c.uid, what: 'step', reason: 'occupied', at: next })
+      break
+    }
+    const from = { ...c.pos }
+    c.energy -= stepCost(state, c)
+    c.pos = next
+    moved++
+    events.push({ t: 'step', uid: c.uid, dir, from, to: { ...c.pos }, energy: c.energy })
+  }
+  return { moved }
 }
 
 export function applyMove(state, c, dir) {
   if (!legalMoves(state, c).includes(dir)) throw badCommand(`${c.uid} cannot step ${dir}`)
-  c.pos = { lane: c.pos.lane + DIRS[dir][0], col: c.pos.col + DIRS[dir][1] }
-  if (dir !== 'stay') c.energy -= STEP_COST
+  if (dir === 'stay') return
+  c.energy -= stepCost(state, c)
+  c.pos = shift(c.pos, dir)
 }
 
 /** Cells between two Pokémon: both columns, the net, and the lane gap. */
@@ -45,7 +95,8 @@ export function spatialFactors(move, attacker, target, ctx) {
   const aim = ctx?.aim ?? target.pos
   switch (move.spatial) {
     case 'melee':
-      out.outOfReach = d > MELEE_REACH
+      // reach is judged where both stood when the turn began: stepping away after it started does not escape
+      out.outOfReach = distance({ pos: ctx?.from ?? attacker.pos }, { pos: aim }) > MELEE_REACH
       return out
     case 'long':
       out.dodged = target.pos.lane !== aim.lane
@@ -69,15 +120,9 @@ export function spatialFactors(move, attacker, target, ctx) {
       out.dmg = toFixed(clamp(dmg, GRID.totalFloor.dmg, GRID.closeBonus.dmg))
       return out
     }
-    case 'area': {
-      const ring = Math.max(Math.abs(target.pos.lane - aim.lane), Math.abs(target.pos.col - aim.col))
-      if (ring > 1) {
-        out.dodged = true
-        return out
-      }
-      out.dmg = toFixed(Math.max(GRID.area.dmgFloor, GRID.area.dmgPerCell ** ring))
+    case 'area':
+      // a spread move (Earthquake, Surf, Rock Slide…) sweeps the whole field: no cell is out of it
       return out
-    }
     default:
       return out
   }

@@ -24,7 +24,7 @@ test('the bar never fully disappears: shares are kept between 5 and 95', () => {
   assert.equal(tugFrom({ p0: 1, p1: 0, draws: 0 }).bluePct, 5)
 })
 test('blue leading is announced for blue; no data is neutral and still computing', () => {
-  assert.match(tugFrom({ p0: 0.2, p1: 0.8, draws: 0 }).label, /Xanh nhỉnh hơn 60%/)
+  assert.match(tugFrom({ p0: 0.2, p1: 0.8, draws: 0 }).label, /Xanh chiếm ưu thế/)
   const none = tugFrom(null)
   assert.equal(none.redPct, 50)
   assert.match(none.label, /Đang tính/)
@@ -33,5 +33,13 @@ test('blue leading is announced for blue; no data is neutral and still computing
 test('the player may be side 1', () => {
   const t = tugFrom({ p0: 0.2, p1: 0.8, draws: 0 }, 1)
   assert.equal(t.redPct, 80)
-  assert.match(t.label, /Đỏ nhỉnh hơn 60%/)
+  assert.equal(t.label, 'Đỏ chiếm ưu thế')
+})
+
+test('a lopsided bar is called what it is, not "100% ahead"', () => {
+  assert.equal(tugFrom({ p0: 0.05, p1: 0.95, draws: 0 }).label, 'Xanh áp đảo')
+  assert.equal(tugFrom({ p0: 0.95, p1: 0.05, draws: 0 }).label, 'Đỏ áp đảo')
+  assert.equal(tugFrom({ p0: 0.2, p1: 0.8, draws: 0 }).label, 'Xanh chiếm ưu thế')
+  assert.match(tugFrom({ p0: 0.4, p1: 0.6, draws: 0 }).label, /Xanh nhỉnh hơn 20%/)
+  assert.equal(tugFrom({ p0: 0.52, p1: 0.48, draws: 0 }).label, 'Cân bằng')
 })

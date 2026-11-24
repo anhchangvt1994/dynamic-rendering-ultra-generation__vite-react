@@ -51,14 +51,14 @@ test('Salac Berry: +1 Speed at a quarter HP', () => {
 test('status berries and Lum cure what they should, once', () => {
   const s = duel({ a: { item: 'lumberry' } })
   assert.equal(inflictStatus(s, A(s), 'brn', [], null), true)
-  assert.equal(A(s).status, null)
+  assert.deepEqual(A(s).statuses, {})
   assert.equal(A(s).itemUsed, true)
   const t = duel({ a: { item: 'chestoberry' } })
   inflictStatus(t, A(t), 'slp', [], null)
-  assert.equal(A(t).status, null)
+  assert.deepEqual(A(t).statuses, {})
   const u = duel({ a: { item: 'chestoberry' } })
   inflictStatus(u, A(u), 'par', [], null)
-  assert.equal(A(u).status, 'par')
+  assert.deepEqual(Object.keys(A(u).statuses), ['par'])
 })
 test('Assault Vest and Eviolite cut incoming damage', () => {
   near(hit('flamethrower', { b: { item: 'assaultvest' } }) / hit('flamethrower', {}), 1 / 1.5, 0.06)
@@ -97,8 +97,8 @@ test('Shell Bell heals an eighth of the damage; Big Root boosts drain', () => {
 test('Flame Orb and Toxic Orb status the holder at the end of the turn', () => {
   const s = duel({ a: { item: 'flameorb' }, b: { item: 'toxicorb' } })
   endOfTurn(s, [])
-  assert.equal(A(s).status, 'brn')
-  assert.equal(B(s).status, 'tox')
+  assert.ok('brn' in A(s).statuses)
+  assert.ok('tox' in B(s).statuses)
 })
 test('Quick Claw: moves first in its bracket about a fifth of the time', () => {
   const r = rate(2000, (seed) => { const s = duel({ a: { item: 'quickclaw' }, seed }); return movePriority(s, A(s), MOVES.tackle) > 0 })

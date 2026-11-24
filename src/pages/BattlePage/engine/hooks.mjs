@@ -1,5 +1,6 @@
 import { ABILITIES } from './abilities.mjs'
 import { ITEMS } from './items.mjs'
+import { src, withSource } from './source.mjs'
 
 /**
  * Run `name` on each holder's ability and item. A hook is `(ctx, holder, role, state) => void` and edits `ctx`.
@@ -10,9 +11,9 @@ export function runHook(state, name, ctx, holders) {
   for (const [c, role] of holders) {
     if (!c) continue
     const ability = c.ability ? ABILITIES[c.ability] : null
-    if (ability?.hooks?.[name] && !(breaker && role === 'target' && ability.breakable)) ability.hooks[name](ctx, c, role, state)
-    const item = c.item && !c.itemUsed ? ITEMS[c.item] : null
-    if (item?.hooks?.[name]) item.hooks[name](ctx, c, role, state)
+    if (ability?.hooks?.[name] && !(breaker && role === 'target' && ability.breakable)) withSource(src('ability', c.ability), () => ability.hooks[name](ctx, c, role, state))
+    const item = c.item && !c.itemUsed && !(state.field.magicRoom > 0) && !(c.volatile.embargo > 0) ? ITEMS[c.item] : null
+    if (item?.hooks?.[name]) withSource(src('item', c.item), () => item.hooks[name](ctx, c, role, state))
   }
   return ctx
 }

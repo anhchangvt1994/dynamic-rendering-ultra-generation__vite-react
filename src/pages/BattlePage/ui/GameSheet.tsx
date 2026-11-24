@@ -1,0 +1,239 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useAccount } from 'app/supabase/account'
+import { useNavigate } from 'react-router'
+import { useSpeciesNames } from 'pages/MiniGamePage/useSpeciesNames'
+import { BattleStyle } from '../styles'
+import { initiative } from '../engine/preview.mjs'
+import { legalCommands } from '../engine/turn.mjs'
+import { stepCost } from '../engine/mobility.mjs'
+import { useBattle } from '../session/useBattle'
+import { displayModelOf, snapshotOf } from '../session/playback.mjs'
+import { ARENAS } from '../arena/arenas.mjs'
+import { cellsOf } from './fieldView.mjs'
+import { commandsForPlayer, directionBetween, isSelfMove, nextToOrder } from './commands.mjs'
+import Roster from './Roster'
+import Field from './Field'
+import FxCanvas from './FxCanvas'
+import BattlePopup from './BattlePopup'
+import AttackFx from './AttackFx'
+import MoveBanner from './MoveBanner'
+import { bannersOf } from '../fx/timeline.mjs'
+import { MOVES } from '../data/battle-data.mjs'
+import { mapReturnUrl } from '../route.mjs'
+import ResultCard from './ResultCard'
+
+type Choice = { dir: string; move: string | null; target: string | null; switch?: string | null; ok?: boolean }
+
+/** The battle screen: two fields, side-by-side active teams, a move deck and a playback view. */
+export default function GameSheet({ encounter, seed, onResult }: { encounter: any; seed: number; onResult?: (over: { winner: 0 | 1 | 'draw'; turns: number }) => Promise<any> | void }) {
+  const navigate = useNavigate()
+  const account = useAccount()
+  const speciesName = useSpeciesNames()
+  const b = useBattle(encounter, seed, (id) => speciesName(id))
+  const [selectedUid, setSelectedUid] = useState<string | null>(null)
+  const [popup, setPopup] = useState(false)
+  const [commands, setCommands] = useState<Record<string, Choice>>({})
+  const [anims, setAnims] = useState<Record<string, 'cast' | 'hit' | 'dodge' | 'faint'>>({})
+  const [stepMotion, setStepMotion] = useState<Record<string, { dx: number; dy: number; active: boolean }>>({})
+  const [floaters, setFloaters] = useState<any[]>([])
+  const [skipping, setSkipping] = useState(false)
+  const [reduced, setReduced] = useState(false)
+  const [stacked, setStacked] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const arena = ARENAS[encounter.arena] ?? ARENAS.grass
+  const view = b.phase === 'playing' ? b.before : b.state
+  const display = useMemo(() => displayModelOf(b.phase === 'playing' ? b.display : snapshotOf(b.state)), [b.phase, b.display, b.state])
+  const all = [0, 1].flatMap((side) => view.sides[side].team)
+  const player = (view.sides[0].active as string[]).map((uid) => all.find((c: any) => c.uid === uid)).filter((c: any) => c && !display.fainted[c.uid]) as any[]
+  const foe = (view.sides[1].active as string[]).map((uid) => all.find((c: any) => c.uid === uid)).filter((c: any) => c && !display.fainted[c.uid]) as any[]
+  const selected = player.some((c) => c.uid === selectedUid) ? selectedUid : player[0]?.uid ?? null
+  const unit = player.find((c) => c.uid === selected) ?? player[0]
+  const choice: Choice = selected ? commands[selected] ?? { dir: 'stay', move: unit?.moves[0]?.id ?? null, target: foe[0]?.uid ?? null } : { dir: 'stay', move: null, target: null }
+  const legal = selected ? legalCommands(view, selected) : { moves: ['stay'], uses: [], stepUses: [], switches: [] as string[] }
+  const cells = useMemo(() => cellsOf(view, 0, { selected, positions: display.combatants }), [view, display, selected])
+  const selectedPriority = useMemo(() => Object.fromEntries(Object.entries(commands).filter(([, c]) => c.move).map(([uid, c]) => [uid, c.move])), [commands])
+  const first: { order: string[]; reasons: Record<string, string> } = useMemo(() => initiative(view, selectedPriority) as { order: string[]; reasons: Record<string, string> }, [view, selectedPriority])
+  const ready = b.phase === 'choose' && !b.thinking
+  // several of your Pokémon can fall in one turn: each empty slot is asked in turn, then all picks go at once
+  const [picked, setPicked] = useState<string[]>([])
+  const pending: any = b.pending[picked.length] ?? b.pending[0]
+  const pickReplacement = (uid: string) => {
+    const next = [...picked, uid]
+    if (next.length >= b.pending.length) { setPicked([]); b.replace(next) } else setPicked(next)
+  }
+  useEffect(() => { if (b.phase !== 'replace') setPicked([]) }, [b.phase])
+  const enemyTeam = view.sides[1].team as any[]
+  const userTeam = view.sides[0].team as any[]
+  const nameOf = useCallback((id: number, c: any) => c?.name ?? speciesName(id), [speciesName])
+  const taken = new Set(Object.entries(commands).filter(([uid, c]) => uid !== selected && c.switch).map(([, c]) => c.switch))
+  const reserves = (legal.switches ?? []).filter((uid: string) => !taken.has(uid)).map((uid: string) => { const m = view.sides[0].team.find((x: any) => x.uid === uid); return { uid, species: m.species, name: nameOf(m.species, m), level: m.level, hpPct: Math.max(0, (100 * m.hp) / m.maxHp) } })
+  const goBack = () => navigate(mapReturnUrl(`${window.location.pathname}${window.location.search}`))
+  const teamRef = useRef(all)
+  teamRef.current = all
+  const banners = useMemo(() => bannersOf(b.beats, (uid: string) => { const c = teamRef.current.find((x: any) => x.uid === uid); return c ? nameOf(c.species, c) : uid }, (id: string) => (MOVES as any)[id]?.name ?? (id === 'struggle' ? 'Struggle' : id), (uid: string) => teamRef.current.find((x: any) => x.uid === uid)?.species ?? 0), [b.beats, nameOf])
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const update = () => setReduced(media.matches)
+    update()
+    media.addEventListener?.('change', update)
+    const narrow = window.matchMedia('(max-width: 899px)')
+    const onNarrow = () => setStacked(narrow.matches)
+    onNarrow()
+    narrow.addEventListener?.('change', onNarrow)
+    return () => {
+      media.removeEventListener?.('change', update)
+      narrow.removeEventListener?.('change', onNarrow)
+    }
+  }, [])
+
+  // Advance the deterministic timeline using requestAnimationFrame; hit-stop is already part of the player clock.
+  useEffect(() => {
+    if (b.phase !== 'playing') return
+    let raf = 0
+    let last = performance.now()
+    const turn = b.turnKey
+    const tick = (now: number) => {
+      if (turn !== b.turnKey) return
+      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000))
+      last = now
+      const { started, done } = b.advancePlayback(dt)
+      for (const beat of started) {
+        if (beat.kind === 'step' && beat.uid) {
+          const from = locate({ side: beat.side, ...beat.from })
+          const to = locate({ side: beat.side, ...beat.to })
+          const root = rootRef.current?.getBoundingClientRect()
+          if (from && to && root) {
+            const motion = { dx: (from.x - to.x) * root.width, dy: (from.y - to.y) * root.height, active: true }
+            setStepMotion((s) => ({ ...s, [beat.uid]: motion }))
+            requestAnimationFrame(() => requestAnimationFrame(() => setStepMotion((s) => ({ ...s, [beat.uid]: { ...motion, active: false } }))))
+          }
+        }
+        if (beat.kind === 'cast' && beat.uid) setAnims((s) => ({ ...s, [beat.uid]: 'cast' }))
+        if (beat.kind === 'miss' && beat.reason === 'dodged' && beat.uid) setAnims((s) => ({ ...s, [beat.uid]: 'dodge' }))
+        if (beat.kind === 'impact' && beat.target) {
+          setAnims((s) => ({ ...s, [beat.target]: 'hit' }))
+          const target = rootRef.current?.querySelector(`[data-unit="${CSS.escape(beat.target)}"]`)
+          const a = target?.getBoundingClientRect()
+          const r = rootRef.current?.getBoundingClientRect()
+          if (a && r && beat.hp?.delta) setFloaters((xs) => [...xs, { id: `${turn}-${beat.target}-${xs.length}`, x: a.left - r.left + a.width / 2, y: a.top - r.top + a.height / 3, amount: Math.abs(beat.hp.delta), crit: beat.crit, heal: beat.hp.delta > 0 }])
+        }
+        if (beat.kind === 'faint' && beat.uid) setAnims((s) => ({ ...s, [beat.uid]: 'faint' }))
+        if (beat.kind === 'heal' && beat.uid && beat.hp?.delta > 0) {
+          const target = rootRef.current?.querySelector(`[data-unit="${CSS.escape(beat.uid)}"]`)
+          const a = target?.getBoundingClientRect()
+          const r = rootRef.current?.getBoundingClientRect()
+          if (a && r) setFloaters((xs) => [...xs, { id: `${turn}-heal-${beat.uid}-${xs.length}`, x: a.left - r.left + a.width / 2, y: a.top - r.top + a.height / 3, amount: beat.hp.delta, crit: false, heal: true }])
+        }
+      }
+      if (skipping || done) {
+        setFloaters([])
+        setAnims({})
+        setStepMotion({})
+        setSkipping(false)
+        b.finishPlayback()
+        return
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [b.phase, b.turnKey, b.advancePlayback, b.finishPlayback, b, skipping])
+
+  const chooseDir = (dir: string) => {
+    if (!selected) return
+    const available = dir === 'stay' ? legal.uses : legal.stepUses
+    const same = available.find((x: any) => x.move === choice.move && (x.target ?? null) === (choice.target ?? null))
+    const pick = same ?? available[0]
+    patch(selected, { dir, move: pick?.move ?? null, target: pick?.target ?? choice.target })
+  }
+  const submit = (orders: Record<string, Choice> = commands) => {
+    if (!unit || b.phase !== 'choose' || b.thinking) return
+    const legalSteps = Object.fromEntries(player.map((c: any) => [c.uid, legalCommands(view, c.uid).moves]))
+    const legalSwitches = Object.fromEntries(player.map((c: any) => [c.uid, legalCommands(view, c.uid).switches ?? []]))
+    const stepCosts = Object.fromEntries(player.map((c: any) => [c.uid, stepCost(view, c)]))
+    const playerCommands = commandsForPlayer(player, foe, orders, legalSteps, legalSwitches, stepCosts).map((command: any) => {
+      if (command.switch || !command.use) return { uid: command.uid, move: command.move, ...(command.switch ? { switch: command.switch } : {}) }
+      const legal = legalCommands(view, command.uid)
+      const options = command.move === 'stay' ? legal.uses : legal.stepUses
+      const use = options.find((m: any) => m.move === command.use.move && (m.target ?? null) === (command.use.target ?? null)) ?? options.find((m: any) => m.move === command.use.move) ?? options[0]
+      return { uid: command.uid, move: command.move, ...(use ? { use } : {}) }
+    })
+    setSkipping(false)
+    void b.choose(playerCommands)
+  }
+  // the result is final: reported once, no rematch
+  const reported = useRef(false)
+  const over = b.phase === 'over' ? b.state.over : null
+  const [rewards, setRewards] = useState<{ state: 'waiting' | 'ready' | 'failed'; data?: any } | null>(null)
+  useEffect(() => {
+    if (!over || reported.current) return
+    reported.current = true
+    const pending = onResult?.(over)
+    if (over.winner !== 0 || !pending) return
+    setRewards({ state: 'waiting' })
+    pending.then((data) => setRewards(data ? { state: 'ready', data } : { state: 'failed' }), () => setRewards({ state: 'failed' }))
+  }, [over, onResult])
+  useEffect(() => {
+    setCommands({})
+    setPopup(false)
+  }, [b.turnKey])
+  const positions = useMemo(() => positionsOf(display), [display])
+  const locate = useCallback((p: any) => {
+    const root = rootRef.current
+    const el = root?.querySelector(`.bt-cell[data-side="${p.side}"][data-lane="${p.lane}"][data-col="${p.col}"]`)
+    if (!root || !el) return null
+    const r = root.getBoundingClientRect()
+    const c = el.getBoundingClientRect()
+    return { x: (c.left + c.width / 2 - r.left) / r.width, y: (c.top + c.height * 0.55 - r.top) / r.height }
+  }, [])
+  const ordered = Object.fromEntries(Object.entries(commands).map(([uid, c]) => [uid, Boolean(c.ok)]))
+  const patch = (uid: string, change: Partial<Choice>) => setCommands((s) => ({ ...s, [uid]: { ...(s[uid] ?? { dir: 'stay', move: null, target: null }), ...change, ok: false } }))
+  const openFor = (uid: string) => {
+    if (b.phase !== 'choose') return
+    setSelectedUid(uid)
+    const u = player.find((c: any) => c.uid === uid)
+    setCommands((s) => (s[uid] ? s : { ...s, [uid]: { dir: 'stay', move: u?.moves.find((m: any) => m.energyCost <= u.energy)?.id ?? null, target: foe[0]?.uid ?? null } }))
+    setPopup(true)
+  }
+  const confirm = () => {
+    if (!selected) return
+    const mine = { ...commands, [selected]: { ...choice, ok: true } }
+    setCommands(mine)
+    const next = nextToOrder(player, mine, selected)
+    if (next) { openFor(next); return }
+    setPopup(false)
+    submit(mine)
+  }
+  const shown = { ...display, active: view.sides.map((s: any) => s.active) }
+  const rosters = ([1, 0] as const).map((side) => (
+    <Roster key={side} side={side} state={view} display={shown} anims={anims} initiative={first} nameOf={nameOf} selected={popup ? selected : null} targeted={popup ? choice.target : null} onPick={(uid, s) => { if (b.phase !== 'choose') return; if (s === 0) openFor(uid) }} />
+  ))
+  if (account.status !== 'signed-in') {
+    return <BattleStyle><div className="bt-sticker bt-gate"><h2 className="bt-disp">Đăng nhập để đấu</h2><p>Đội hình mang theo cần có ít nhất 1 Pokémon để bắt đầu trận.</p><div className="bt-gate-row"><button className="bt-btn" onClick={() => navigate('/dang-nhap')}>Đăng nhập</button><button className="bt-btn" onClick={goBack}>Về bản đồ</button></div></div></BattleStyle>
+  }
+
+  return (
+    <BattleStyle ref={rootRef} data-weather={display.weather ?? ''} data-terrain={display.terrain ?? ''} style={{ ['--sky1' as string]: arena.sky[0], ['--sky2' as string]: arena.sky[1], ['--tile-a' as string]: arena.tile[0], ['--tile-b' as string]: arena.tile[1], ['--tile-edge' as string]: arena.tile[2], ['--foe-a' as string]: arena.foeTile[0], ['--foe-b' as string]: arena.foeTile[1], ['--foe-edge' as string]: arena.foeTile[2] }}>
+      <FxCanvas className="bt-fx-canvas" beats={[]} positions={positions} locate={locate} arena={arena} reduced={reduced} weather={display.weather} playing={b.phase === 'playing'} ambientOnly />
+      <AttackFx className="bt-attack-canvas" clock={b.clock} beats={b.beats} positions={positions} locate={locate} reduced={reduced} playing={b.phase === 'playing'} arena={arena} />
+      <Field state={view} display={{ ...display, active: view.sides.map((s: any) => s.active) }} cells={cells} selected={popup ? selected : null} targeted={choice.target} ordered={ordered} stepMotion={stepMotion} anims={anims} surface={arena.surface} onCell={(cell) => {
+        if (b.phase !== 'choose') return
+        if (cell.side === 0 && cell.uid) openFor(cell.uid)
+        else if (cell.legalStep && unit && popup) chooseDir(directionBetween(unit.pos, cell))
+      }} nameOf={nameOf} corner={<button type="button" className="bt-close" aria-label="Đóng và về bản đồ" onClick={goBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>}>
+        {rosters}
+        <MoveBanner banners={banners} playing={b.phase === 'playing'} turnKey={b.turnKey} />
+      </Field>
+      {b.phase === 'replace' && <><div className="bt-scrim" /><div className="bt-pop" role="dialog" aria-label="Chọn Pokémon tiếp theo"><header className="bt-pop-head"><b className="bt-disp">{b.pending.length > 1 ? `Chọn Pokémon tiếp theo (${Math.min(picked.length + 1, b.pending.length)}/${b.pending.length})` : 'Chọn Pokémon tiếp theo'}</b></header><div className="bt-replace">{pending?.options?.filter((uid: string) => !picked.includes(uid)).map((uid: string) => { const c = userTeam.find((x: any) => x.uid === uid); return <button key={uid} className="bt-btn" onClick={() => pickReplacement(uid)}>{nameOf(c.species, c)} · Cấp {c.level}</button> })}</div></div></>}
+      {popup && b.phase === 'choose' && unit && <>
+        <BattlePopup state={view} unit={unit} playerBuild={unit.side === 0 ? unit.build : null} name={nameOf(unit.species, unit)} dir={choice.dir} move={choice.move} targetUid={choice.target ?? foe[0]?.uid ?? null} reserves={reserves} switchTo={choice.switch ?? null} onSwitch={(uid) => patch(unit.uid, { switch: uid })} foes={foe.map((f: any) => ({ uid: f.uid, species: f.species, name: nameOf(f.species, f), hpPct: Math.max(0, (100 * (display.hp[f.uid] ?? f.hp)) / f.maxHp), fainted: Boolean(display.fainted[f.uid]) }))} selfMove={isSelfMove(legal.uses, choice.move ?? '')} legal={legal.moves} stacked={stacked} last={!nextToOrder(player, { ...commands, [unit.uid]: { ...choice, ok: true } }, unit.uid)} busy={!ready} onMove={(m) => patch(unit.uid, { move: m, switch: null })} onDir={chooseDir} onTarget={(uid) => patch(unit.uid, { target: uid })} onConfirm={confirm} onClose={() => setPopup(false)} />
+      </>}
+      {b.phase === 'over' && b.state.over && <ResultCard state={b.state} rewards={rewards} nameOf={(id: number) => speciesName(id)} onMap={goBack} />}
+      {floaters.map((f) => <div key={f.id} className="bt-float" data-heal={f.heal} style={{ left: f.x, top: f.y }} aria-hidden="true">{f.heal ? '+' : '−'}{f.amount}{f.crit && <small>CHÍ MẠNG!</small>}</div>)}
+    </BattleStyle>
+  )
+}
+
+function positionsOf(s: any) { return Object.fromEntries(Object.values(s.combatants).map((c: any) => [c.uid, { side: c.side, lane: c.pos.lane, col: c.pos.col }])) }
+function weatherName(w: string) { return ({ sun: 'Nắng gắt', rain: 'Mưa', sand: 'Bão cát', snow: 'Tuyết' } as any)[w] ?? w }

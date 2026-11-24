@@ -2,13 +2,20 @@ import { MOVES } from '../data/battle-data.mjs'
 import { critStage, hitChance, rollCrit, rollHit } from './accuracy.mjs'
 import { energyCost, SPREAD } from './constants.mjs'
 import { computeDamage, typeEffectiveness } from './damage.mjs'
+import { moveEffectiveness } from './conditions.mjs'
+import { blockReason, hasStatus } from './statuses.mjs'
 import { applyBoosts, chip, confuse, cureStatus, damageTo, healTo, inflictStatus } from './effects.mjs'
 import { applyFieldEffect, blocksPriority, defenseMod, screenMod, terrainPowerMod, terrainTargetMod, weatherDamageMod } from './field.mjs'
 import { lineTarget, spatialFactors } from './grid.mjs'
 import { runHook, modifyStat } from './hooks.mjs'
 import { applyStage, chain, mod4096 } from './math.mjs'
 import { chance, nextInt } from './rng.mjs'
+import { flinch } from './gate.mjs'
+import { behindInLane, pierceFactor } from './pierce.mjs'
+import { boostFactor, currentSource, src, withSource } from './source.mjs'
 import { activeOf, findCombatant } from './state.mjs'
+import { SPECIAL } from './special.mjs'
+import { guardBlocks, sideBag } from './lingering.mjs'
 
 export const STRUGGLE = {
   id: 'struggle', name: 'Struggle', type: '???', cls: 'physical', power: 50, acc: true, pp: 1, priority: 0, target: 'normal',
@@ -18,6 +25,8 @@ export const STRUGGLE = {
 export const getMove = (id) => (id === 'struggle' ? STRUGGLE : MOVES[id])
 
 const FIRST_TURN_ONLY = new Set(['fake-out', 'first-impression'])
+// works only against a foe that chose a damaging move this turn and has not acted yet
+const NEEDS_FOE_ATTACK = new Set(['sucker-punch'])
 const SELF_TARGETS = new Set(['self', 'allySide', 'allyTeam', 'adjacentAllyOrSelf', 'adjacentAlly', 'allies', 'all', 'foeSide'])
 const SPREAD_TARGETS = new Set(['allAdjacentFoes', 'allAdjacent'])
 const STATUS_RESPECTS_IMMUNITY = new Set(['thunder-wave'])
@@ -30,52 +39,19 @@ export const movePriority = (state, user, move) => runHook(state, 'modifyPriorit
 
 const badCommand = (why) => Object.assign(new Error(`bad_command: ${why}`), { code: 'bad_command' })
 
-/** The statuses that can stop a Pokémon from acting, in Showdown's order: sleep, freeze, flinch, confusion, paralysis. */
-function canAct(state, user, move, events) {
-  const uid = user.uid
-  if (user.status === 'slp') {
-    user.statusTurns--
-    if (user.statusTurns > 0) {
-      events.push({ t: 'cant', uid, reason: 'sleep' })
-      return false
-    }
-    cureStatus(user, events)
-  }
-  if (user.status === 'frz') {
-    if (move.flags.includes('defrost') || chance(state.rng, 1, 5)) cureStatus(user, events)
-    else {
-      events.push({ t: 'cant', uid, reason: 'frozen' })
-      return false
-    }
-  }
-  if (user.volatile.flinch) {
-    delete user.volatile.flinch
-    events.push({ t: 'cant', uid, reason: 'flinch' })
-    return false
-  }
-  if (user.volatile.confusion) {
-    user.volatile.confusion--
-    if (user.volatile.confusion <= 0) {
-      delete user.volatile.confusion
-      events.push({ t: 'cure', uid, status: 'confusion' })
-    } else if (chance(state.rng, 33, 100)) {
-      const amount = computeDamage({
-        level: user.level, power: 40, atk: applyStage(user.stats.atk, user.boosts.atk), def: applyStage(user.stats.def, user.boosts.def),
-        rand: nextInt(state.rng, 16), crit: false, stab: 4096, effectiveness: 1, burn: false, spread: false, weather: 4096, other: [],
-      })
-      events.push({ t: 'confusedHit', uid, amount })
-      damageTo(state, user, amount, events, { cause: 'confusion' })
-      return false
-    }
-  }
-  if (user.status === 'par' && chance(state.rng, 1, 4)) {
-    events.push({ t: 'cant', uid, reason: 'paralysis' })
-    return false
-  }
-  return true
-}
+const miss = (events, user, target, reason, move = null) => (user.volatile.failedTurn = user.volatile.turnNow, events.push({ t: 'miss', uid: user.uid, target: target?.uid ?? null, reason, ...(move ? { move: move.id } : {}) }))
 
-const miss = (events, user, target, reason) => events.push({ t: 'miss', uid: user.uid, target: target?.uid ?? null, reason })
+/** Punishment from a protecting Pokémon for a contact move that was stopped. */
+function protectPunish(state, user, t, move, events) {
+  if (!move.flags.includes('contact')) return
+  const kind = t.volatile.protectKind
+  if (kind === 'spiky') chip(state, user, user.maxHp / 8, events, 'spiky')
+  else if (kind === 'poison') inflictStatus(state, user, 'psn', events, t)
+  else if (kind === 'burn') inflictStatus(state, user, 'brn', events, t)
+  else if (kind === 'silk') applyBoosts(state, user, { spe: -1 }, events, t)
+  else if (kind === 'king') applyBoosts(state, user, { atk: -1 }, events, t)
+  else if (kind === 'obstruct') applyBoosts(state, user, { def: -2 }, events, t)
+}
 
 /** Who the move lands on, with the cell each was aimed at. */
 function pickTargets(state, user, move, targetUid) {
@@ -84,11 +60,12 @@ function pickTargets(state, user, move, targetUid) {
   const foes = activeOf(state, 1 - user.side)
   if (SPREAD_TARGETS.has(move.target)) {
     const list = foes.map((c) => ({ c, aim: aimOf(findCombatant(state, targetUid) ?? c) }))
+    // allAdjacent (Earthquake, Surf, Discharge…) also strikes the user's own partners; never the user
     if (move.target === 'allAdjacent') list.push(...activeOf(state, user.side).filter((a) => a.uid !== user.uid).map((c) => ({ c, aim: c.pos })))
     return { list, spread: list.length >= 2 }
   }
-  const aimed = findCombatant(state, targetUid)
-  const wanted = aimed && !aimed.fainted && aimed.side !== user.side ? aimed : foes[0]
+  const aimed = findCombatant(state, state.swapped?.[targetUid] ?? targetUid)
+  const wanted = foes.find((f) => f.volatile.redirect) ?? (aimed && !aimed.fainted && aimed.side !== user.side ? aimed : foes[0])
   if (!wanted) return { list: [] }
   if (move.spatial === 'line' || move.spatial === 'long') {
     const aimLane = aimOf(wanted).lane
@@ -107,9 +84,9 @@ const hitsFor = (state, move) => {
 
 /** The damage one hit of `move` would do, for a given crit flag and random roll (0..15). Shared by play and by the previews. */
 export function calcDamage(state, user, move, t, sp, { crit, rand, spread = false }) {
-  const eff = move.struggle ? 1 : typeEffectiveness(move.type, t.types)
+  const eff = moveEffectiveness(state, move, t)
   const off = move.cls === 'physical' ? 'atk' : 'spa'
-  const def = move.cls === 'physical' ? 'def' : 'spd'
+  const def = (move.cls === 'physical') !== (state.field.wonderRoom > 0) ? 'def' : 'spd'
   const stages = runHook(state, 'modifyBoosts', { user, target: t, move, ob: user.boosts[off], db: t.boosts[def] }, [[t, 'target'], [user, 'user']])
   let ob = stages.ob
   let db = stages.db
@@ -124,6 +101,7 @@ export function calcDamage(state, user, move, t, sp, { crit, rand, spread = fals
   const bp = []
   const terrain = terrainPowerMod(state, user, move.type)
   if (terrain !== 4096) bp.push(terrain)
+  if ((move.type === 'electric' && state.field.mudSport > 0) || (move.type === 'fire' && state.field.waterSport > 0)) bp.push(1352)
   runHook(state, 'modifyBasePower', { user, target: t, move, mods: bp }, [[user, 'user'], [t, 'target']])
   const power = bp.length ? mod4096(move.power, chain(bp)) : move.power
   const stab = user.types.includes(move.type) ? runHook(state, 'modifyStab', { user, move, stab: 6144 }, [[user, 'self']]).stab : 4096
@@ -138,7 +116,7 @@ export function calcDamage(state, user, move, t, sp, { crit, rand, spread = fals
     crit,
     stab,
     effectiveness: eff,
-    burn: user.status === 'brn' && move.cls === 'physical' && move.id !== 'facade' && user.ability !== 'guts',
+    burn: hasStatus(user, 'brn') && move.cls === 'physical' && move.id !== 'facade' && user.ability !== 'guts',
     spread,
     weather: weatherDamageMod(state, move.type),
     other,
@@ -146,17 +124,37 @@ export function calcDamage(state, user, move, t, sp, { crit, rand, spread = fals
 }
 
 function damagingHit(state, user, move, t, sp, spread, events) {
-  const eff = move.struggle ? 1 : typeEffectiveness(move.type, t.types)
+  const eff = moveEffectiveness(state, move, t)
   let dealt = 0
-  const hits = hitsFor(state, move)
+  const rule = SPECIAL[move.id]
+  const ctx = { state, user, target: t, move, events, hit: 0, dealt: 0 }
+  const hits = rule?.hits ? rule.hits(ctx) : hitsFor(state, move)
   for (let i = 0; i < hits && !t.fainted; i++) {
+    ctx.hit = i
     let d = 0
+    let m = rule?.power ? { ...move, power: Math.max(1, rule.power(ctx)) } : move
+    if (user.volatile.helped) m = { ...m, power: Math.floor(m.power * 1.5) }
+    if (user.volatile.charged && m.type === 'electric') m = { ...m, power: m.power * 2 }
+    const fixed = rule?.fixed ? rule.fixed(ctx) : move.fixed
     if (move.ohko) d = damageTo(state, t, t.hp, events, { by: user.uid, effectiveness: eff, ohko: true })
-    else if (move.fixed != null) d = damageTo(state, t, move.fixed === 'level' ? user.level : move.fixed, events, { by: user.uid, effectiveness: eff })
+    else if (fixed != null) d = damageTo(state, t, fixed === 'level' ? user.level : Math.max(1, fixed), events, { by: user.uid, effectiveness: eff, cls: move.cls })
     else {
-      const crit = move.willCrit || rollCrit(state.rng, critStage(move, user, state))
-      const amount = calcDamage(state, user, move, t, sp, { crit, rand: nextInt(state.rng, 16), spread })
-      d = damageTo(state, t, amount, events, { by: user.uid, crit, effectiveness: eff })
+      const lucky = sideBag(state, 'luckychant')[t.side] > 0
+      const crit = !lucky && (move.willCrit || user.volatile.laser || rollCrit(state.rng, critStage(move, user, state)))
+      delete user.volatile.laser
+      const rand = nextInt(state.rng, 16)
+      const amount = calcDamage(state, user, m, t, sp, { crit, rand, spread })
+      // a straight shot carries on through the Pokémon behind, judged on the front's defence before it is hit
+      const through = move.spatial === 'line' || move.spatial === 'long' ? behindInLane(state, t) : []
+      const share = through.length ? pierceFactor(state, user, m, t, crit) : 0
+      d = damageTo(state, t, amount, events, { by: user.uid, crit, effectiveness: eff, cls: move.cls })
+      if (share > 0) for (const back of through) {
+        const effBack = moveEffectiveness(state, m, back)
+        if (back.fainted || effBack === 0) continue
+        const spBack = spatialFactors(m, user, back, { aim: back.pos })
+        const part = Math.floor(calcDamage(state, user, m, back, spBack, { crit, rand, spread }) * share)
+        if (part > 0) damageTo(state, back, part, events, { by: user.uid, crit, effectiveness: effBack, cls: move.cls, reason: 'pierce', shield: t.uid })
+      }
     }
     dealt += d
     runHook(state, 'onDamagingHit', { user, target: t, move, damage: d, effectiveness: eff, events }, [[t, 'target'], [user, 'user']])
@@ -170,11 +168,24 @@ function secondaries(state, user, move, t, events) {
     if (t.fainted) break
     if (!chance(state.rng, Math.min(100, user.ability === 'serenegrace' ? s.chance * 2 : s.chance), 100)) continue
     if (s.status) inflictStatus(state, t, s.status, events, user)
-    if (s.volatile === 'flinch' && t.ability !== 'innerfocus') t.volatile.flinch = 1
+    if (s.volatile === 'flinch' && t.ability !== 'innerfocus') flinch(state, t)
     if (s.volatile === 'confusion') confuse(state, t, events)
     if (s.boosts) applyBoosts(state, t, s.boosts, events)
     if (s.self) applyBoosts(state, user, s.self, events)
   }
+}
+
+/** Psych Up: the user takes the target's stat stages as they are (set, not added; no ability reacts to it). */
+function copyBoosts(user, target, events) {
+  let changed = false
+  for (const stat of Object.keys(user.boosts)) {
+    const stages = (target.boosts[stat] ?? 0) - user.boosts[stat]
+    if (stages === 0) continue
+    user.boosts[stat] = target.boosts[stat]
+    events.push({ t: 'boost', uid: user.uid, stat, stages, factor: boostFactor(stat, user.boosts[stat]), source: currentSource() ?? src('move', 'psych-up') })
+    changed = true
+  }
+  if (!changed) events.push({ t: 'fail', uid: user.uid, reason: 'psychup' })
 }
 
 function statusMove(state, user, move, t, events) {
@@ -182,6 +193,7 @@ function statusMove(state, user, move, t, events) {
   const subject = move.target === 'self' ? user : t
   if (e.status && !inflictStatus(state, subject, e.status, events, user)) events.push({ t: 'fail', uid: subject.uid, reason: 'status' })
   if (e.boosts) applyBoosts(state, subject, e.boosts, events)
+  if (e.copyBoosts) copyBoosts(user, t, events)
   if (e.volatile === 'confusion') confuse(state, subject, events)
   else if (e.volatile === 'leechseed') {
     if (subject.types.includes('grass') || subject.volatile.leechSeed) events.push({ t: 'fail', uid: subject.uid, reason: 'leechseed' })
@@ -193,7 +205,10 @@ function statusMove(state, user, move, t, events) {
     user.volatile.focusEnergy = 1
     events.push({ t: 'volatile', uid: user.uid, name: 'focusenergy' })
   } else if (e.volatile && e.volatile !== 'protect') events.push({ t: 'unsupported', id: move.id })
-  if (move.heal) healTo(state, user, Math.round((user.maxHp * move.heal[0]) / move.heal[1]), events)
+  if (move.heal) {
+    if (user.hp >= user.maxHp && !e.boosts && !e.status) events.push({ t: 'fail', uid: user.uid, reason: 'full' })
+    else healTo(state, user, Math.round((user.maxHp * move.heal[0]) / move.heal[1]), events)
+  }
   if (e.weather || e.terrain || e.pseudoWeather || e.sideCondition) {
     if (!applyFieldEffect(state, user, move, events)) events.push({ t: 'fail', uid: user.uid, reason: 'field' })
   }
@@ -212,20 +227,36 @@ function protect(state, user, events) {
 }
 
 /** One Pokémon uses one move. Everything that happens is pushed to `events`; the state is changed in place. */
-export function useMove(state, user, moveId, targetUid, events) {
+export function useMove(state, user, moveId, targetUid, events, opts = {}) {
+  return withSource(src('move', moveId), () => useMoveInner(state, user, moveId, targetUid, events, opts))
+}
+function useMoveInner(state, user, moveId, targetUid, events, opts) {
   if (user.fainted) return
+  user.volatile.turnNow = state.turn
   let move = getMove(moveId)
   if (!move) throw badCommand(`unknown move ${moveId}`)
   if (move.unsupported) {
     events.push({ t: 'unsupported', id: move.id })
     return
   }
-  if (user.volatile.recharge) {
-    delete user.volatile.recharge
-    events.push({ t: 'cant', uid: user.uid, reason: 'recharge' })
+  // Snatch: a foe waiting with it takes over a self-boosting move
+  if (move.flags.includes('snatch') && !opts.free) {
+    const thief = activeOf(state, 1 - user.side).find((f) => f.volatile.snatch)
+    if (thief) { delete thief.volatile.snatch; events.push({ t: 'volatile', uid: thief.uid, name: 'snatched' }); user = thief }
+  }
+  if (user.volatile.electrify || (state.field.ionDeluge === state.turn && move.type === 'normal')) move = { ...move, type: 'electric' }
+  if (user.volatile.powder && move.type === 'fire') {
+    delete user.volatile.powder
+    chip(state, user, user.maxHp / 4, events, 'powder')
+    events.push({ t: 'fail', uid: user.uid, reason: 'powder' })
     return
   }
-  if (!canAct(state, user, move, events)) return
+  if (!opts.free) {
+    user.volatile.lastMove = move.id
+    ;(user.volatile.used ??= []).push(move.id)
+    state.lastMove = move.id
+  }
+  const special = SPECIAL[move.id]
   const firstTurn = !user.volatile.acted
   user.volatile.acted = 1
   if (FIRST_TURN_ONLY.has(move.id) && !firstTurn) {
@@ -233,12 +264,24 @@ export function useMove(state, user, moveId, targetUid, events) {
     return
   }
 
+  if (NEEDS_FOE_ATTACK.has(move.id)) {
+    const foe = findCombatant(state, state.swapped?.[targetUid] ?? targetUid)
+    const planned = foe && state.plans?.[foe.uid]
+    const attacking = planned && getMove(planned)?.cls !== 'status'
+    if (!foe || foe.fainted || !attacking || state.acted?.includes(foe.uid)) {
+      events.push({ t: 'fail', uid: user.uid, reason: 'suckerPunch' })
+      return
+    }
+  }
+
   const charging = user.volatile.charging
   const second = charging?.move === move.id
   if (second) delete user.volatile.charging
 
   let cost = 0
-  if (!move.struggle && !second) {
+  // a locked rampage (Outrage…) is paid on its first turn only, like PP officially
+  const rampage = user.volatile.locked?.move === move.id
+  if (!move.struggle && !second && !rampage && !opts.free) {
     cost = user.moves.find((m) => m.id === move.id)?.energyCost ?? energyCost(move.pp)
     if (user.energy < cost) {
       events.push({ t: 'noEnergy', uid: user.uid })
@@ -251,11 +294,12 @@ export function useMove(state, user, moveId, targetUid, events) {
   const { list, self, spread, lane } = pickTargets(state, user, move, targetUid)
   const empty = !self && !list.length
   if (empty && lane == null) {
-    miss(events, user, null, 'noTarget')
+    miss(events, user, null, 'noTarget', move)
     return
   }
-  if (move.spatial === 'melee' && list.some(({ c, aim }) => spatialFactors(move, user, c, { aim }).outOfReach)) {
-    miss(events, user, list[0].c, 'outOfReach')
+  const from = state.aims?.[user.uid] ?? user.pos
+  if (move.spatial === 'melee' && list.some(({ c, aim }) => spatialFactors(move, user, c, { aim, from }).outOfReach)) {
+    miss(events, user, list[0].c, 'outOfReach', move)
     return
   }
 
@@ -284,11 +328,19 @@ export function useMove(state, user, moveId, targetUid, events) {
 
   let dealt = 0
   let hitAny = false
+  const landed = new Set()
+  if (special?.pre) special.pre({ state, user, target: list[0]?.c, move, events })
   for (const { c: t, aim } of list) {
     if (t.fainted) continue
     if (move.cls === 'status') {
       if (!self && t.volatile.protect && move.flags.includes('protect')) {
         miss(events, user, t, 'protect')
+        continue
+      }
+      if (!self && t.volatile.coat && move.flags.includes('reflectable')) {
+        events.push({ t: 'volatile', uid: t.uid, name: 'magiccoat' })
+        statusMove(state, t, move, user, events)
+        hitAny = true
         continue
       }
       if (!self && runHook(state, 'onTryHit', { user, target: t, move, events, immune: false }, [[t, 'target']]).immune) {
@@ -303,15 +355,37 @@ export function useMove(state, user, moveId, targetUid, events) {
         miss(events, user, t, 'accuracy')
         continue
       }
+      if (special?.run) {
+        let failed = false
+        const fail = (reason) => { failed = true; events.push({ t: 'fail', uid: user.uid, reason }); user.volatile.failedTurn = state.turn }
+        const use = (id, tUid = null, who = user) => useMove(state, who, id, tUid ?? activeOf(state, 1 - who.side)[0]?.uid ?? null, events, { free: true })
+        const mark = events.length
+        special.run({ state, user, target: t, move, events, use, fail })
+        // a rewrite (stats, type, ability, boosts) has no event of its own: say it, so the screen shows what the move did
+        if (!failed && events.length === mark) events.push({ t: 'volatile', uid: self || move.target === 'self' ? user.uid : t.uid, name: `fx:${move.id}` })
+        if (!failed) hitAny = true
+        continue
+      }
       statusMove(state, user, move, t, events)
       hitAny = true
       continue
     }
     if (t.volatile.protect && move.flags.includes('protect')) {
       miss(events, user, t, 'protect')
+      protectPunish(state, user, t, move, events)
       continue
     }
-    const eff = move.struggle ? 1 : typeEffectiveness(move.type, t.types)
+    if (guardBlocks(state, user, t, move, Boolean(spread))) {
+      miss(events, user, t, 'protect')
+      continue
+    }
+    const why = special?.fail?.({ state, user, target: t, move, events, hit: 0, dealt: 0 })
+    if (why) {
+      events.push({ t: 'fail', uid: user.uid, reason: why })
+      user.volatile.failedTurn = state.turn
+      continue
+    }
+    const eff = moveEffectiveness(state, move, t)
     if (eff === 0 || (t.uid !== user.uid && runHook(state, 'onTryHit', { user, target: t, move, events, immune: false }, [[t, 'target']]).immune)) {
       events.push({ t: 'immune', uid: t.uid })
       continue
@@ -320,7 +394,7 @@ export function useMove(state, user, moveId, targetUid, events) {
       miss(events, user, t, 'terrain')
       continue
     }
-    if (move.id === 'dream-eater' && t.status !== 'slp') {
+    if (move.id === 'dream-eater' && !hasStatus(t, 'slp')) {
       events.push({ t: 'immune', uid: t.uid })
       continue
     }
@@ -342,8 +416,10 @@ export function useMove(state, user, moveId, targetUid, events) {
       miss(events, user, t, 'accuracy')
       continue
     }
+    special?.beforeHit?.({ state, user, target: t, move, events })
     const d = damagingHit(state, user, move, t, sp, Boolean(spread) && SPREAD !== 4096, events)
     dealt += d
+    if (d > 0) landed.add(t.uid)
     hitAny = true
     if (d > 0) secondaries(state, user, move, t, events)
     if (d > 0 && move.effect.volatile === 'partiallytrapped' && !t.fainted && !t.volatile.trap) t.volatile.trap = 5 + nextInt(state.rng, 2)
@@ -364,4 +440,7 @@ export function useMove(state, user, moveId, targetUid, events) {
     const koed = list.some(({ c }) => c.fainted && c.uid !== user.uid)
     runHook(state, 'onAfterMove', { user, move, dealt, koed, events }, [[user, 'user']])
   }
+  if (special?.after && move.cls !== 'status') special.after({ state, user, target: list[0]?.c, move, events, hit: landed.size > 0, dealt })
+  if (user.volatile.charged && move.type === 'electric' && move.cls !== 'status') delete user.volatile.charged
+  if (user.volatile.lockOn && move.id !== 'lock-on') delete user.volatile.lockOn
 }

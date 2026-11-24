@@ -35,9 +35,13 @@ test('melee reach, energy and the step cost', () => {
   B(s).pos = { lane: 1, col: 1 }
   A(s).pos = { lane: 1, col: 0 }
   assert.equal(P(s, 'tackle').outOfReach, false)
-  const out = P(s, 'tackle', 'down') // a step back takes the target out of reach
+  // S1: reach is judged from the cells at the start of the turn, so this Pokémon's own step never changes it
+  assert.equal(P(s, 'tackle', 'down').outOfReach, false)
+  A(s).pos = { lane: 1, col: 2 }
+  B(s).pos = { lane: 1, col: 2 }
+  const out = P(s, 'tackle', 'up')
   assert.equal(out.outOfReach, true)
-  assert.match(out.note, /tiến/i)
+  assert.match(out.note, /tầm/i)
   const near = duel()
   assert.equal(P(near, 'tackle').outOfReach, false)
   const p = P(near, 'flamethrower', 'left')
@@ -56,17 +60,18 @@ test('status moves have no damage range; fixed damage and multi-hit are reported
   assert.ok(m.expected.max >= m.expected.min * 2)
   assert.equal(P(s, 'earthquake', 'stay', 'b').effectiveness, 1)
 })
-test('accuracy reflects stages and the grid; unsupported moves are labelled', () => {
+test('accuracy reflects stages and the grid; a move the engine plays by id is not labelled unsupported', () => {
   const s = duel()
   const base = P(s, 'flamethrower')
   assert.ok(Math.abs(base.accuracy - 100 * base.accFactor) <= 1)
   A(s).boosts.acc = 1
   assert.ok(Math.abs(P(s, 'flamethrower').accuracy - base.accuracy * (4 / 3)) <= 2)
   assert.equal(P(s, 'aerial-ace').accuracy, true)
-  assert.equal(P(s, 'explosion').unsupported, true)
+  assert.equal(P(s, 'explosion').unsupported, false)
+  assert.equal(P(s, 'belly-drum').unsupported, false)
 })
 test('incoming: stepping aside makes straight shots miss, standing still does not', () => {
-  const s = duel()
+  const s = duel({ a: { stats: { spe: 150 } } })
   const stay = incoming(s, 'a', 'stay')
   assert.ok(stay.threats.length > 0)
   assert.equal(stay.dodged, false)
@@ -94,7 +99,7 @@ test('status chips list buffs, debuffs and conditions', () => {
   const s = duel()
   A(s).boosts.atk = 2
   A(s).boosts.spe = -1
-  A(s).status = 'brn'
+  A(s).statuses.brn = 4
   A(s).volatile.leechSeed = 'b'
   A(s).volatile.confusion = 2
   const chips = statusChips(A(s))
@@ -105,4 +110,63 @@ test('status chips list buffs, debuffs and conditions', () => {
   assert.ok(chips.some((c) => /hạt/i.test(c.label)))
   assert.deepEqual(statusChips(B(s)), [])
   assert.ok(rate && MOVES)
+})
+
+// --- S1 ---
+import { calcDamage, getMove } from './move.mjs'
+import { spatialFactors } from './grid.mjs'
+import { legalCommands, stepMut } from './turn.mjs'
+
+test('incoming: stepping out of the lane dodges only when this Pokémon acts first', () => {
+  const fast = duel({ a: { stats: { spe: 150 } }, b: { stats: { spe: 100 } } })
+  assert.equal(incoming(fast, 'a', 'left').dodged, true)
+  assert.equal(incoming(fast, 'a', 'left').actsFirst, true)
+  const slow = duel({ a: { stats: { spe: 100 } }, b: { stats: { spe: 150 } } })
+  assert.equal(incoming(slow, 'a', 'left').dodged, false)
+  assert.equal(incoming(slow, 'a', 'left').actsFirst, false)
+})
+test('incoming.worst is the max over every legal foe move into the destination cell', () => {
+  const s = duel()
+  const w = incoming(s, 'a', 'stay').worst
+  let best = 0
+  let bestMove = null
+  for (const u of legalCommands(s, 'b').uses) {
+    const m = getMove(u.move)
+    if (m.cls === 'status' || m.ohko || m.fixed != null) continue
+    const sp = spatialFactors(m, B(s), A(s), { aim: A(s).pos, from: B(s).pos })
+    if (sp.outOfReach) continue
+    const d = calcDamage(s, B(s), m, A(s), sp, { crit: false, rand: 15 }) * (m.multihit?.[1] ?? 1)
+    if (d > best) { best = d; bestMove = m.id }
+  }
+  assert.equal(w.max, Math.min(A(s).hp, best))
+  assert.equal(w.move, bestMove)
+  assert.equal(w.foe, 'b')
+})
+test("the preview's expected range matches what the engine deals over the rolls", () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const s = duel({ seed, b: { hp: 9999, stats: { hp: 9999 } } })
+    const p = previewMove(s, 'a', { move: 'tackle', target: 'b' }, 'stay')
+    const ev = stepMut(s, [{ uid: 'a', use: { move: 'tackle', target: 'b' } }, { uid: 'b' }])
+    const hit = ev.find((e) => e.t === 'damage' && e.uid === 'b')
+    if (!hit || hit.crit) continue
+    assert.ok(hit.amount >= p.expected.min && hit.amount <= p.expected.max, `${hit.amount} in ${p.expected.min}..${p.expected.max}`)
+  }
+})
+test('preview reports a 25% stuck chance for paralysis and 100 for sleep', () => {
+  const s = duel()
+  A(s).statuses.par = 5
+  assert.deepEqual(incoming(s, 'a', 'left').stuck, { chance: 25, reason: 'par' })
+  A(s).statuses = { slp: 3 }
+  assert.deepEqual(incoming(s, 'a', 'left').stuck, { chance: 100, reason: 'slp' })
+  A(s).statuses = {}
+  A(s).volatile.trap = 3
+  assert.deepEqual(incoming(s, 'a', 'left').stuck, { chance: 50, reason: 'trap' })
+  A(s).volatile = {}
+  assert.equal(incoming(s, 'a', 'left').stuck, null)
+})
+test('a two-cell path costs 20 energy for a fast Pokémon in the preview', () => {
+  const s = duel({ a: { stats: { spe: 150 } }, b: { stats: { spe: 100 } } })
+  const p = previewMove(s, 'a', { move: 'tackle', target: 'b' }, ['left', 'down'])
+  assert.equal(p.energyAfter, A(s).energy - p.energyCost - 20)
+  assert.equal(p.tier, 'fast')
 })

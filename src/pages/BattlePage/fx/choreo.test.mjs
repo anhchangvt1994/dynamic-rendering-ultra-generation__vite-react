@@ -19,7 +19,7 @@ const play = (s, cmds = scripted(s)) => {
 const stay = (uid, use) => ({ uid, move: 'stay', use })
 
 test('every event type the engine emits is either handled or deliberately ignored', () => {
-  const dir = path.resolve('src/pages/BattlePage/engine')
+  const dir = new URL('../engine', import.meta.url).pathname
   const seen = new Set()
   for (const f of fs.readdirSync(dir)) {
     if (!f.endsWith('.mjs') || f.endsWith('.test.mjs') || f === 'testkit.mjs') continue
@@ -56,7 +56,7 @@ test('crits shake harder and are announced; effectiveness gets its own words', (
   assert.ok(!normal.some((b) => b.kind === 'text' && /hiệu quả|Chí mạng/.test(b.text ?? '')))
 })
 test('a sidestep that dodges a straight shot is shown as a dodge to the side', () => {
-  const s = duel({ a: { stats: { spe: 50 } }, b: { stats: { spe: 200 } } })
+  const s = duel({ a: { stats: { spe: 200 } }, b: { stats: { spe: 50 } } })
   const { beats } = play(s, [{ uid: 'a', move: 'left', use: { move: 'tackle', target: 'b' } }, stay('b', { move: 'flamethrower', target: 'a' })])
   const miss = beats.find((b) => b.kind === 'miss')
   assert.equal(miss.reason, 'dodged')
@@ -64,13 +64,13 @@ test('a sidestep that dodges a straight shot is shown as a dodge to the side', (
   assert.ok(beats.some((b) => b.kind === 'travel' && b.uid === 'b'), 'the shot is still seen flying')
   assert.ok(beats.some((b) => b.kind === 'step' && b.uid === 'a'))
 })
-test('steps of one phase start together and before the attacks', () => {
-  const s = duel()
+test("each Pokémon's step plays right before its own attack (S1: one action per Pokémon)", () => {
+  const s = duel({ a: { stats: { spe: 200 } }, b: { stats: { spe: 50 } } })
   const { beats } = play(s, [{ uid: 'a', move: 'left', use: { move: 'tackle', target: 'b' } }, { uid: 'b', move: 'left', use: { move: 'tackle', target: 'a' } }])
   const steps = beats.filter((b) => b.kind === 'step')
+  const casts = beats.filter((b) => b.kind === 'cast')
   assert.equal(steps.length, 2)
-  assert.equal(steps[0].at, steps[1].at)
-  assert.ok(steps[0].at < beats.find((b) => b.kind === 'cast').at)
+  assert.ok(steps[0].at < casts[0].at && casts[0].at <= steps[1].at && steps[1].at < casts[1].at)
 })
 test('a turn with four Pokémon fits in twelve seconds', () => {
   const s = duel({ mode: '2v2', extraA: [{}], extraB: [{}] })
@@ -123,4 +123,17 @@ test('the words are Vietnamese and name who acts', () => {
   assert.match(textFor({ t: 'noEnergy', uid: 'a' }, { nameOf }), /hết năng lượng/)
   assert.match(textFor({ t: 'miss', reason: 'dodged' }), /né sang bên/)
   assert.match(textFor({ t: 'over', winner: 0 }), /thắng/)
+})
+
+test('a shot that misses is marked so it can fly past; one that lands or is blocked is not', () => {
+  const run = (reason) => beatsFromEvents([{ t: 'turn', n: 1 }, { t: 'move', uid: 'a', move: 'flamethrower', targets: ['b'] }, { t: 'miss', uid: 'a', target: 'b', reason }], { positions: { a: { side: 0, lane: 1, col: 1 }, b: { side: 1, lane: 1, col: 1 } } }).find((b) => b.kind === 'travel')
+  assert.equal(run('accuracy').missed, true)
+  assert.equal(run('dodged').missed, true)
+  assert.equal(run('protect').missed, undefined)
+})
+
+test('a move that could not start (out of reach, nobody to hit) still shows its cast before the miss text', () => {
+  const beats = beatsFromEvents([{ t: 'turn', n: 1 }, { t: 'miss', uid: 'a', target: 'b', reason: 'outOfReach', move: 'last-resort' }], { positions: { a: { side: 0, lane: 0, col: 1 }, b: { side: 1, lane: 0, col: 2 } } })
+  const kinds = beats.map((b) => b.kind)
+  assert.ok(kinds.indexOf('cast') >= 0 && kinds.indexOf('cast') < kinds.indexOf('miss'), kinds.join())
 })

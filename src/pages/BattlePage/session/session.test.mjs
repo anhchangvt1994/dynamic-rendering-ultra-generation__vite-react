@@ -12,7 +12,8 @@ const mine = (n, level = 30) => Array.from({ length: n }, (_, i) => makeCombatan
 const setup = (team, pick = { kind: 'pokemon', id: '19' }, seed = 3) => buildEncounter({ pick, playerTeam: team, playerLevel: 30, seed, mapContext: { gyms: GYMS, npcs: [], zoneKind: 'grass', regionId: 'kanto' } })
 
 test('a whole battle can be played through the session', () => {
-  const s = createSession(setup(mine(2)), 3)
+  // S1: a faster Pokémon now strikes before the foe can sidestep, so a level-30 team ends it in one turn; a weak team plays several
+  const s = createSession(setup(mine(2, 5)), 3)
   let turns = 0
   while (!s.result() && turns < 150) {
     if (s.phase === 'replace') {
@@ -111,4 +112,55 @@ test('disposing the client frees waiting requests and terminates the worker', as
   ai.dispose()
   assert.equal((await p).source, 'fallback')
   assert.equal(ended, true)
+})
+
+test('every real battle opens on the second column from the net, so there is room to advance and to retreat', () => {
+  for (const [team, mode] of [[mine(1), '1v1'], [mine(2), '2v2']]) {
+    const s = createSession(setup(team), 3)
+    for (const c of [0, 1].flatMap((side) => s.state.sides[side].active.map((uid) => s.state.sides[side].team.find((x) => x.uid === uid)))) {
+      assert.equal(c.pos.col, 1, `${mode}: ${c.uid} starts on column 2`)
+    }
+  }
+})
+
+test('when only the opponent loses its Pokémon, the AI replaces it itself and the player is never asked', () => {
+  const foes = Array.from({ length: 3 }, (_, i) => makeCombatant({ uid: `f${i + 1}`, side: 1, species: 19, level: 30, types: ['normal'], stats: { hp: 90, atk: 70, def: 60, spa: 80, spd: 60, spe: 50 }, moves: [{ id: 'tackle', energyCost: 5 }] }))
+  const setupOwn = { mode: '1v1', sides: [{ name: 'Bạn', team: mine(2) }, { name: 'Địch', team: foes }], arena: 'grass', field: {} }
+  const s = createSession(setupOwn, 5)
+  s.state.sides[1].team[0].hp = 1 // the first foe falls to any hit
+  s.state.sides[0].team[0].stats.spe = 999
+  const r = s.submit(0, [{ uid: 'p1', move: 'stay', use: { move: 'thunderbolt', target: 'f1' } }], [{ uid: 'f1', move: 'stay', use: { move: 'tackle', target: 'p1' } }])
+  assert.ok(r.events.some((e) => e.t === 'faint' && e.uid === 'f1'))
+  assert.equal(s.phase, 'command', 'no replacement prompt: the engine is back to taking commands')
+  assert.deepEqual(s.pending(), [])
+  assert.equal(s.state.sides[1].active[0], 'f2')
+  assert.ok(r.events.some((e) => e.t === 'switchIn' && e.uid === 'f2'), 'the switch-in is part of the replayed events')
+})
+
+test('two of your Pokémon fainting together: both slots are filled, whatever the player picked', () => {
+  const faintBoth = () => {
+    const s = createSession(setup(mine(4), { kind: 'gym', id: 'kanto-brock' }), 9)
+    s.submit(s.turn, commandsForSide(s.state, 0), commandsForSide(s.state, 1))
+    for (const uid of s.state.sides[0].active) s.state.sides[0].team.find((c) => c.uid === uid).fainted = true
+    s.state.pending = s.state.sides[0].active.map((_, slot) => ({ side: 0, slot }))
+    s.state.phase = 'replace'
+    return s
+  }
+  // a list: one pick per slot
+  let s = faintBoth()
+  const asked = s.pending()
+  assert.equal(asked.length, 2)
+  s.submitReplacement(s.turn, ['p3', 'p4'])
+  assert.deepEqual([...s.state.sides[0].active].sort(), ['p3', 'p4'])
+  assert.equal(s.phase, 'command')
+  // a single uid used to be given to both slots and throw: the second slot now takes the best reserve left
+  s = faintBoth()
+  assert.doesNotThrow(() => s.submitReplacement(s.turn, 'p3'))
+  assert.equal(new Set(s.state.sides[0].active).size, 2)
+  assert.ok(s.state.sides[0].active.includes('p3'))
+  assert.equal(s.phase, 'command')
+  // garbage and repeats are replaced too
+  s = faintBoth()
+  assert.doesNotThrow(() => s.submitReplacement(s.turn, ['p3', 'p3']))
+  assert.equal(new Set(s.state.sides[0].active).size, 2)
 })

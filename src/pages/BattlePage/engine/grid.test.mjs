@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createBattle, makeCombatant } from './state.mjs'
-import { applyMove, distance, legalMoves, lineTarget, spatialFactors } from './grid.mjs'
+import { applyMove, applyPath, distance, legalMoves, lineTarget, spatialFactors } from './grid.mjs'
 
 const mk = (uid, side, pos) => makeCombatant({ uid, side, species: 25, pos })
 const duel = (a, b) => createBattle({ seed: 1, mode: '1v1', sides: [{ name: 'A', team: [a] }, { name: 'B', team: [b] }], terrain: 'grass' })
@@ -9,13 +9,13 @@ const place = (c, lane, col) => { c.pos = { lane, col } }
 const mv = (spatial, extra = {}) => ({ id: 'x', spatial, acc: 100, ...extra })
 const f = (n) => n / 4096
 
-test('legal moves stay on the 3×5 grid and off occupied cells', () => {
+test('legal moves stay on the 3×3 grid and off occupied cells', () => {
   const a = mk('a', 0, { lane: 0, col: 0 })
   const s = duel(a, mk('b', 1, { lane: 1, col: 0 }))
   const me = s.sides[0].team[0]
   place(me, 0, 0)
   assert.deepEqual(legalMoves(s, me).sort(), ['down', 'right', 'stay'])
-  place(me, 2, 4)
+  place(me, 2, 2)
   assert.deepEqual(legalMoves(s, me).sort(), ['left', 'stay', 'up'])
 })
 test('a step costs energy and is impossible without it', () => {
@@ -33,8 +33,13 @@ test('an ally blocks a cell in 2v2', () => {
   const [a1, a2] = s.sides[0].team
   place(a1, 0, 0)
   place(a2, 1, 0)
-  assert.ok(!legalMoves(s, a1).includes('right'))
-  assert.throws(() => applyMove(s, a1, 'right'), /bad_command/)
+  // S1: the ally's cell may be chosen (it may leave first); walking into it while it is still there is blocked
+  assert.ok(legalMoves(s, a1).includes('right'))
+  const ev = []
+  assert.deepEqual(applyPath(s, a1, ['right'], ev), { moved: 0 })
+  assert.equal(ev[0].t, 'blocked')
+  assert.equal(ev[0].reason, 'occupied')
+  assert.deepEqual(a1.pos, { lane: 0, col: 0 })
   applyMove(s, a1, 'down')
   assert.deepEqual(a1.pos, { lane: 0, col: 1 })
 })
@@ -111,20 +116,72 @@ test('melee needs reach 2', () => {
   place(b, 1, 2)
   assert.equal(spatialFactors(mv('melee'), a, b, { aim: { lane: 1, col: 2 } }).outOfReach, true)
 })
-test('area: lateral steps do not dodge, leaving the 3×3 does', () => {
+test('area: a spread move reaches every cell of the field at full strength', () => {
   const s = duel(mk('a', 0), mk('b', 1))
   const [a, b] = [s.sides[0].team[0], s.sides[1].team[0]]
   place(a, 1, 0)
-  place(b, 0, 1) // one lane over, one column back
-  const near = spatialFactors(mv('area'), a, b, { aim: { lane: 1, col: 0 } })
-  assert.equal(near.dodged, false)
-  assert.ok(f(near.dmg) <= 0.95 + 1e-3 && f(near.dmg) >= 0.75 - 1e-3)
-  place(b, 0, 3)
-  assert.equal(spatialFactors(mv('area'), a, b, { aim: { lane: 1, col: 0 } }).dodged, true)
+  for (const [lane, col] of [[0, 1], [2, 2], [0, 2]]) {
+    place(b, lane, col)
+    assert.deepEqual(spatialFactors(mv('area'), a, b, { aim: { lane: 1, col: 0 } }), { acc: 4096, dmg: 4096, dodged: false, outOfReach: false })
+  }
 })
 test('non-spatial moves are untouched', () => {
   const s = duel(mk('a', 0), mk('b', 1))
   const [a, b] = [s.sides[0].team[0], s.sides[1].team[0]]
   const r = spatialFactors(mv('none'), a, b, { aim: { lane: 1, col: 0 } })
   assert.deepEqual(r, { acc: 4096, dmg: 4096, dodged: false, outOfReach: false })
+})
+
+// --- S1: paths of one or two cells ---
+import { A as tA, B as tB, duel as tDuel } from './testkit.mjs'
+import { legalPaths, normalizePath } from './grid.mjs'
+import { legalCommands as tLegal, stepMut as tStep } from './turn.mjs'
+
+test('a fast Pokémon may choose a two-cell path; a mid one may not', () => {
+  const s = tDuel({ a: { stats: { spe: 150 } }, b: { stats: { spe: 100 } } })
+  assert.ok(legalPaths(s, tA(s)).some((p) => p.length === 2))
+  assert.ok(legalPaths(s, tB(s)).every((p) => p.length <= 1))
+  const even = tDuel()
+  assert.ok(legalPaths(even, tA(even)).every((p) => p.length <= 1))
+})
+test('two-cell paths stay on the grid, never return to the start and need the energy for both cells', () => {
+  const s = tDuel({ a: { stats: { spe: 150 } }, b: { stats: { spe: 100 } } })
+  const me = tA(s)
+  for (const p of legalPaths(s, me)) {
+    if (p.length < 2) continue
+    const e = p.reduce((c, d) => ({ lane: c.lane + ({ left: -1, right: 1 }[d] ?? 0), col: c.col + ({ up: -1, down: 1 }[d] ?? 0) }), { ...me.pos })
+    assert.ok(e.lane >= 0 && e.lane < 3 && e.col >= 0 && e.col < 3, String(p))
+    assert.ok(!(e.lane === me.pos.lane && e.col === me.pos.col), String(p))
+  }
+  me.energy = 15
+  assert.ok(legalPaths(s, me).every((p) => p.length <= 1))
+})
+test('normalizePath accepts stay, a direction or a list', () => {
+  assert.deepEqual(normalizePath('stay'), [])
+  assert.deepEqual(normalizePath(undefined), [])
+  assert.deepEqual(normalizePath('left'), ['left'])
+  assert.deepEqual(normalizePath(['left', 'up']), ['left', 'up'])
+})
+test('a two-cell step is accepted as a command and costs both cells', () => {
+  const s = tDuel({ a: { stats: { spe: 150 } }, b: { stats: { spe: 100 } } })
+  tA(s).energy = 50
+  const path = legalPaths(s, tA(s)).find((p) => p.length === 2)
+  tStep(s, [{ uid: 'a', move: path }, { uid: 'b' }])
+  assert.equal(tA(s).energy, 50 - 20 + 20)
+})
+test('a frozen or sleeping Pokémon can still choose a step; a recharging one can step', () => {
+  const s = tDuel()
+  tA(s).statuses.frz = 3
+  tB(s).volatile.recharge = 1
+  assert.ok(tLegal(s, 'a').moves.includes('left'))
+  assert.ok(tLegal(s, 'b').moves.includes('left'))
+})
+test("a path through an ally's cell is illegal", () => {
+  const s = tDuel({ mode: '2v2', a: { stats: { spe: 300 } }, extraA: [{}], extraB: [{}] })
+  const me = tA(s)
+  const ally = s.sides[0].active.map((u) => s.sides[0].team.find((c) => c.uid === u)).find((c) => c.uid !== 'a')
+  me.pos = { lane: 0, col: 1 }
+  ally.pos = { lane: 1, col: 1 }
+  assert.ok(!legalPaths(s, me).some((p) => p.length === 2 && p[0] === 'right'))
+  assert.ok(legalPaths(s, me).some((p) => p.join() === 'right'), "the ally's own cell may be chosen: it may leave first")
 })

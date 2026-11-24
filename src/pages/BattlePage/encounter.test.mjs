@@ -1,3 +1,4 @@
+import { isFinalForm } from './data/final-forms.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { GYMS } from '../MapPage/data/gyms.mjs'
@@ -33,9 +34,10 @@ test('a wild Pokémon: 1v1 normally, 1v1 plus a note against a legendary with a 
   assert.equal(duo.sides[0].team.length, 3, 'the whole team comes, two take the field')
   assert.equal(SPECIES[150].legendary, true)
 })
-test('a Kanto gym fields its canon team on an arena of its type', () => {
+test('a Kanto gym fields four final forms on an arena of its type', () => {
   const e = enc({ kind: 'gym', id: 'kanto-brock' }, mine(1))
-  assert.deepEqual(e.sides[1].team.map((c) => c.species), [74, 95])
+  assert.equal(e.sides[1].team.length, 4)
+  assert.ok(e.sides[1].team.every((c) => isFinalForm(c.species)))
   assert.equal(e.arena, 'cave')
   assert.equal(e.sides[1].name, 'Brock')
   assert.equal(enc({ kind: 'gym', id: 'kanto-misty' }, mine(1)).arena, 'water')

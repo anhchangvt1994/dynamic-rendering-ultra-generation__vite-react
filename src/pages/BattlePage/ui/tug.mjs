@@ -13,6 +13,7 @@ export function tugFrom(winrate, playerSide = 0) {
   const share = Math.round((100 * mine) / total)
   const redPct = clamp(share, 5, 95)
   const diff = Math.abs(2 * share - 100)
-  const label = diff === 0 ? 'Cân bằng' : share > 50 ? `Đỏ nhỉnh hơn ${diff}%` : `Xanh nhỉnh hơn ${diff}%`
+  const who = share > 50 ? 'Đỏ' : 'Xanh'
+  const label = diff <= 10 ? 'Cân bằng' : diff <= 40 ? `${who} nhỉnh hơn ${diff}%` : diff <= 70 ? `${who} chiếm ưu thế` : `${who} áp đảo`
   return { redPct, bluePct: 100 - redPct, label }
 }

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { SPECIAL } from './special.mjs'
 import { MOVES } from '../data/battle-data.mjs'
 import { A, B, duel, has, use } from './testkit.mjs'
 import { step } from './index.mjs'
@@ -33,18 +34,21 @@ test('F2: Howl-style ally moves never land on the foe', () => {
   assert.equal(B(s).boosts.atk, 0)
   assert.equal(A(s).boosts.atk, 1)
 })
-test('F3: moves whose drawback the engine cannot play are unsupported', () => {
-  for (const id of ['explosion', 'self-destruct', 'misty-explosion', 'memento', 'steel-beam', 'high-jump-kick', 'focus-punch', 'sucker-punch', 'outrage', 'thrash', 'petal-dance', 'belch', 'last-resort', 'final-gambit', 'mind-blown'])
-    if (MOVES[id]) assert.equal(MOVES[id].unsupported, true, id)
+test('F3: a move with a drawback or condition is playable only because the engine really plays that rule', () => {
+  for (const id of ['explosion', 'self-destruct', 'misty-explosion', 'memento', 'steel-beam', 'high-jump-kick', 'focus-punch', 'outrage', 'thrash', 'petal-dance', 'belch', 'last-resort', 'final-gambit', 'mind-blown'])
+    if (MOVES[id]) {
+      assert.ok(!MOVES[id].unsupported, id)
+      assert.ok(SPECIAL[id], `${id} is playable but has no rule for its drawback`)
+    }
   assert.ok(!MOVES.tackle.unsupported && !MOVES.flamethrower.unsupported)
 })
 test('F5: every status move offered as playable really does something', () => {
   for (const id of ['belly-drum', 'substitute', 'rest', 'taunt', 'encore', 'haze', 'moonlight'])
-    if (MOVES[id]) assert.equal(MOVES[id].unsupported, true, id)
+    if (MOVES[id]) assert.ok(SPECIAL[id]?.run, `${id} has no rule`)
   for (const m of Object.values(MOVES)) {
     if (m.cls !== 'status' || m.unsupported) continue
     const e = m.effect
-    const does = e.status || e.boosts || e.weather || e.terrain || e.pseudoWeather || e.sideCondition || e.volatile || m.heal
+    const does = SPECIAL[m.id]?.run || e.copyBoosts || e.status || e.boosts || e.weather || e.terrain || e.pseudoWeather || e.sideCondition || e.volatile || m.heal
     assert.ok(does, `${m.id} is offered but does nothing`)
   }
   assert.ok(!MOVES.recover.unsupported && !MOVES['swords-dance'].unsupported && !MOVES['thunder-wave'].unsupported && !MOVES.protect.unsupported)

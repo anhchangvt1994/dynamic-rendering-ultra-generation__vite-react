@@ -6,7 +6,7 @@ import { createRng, nextFloat, nextInt, chance, shuffle } from './rng.mjs'
 const mk = (uid, side, extra = {}) => makeCombatant({ uid, side, species: 25, ...extra })
 const sides = (a, b) => [{ name: 'A', team: a }, { name: 'B', team: b }]
 
-test('1v1 puts one Pokémon per side on the middle lane, column 0', () => {
+test('1v1 puts one Pokémon per side on the middle lane, column 0 unless told otherwise', () => {
   const s = createBattle({ seed: 1, mode: '1v1', sides: sides([mk('a1', 0), mk('a2', 0)], [mk('b1', 1)]), terrain: 'grass' })
   assert.equal(activeOf(s, 0).length, 1)
   assert.equal(activeOf(s, 1).length, 1)
@@ -47,4 +47,13 @@ test('rng helpers', () => {
   assert.ok(hits > 850 && hits < 1150, `hits ${hits}`)
   assert.deepEqual(shuffle(createRng(3), [1, 2, 3, 4, 5]).sort(), [1, 2, 3, 4, 5])
   assert.deepEqual(shuffle(createRng(3), [1, 2, 3, 4, 5]), shuffle(createRng(3), [1, 2, 3, 4, 5]))
+})
+
+test('startCol opens both sides on that column, in both 1v1 and 2v2', () => {
+  const one = createBattle({ seed: 1, mode: '1v1', sides: sides([mk('a1', 0)], [mk('b1', 1)]), terrain: 'grass', startCol: 1 })
+  assert.deepEqual(activeOf(one, 0)[0].pos, { lane: 1, col: 1 })
+  assert.deepEqual(activeOf(one, 1)[0].pos, { lane: 1, col: 1 })
+  const two = createBattle({ seed: 1, mode: '2v2', sides: sides([mk('a1', 0), mk('a2', 0)], [mk('b1', 1), mk('b2', 1)]), terrain: 'grass', startCol: 1 })
+  assert.deepEqual(activeOf(two, 0).map((c) => c.pos), [{ lane: 0, col: 1 }, { lane: 2, col: 1 }])
+  assert.deepEqual(activeOf(two, 1).map((c) => c.pos), [{ lane: 0, col: 1 }, { lane: 2, col: 1 }])
 })

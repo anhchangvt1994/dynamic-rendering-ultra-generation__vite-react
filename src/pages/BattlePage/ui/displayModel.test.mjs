@@ -21,7 +21,7 @@ const same = (d, s) => {
   for (const c of everyone(s)) {
     assert.equal(d.hp[c.uid], c.hp, `${c.uid} hp`)
     assert.equal(d.fainted[c.uid], c.fainted, `${c.uid} fainted`)
-    assert.equal(d.status[c.uid] ?? null, c.status, `${c.uid} status`)
+    assert.deepEqual(Object.keys(d.statuses[c.uid] ?? {}).sort(), Object.keys(c.statuses).sort(), `${c.uid} statuses`)
     assert.deepEqual(d.boosts[c.uid], c.boosts, `${c.uid} boosts`)
   }
   for (const c of allActive(s)) assert.deepEqual(d.pos[c.uid], { lane: c.pos.lane, col: c.pos.col }, `${c.uid} pos`)

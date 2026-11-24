@@ -16,8 +16,8 @@ export function hitChance(move, user, target, spatialAcc, state) {
     if (weather === 'sun') acc = 50
   }
   if (move.id === 'blizzard' && weather === 'snow') return true
-  if (acc === true) return true
-  const stage = clamp(user.boosts.acc - target.boosts.eva, -6, 6)
+  if (acc === true || user.volatile.lockOn === target.uid || target.volatile.telekinesis > 0) return true
+  const stage = clamp(user.boosts.acc - (target.volatile.identified ? Math.min(0, target.boosts.eva) : target.boosts.eva), -6, 6)
   if (stage > 0) acc = Math.trunc((acc * (3 + stage)) / 3)
   else if (stage < 0) acc = Math.trunc((acc * 3) / (3 - stage))
   if (spatialAcc !== 4096) acc = mod4096(acc, spatialAcc)

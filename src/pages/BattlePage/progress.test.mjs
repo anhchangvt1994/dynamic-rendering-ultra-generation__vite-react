@@ -1,0 +1,80 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { claimTicket, finishTicket, getDefeated, issueTicket, refreshDefeated, releaseTicket, rolledWithoutDefeated, withoutDefeated } from './progress.mjs'
+
+let n = 0
+// a stand-in for supabase.rpc with the server's rules (see 20261125000000_battle_tickets.sql)
+const fakeServer = () => {
+  const tickets = new Map()
+  const beaten = new Set()
+  const calls = []
+  const err = (message) => ({ data: null, error: { message } })
+  const rpc = async (name, a) => {
+    calls.push(name)
+    if (name === 'battle_issue') {
+      const id = `00000000-0000-0000-0000-${String(++n).padStart(12, '0')}`
+      tickets.set(id, { kind: a.p_kind, id: a.p_target, region: a.p_region, zone: a.p_zone, slot: 7, seed: 42, status: 'open' })
+      return { data: { ticket: id }, error: null }
+    }
+    if (name === 'battle_claim') {
+      const t = tickets.get(a.p_ticket)
+      if (!t) return err('missing')
+      if (t.status !== 'open') return err('used')
+      t.status = 'playing'
+      const { status, ...pick } = t
+      return { data: pick, error: null }
+    }
+    if (name === 'battle_finish') {
+      const t = tickets.get(a.p_ticket)
+      if (t.status !== 'playing') return err('used')
+      t.status = a.p_winner === 'player' ? 'won' : 'lost'
+      if (t.status === 'won') beaten.add(`${t.kind}:${t.id}`)
+      return { data: { status: t.status }, error: null }
+    }
+    if (name === 'battle_defeated_keys') return { data: [...beaten], error: null }
+    return err('unknown')
+  }
+  return { rpc, calls }
+}
+
+test('a ticket opens one battle; claiming it again after leaving finds it used', async () => {
+  const sb = fakeServer()
+  const t = await issueTicket(sb, { kind: 'gym', id: 'kanto-brock', region: 'kanto' })
+  const pick = await claimTicket(sb, t)
+  assert.equal(pick.id, 'kanto-brock')
+  assert.equal(pick.seed, 42, 'the server picks the seed')
+  assert.equal(await claimTicket(sb, t), pick, 'a second mount at once shares the claim')
+  assert.equal(sb.calls.filter((c) => c === 'battle_claim').length, 1)
+  releaseTicket(t)
+  await assert.rejects(claimTicket(sb, t), { code: 'used' })
+})
+
+test('the result is reported once and a win hides the opponent', async () => {
+  const sb = fakeServer()
+  const t = await issueTicket(sb, { kind: 'gym', id: 'kanto-misty' })
+  await claimTicket(sb, t)
+  assert.deepEqual(await finishTicket(sb, t, 0, 3), { status: 'won' })
+  assert.equal(await finishTicket(sb, t, 0, 3), null)
+  await refreshDefeated(sb)
+  assert.ok(getDefeated().has('gym:kanto-misty'))
+})
+
+test('errors arrive as codes with Vietnamese messages', async () => {
+  const sb = fakeServer()
+  await assert.rejects(claimTicket(sb, '00000000-0000-0000-0000-999999999999'), (e) => e.code === 'missing' && /không hợp lệ/.test(e.message))
+  await assert.rejects(issueTicket(null, { kind: 'gym', id: 'x' }), { code: 'not_signed_in' })
+})
+
+test('beaten opponents are filtered out of a map draw', () => {
+  const beaten = new Set(['gym:kanto-brock', 'npc:n-3', 'pokemon:kanto:25:100'])
+  const left = withoutDefeated({
+    npcs: [{ id: 'n-3' }, { id: 'n-4' }],
+    gyms: [{ id: 'kanto-brock' }, { id: 'kanto-misty' }],
+    pokemon: [{ id: 25, zone: 'z', regionId: 'kanto' }, { id: 25, zone: 'z', regionId: 'johto' }],
+  }, 100, beaten)
+  assert.deepEqual(left.npcs.map((n) => n.id), ['n-4'])
+  assert.deepEqual(left.gyms.map((g) => g.id), ['kanto-misty'])
+  assert.deepEqual(left.pokemon.map((p) => p.regionId), ['johto'])
+  assert.deepEqual(rolledWithoutDefeated({ grass: [25, 16] }, 'kanto', 100, beaten), { grass: [16] })
+  assert.deepEqual(rolledWithoutDefeated({ grass: [25, 16] }, 'kanto', 101, beaten), { grass: [25, 16] }, 'the next spawn window rolls anew')
+})

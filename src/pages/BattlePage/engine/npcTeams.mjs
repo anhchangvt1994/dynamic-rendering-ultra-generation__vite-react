@@ -7,12 +7,14 @@ const bst = (id) => SPECIES[id].base.reduce((a, b) => a + b, 0)
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
 
 /** Non-legendary species of the given types whose strength suits the level. */
-export function speciesPool({ types = [], level, exclude = [] }) {
+export function speciesPool({ types = [], level, exclude = [], prefer = [] }) {
   const target = 250 + level * 3.5
   const skip = new Set(exclude)
-  return Object.keys(SPECIES)
+  const pool = Object.keys(SPECIES)
     .map(Number)
     .filter((id) => !SPECIES[id].legendary && !skip.has(id) && (!types.length || SPECIES[id].types.some((t) => types.includes(t))) && Math.abs(bst(id) - target) <= 110)
+  const wanted = new Set(prefer)
+  return wanted.size ? [...prefer.filter((id) => pool.includes(id)), ...pool.filter((id) => !wanted.has(id))] : pool
 }
 
 // moves whose real effect depends on conditions the engine data does not carry

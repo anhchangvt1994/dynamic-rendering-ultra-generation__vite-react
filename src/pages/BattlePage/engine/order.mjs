@@ -2,6 +2,7 @@ import { applyStage, chain, mod4096 } from './math.mjs'
 import { runHook } from './hooks.mjs'
 import { findCombatant } from './state.mjs'
 import { shuffle } from './rng.mjs'
+import { hasStatus } from './statuses.mjs'
 
 /** Speed after stages, item/side modifiers and paralysis (Showdown getActionSpeed, minus Trick Room). */
 export function effectiveSpeed(state, c) {
@@ -10,7 +11,7 @@ export function effectiveSpeed(state, c) {
   runHook(state, 'modifySpeed', { c, mods }, [[c, 'self']])
   if (state.field.tailwind[c.side] > 0) mods.push(8192)
   if (mods.length) s = mod4096(s, chain(mods))
-  if (c.status === 'par') s = Math.floor((s * 50) / 100)
+  if (hasStatus(c, 'par')) s = Math.floor((s * 50) / 100)
   return s % 8192
 }
 
@@ -36,4 +37,13 @@ export function orderActions(state, actions) {
     i = j
   }
   return out
+}
+
+/** True when `me` (no priority) acts before `foe` using a move of `priority`: only then can a sidestep take it out of the shot's way. */
+export function actsBefore(state, me, foe, priority = 0) {
+  const p = priority
+  if (p !== 0) return p < 0
+  const a = effectiveSpeed(state, me)
+  const b = effectiveSpeed(state, foe)
+  return state.field.trickRoom > 0 ? a < b : a > b
 }

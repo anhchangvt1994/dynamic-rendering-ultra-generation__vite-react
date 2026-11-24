@@ -1,8 +1,11 @@
-import { chip, healTo } from './effects.mjs'
+import { applyBoosts, chip, healTo } from './effects.mjs'
 import { runHook } from './hooks.mjs'
 import { effectiveSpeed } from './order.mjs'
 import { isGrounded } from './conditions.mjs'
 import { allActive } from './state.mjs'
+import { hasStatus } from './statuses.mjs'
+import { cureStatus } from './effects.mjs'
+import { tickLingering } from './lingering.mjs'
 
 const SAND_PROOF = ['rock', 'ground', 'steel']
 
@@ -39,18 +42,41 @@ export function endOfTurn(state, events) {
     if (d > 0) healTo(state, seeder, d, events, { cause: 'leechseed' })
   })
   each((c) => {
-    if (c.status === 'psn') chip(state, c, c.maxHp / 8, events, 'poison')
-    else if (c.status === 'tox') {
+    if (c.volatile.nightmare) { if (hasStatus(c, 'slp')) chip(state, c, c.maxHp / 4, events, 'nightmare'); else delete c.volatile.nightmare }
+    const locker = c.volatile.octolock && allActive(state).find((m) => m.uid === c.volatile.octolock)
+    if (locker) applyBoosts(state, c, { def: -1, spd: -1 }, events)
+    else if (c.volatile.octolock) delete c.volatile.octolock
+  })
+  each((c) => {
+    if (hasStatus(c, 'psn')) chip(state, c, c.maxHp / 8, events, 'poison')
+    if (hasStatus(c, 'tox')) {
       chip(state, c, Math.max(1, Math.floor(c.maxHp / 16)) * Math.min(15, c.statusTurns), events, 'toxic')
       c.statusTurns = Math.min(15, c.statusTurns + 1)
     }
   })
-  each((c) => c.status === 'brn' && chip(state, c, c.maxHp / 16, events, 'burn'))
+  each((c) => hasStatus(c, 'brn') && chip(state, c, c.maxHp / 16, events, 'burn'))
   // (trap runs after burn)
   each((c) => {
     if (!(c.volatile.trap > 0)) return
     chip(state, c, c.maxHp / 8, events, 'trap')
     if (--c.volatile.trap <= 0) delete c.volatile.trap
+  })
+
+  tickLingering(state, events)
+
+  // timed conditions tick down once everything has had its say; each one ends on its own
+  each((c) => {
+    for (const id of Object.keys(c.statuses)) if (--c.statuses[id] <= 0) cureStatus(c, events, id)
+    // a flinch counts from the turn after the hit that caused it
+    if (c.volatile.flinch && c.volatile.flinchTurn !== state.turn && --c.volatile.flinch <= 0) {
+      delete c.volatile.flinch
+      delete c.volatile.flinchTurn
+      events.push({ t: 'cure', uid: c.uid, status: 'flinch', source: { kind: 'volatile', id: 'flinch' } })
+    }
+    if (c.volatile.confusion && --c.volatile.confusion <= 0) {
+      delete c.volatile.confusion
+      events.push({ t: 'cure', uid: c.uid, status: 'confusion', source: { kind: 'volatile', id: 'confusion' } })
+    }
   })
 
   each((c) => runHook(state, 'onResidual', { c, events }, [[c, 'self']]))

@@ -1,15 +1,19 @@
 import { createRng, nextFloat } from '../engine/rng.mjs'
+import { typeEffectiveness } from '../engine/damage.mjs'
 import { activeOf } from '../engine/state.mjs'
-import { stepMut } from '../engine/turn.mjs'
-import { bestReplacement, commandsForSide, finalCell, rankCommands, replacementCommands } from './policy.mjs'
+import { legalCommands, stepMut } from '../engine/turn.mjs'
+import { normalizePath } from '../engine/grid.mjs'
+import { getMove } from '../engine/move.mjs'
+import { bestReplacement, commandsForSide, finalCell, rankCommands, replacementCommands, switchCommands } from './policy.mjs'
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : 0)
 
 /** How good a state is for `side`: a win is ±100, otherwise the difference in remaining HP share. */
-export function evaluate(state, side) {
+export function evaluate(state, side, strong = false) {
   if (state.over) return state.over.winner === 'draw' ? 0 : state.over.winner === side ? 100 : -100
+  if (strong) return evaluateStrong(state, side)
   const share = (i) => state.sides[i].team.reduce((s, c) => s + c.hp / c.maxHp, 0) / state.sides[i].team.length
-  const sick = (i) => state.sides[i].team.filter((c) => !c.fainted && c.status).length * 0.02
+  const sick = (i) => state.sides[i].team.filter((c) => !c.fainted && Object.keys(c.statuses).length).length * 0.02
   return 50 * (share(side) - share(1 - side)) - 50 * (sick(side) - sick(1 - side))
 }
 
@@ -43,13 +47,57 @@ const topJoint = (state, side, k, cap) => {
  * the foe's best replies (depth 2) or its habitual reply (depth 1), over a few random seeds.
  * Stops after `evals` simulations or `budgetMs`, whichever comes first, and always returns a legal command set.
  */
-export function chooseCommands(state, side, { depth = 2, evals = 150, budgetMs = 150, seed = 1, samples = 2 } = {}) {
+export function chooseCommands(state, side, { depth = 2, evals = 150, budgetMs = 150, seed = 1, samples = 2, dodgeRate = 1, maxDodgeStreak = Infinity, strong = false, breadth = 1 } = {}) {
+  return mixUp(state, side, searchCommands(state, side, { depth, evals, budgetMs, seed, samples, strong, breadth }), seed, dodgeRate, maxDodgeStreak)
+}
+
+/**
+ * The search assumes the foe always fires down our lane, so it sidesteps every turn and a straight shot can never land.
+ * A real opponent has to guess: each sidestep made to dodge a straight shot is only kept with probability `dodgeRate`
+ * and never after `maxDodgeStreak` sidesteps in a row (seeded, so a battle stays reproducible); otherwise the Pokémon holds its cell and attacks. The default 1 keeps the
+ * full-strength search (AI-vs-AI estimates and tests); the player's battle passes a lower rate.
+ */
+export function mixUp(state, side, commands, seed, dodgeRate, maxDodgeStreak = Infinity) {
+  if (dodgeRate >= 1 && maxDodgeStreak === Infinity) return commands
+  const rng = createRng((seed ^ 0x5bd1e995) >>> 0)
+  const shooters = activeOf(state, 1 - side).filter((f) => legalCommands(state, f.uid).uses.some((u) => ['line', 'long'].includes(getMove(u.move)?.spatial) && getMove(u.move).cls !== 'status'))
+  return commands.map((cmd) => {
+    const roll = nextFloat(rng)
+    const sideways = normalizePath(cmd.move).some((d) => d === 'left' || d === 'right')
+    if (!sideways || !shooters.length) return cmd
+    // a hard ceiling: after `maxDodgeStreak` sidesteps in a row the next turn is always held
+    if ((state.streak?.[cmd.uid] ?? 0) < maxDodgeStreak && roll < dodgeRate) return cmd
+    return { ...cmd, move: 'stay' }
+  })
+}
+
+const alive = (i, s) => s.sides[i].team.filter((c) => !c.fainted)
+const boostSum = (c) => Object.values(c.boosts).reduce((a, b) => a + b, 0)
+/** Harder AI's view: HP share, Pokémon left, the type edge of those on the field, and stat stages. */
+function evaluateStrong(state, side) {
+  const me = side
+  const foe = 1 - side
+  const share = (i) => state.sides[i].team.reduce((s, c) => s + c.hp / c.maxHp, 0) / state.sides[i].team.length
+  const sick = (i) => alive(i, state).filter((c) => Object.keys(c.statuses).length).length * 0.02
+  const left = (alive(me, state).length - alive(foe, state).length) / state.sides[me].team.length
+  const edge = (a, b) => (a.length && b.length ? Math.max(...a.flatMap((x) => b.map((y) => Math.max(...x.types.map((t) => typeEffectiveness(t, y.types)))))) : 1)
+  const mine = activeOf(state, me)
+  const theirs = activeOf(state, foe)
+  const type = Math.max(-1, Math.min(1, edge(mine, theirs) - edge(theirs, mine))) * 4
+  const boosts = (mine.reduce((n, c) => n + boostSum(c), 0) - theirs.reduce((n, c) => n + boostSum(c), 0)) * 0.8
+  return 50 * (share(me) - share(foe)) + 22 * left + type + Math.max(-6, Math.min(6, boosts)) - 50 * (sick(me) - sick(foe))
+}
+
+function searchCommands(state, side, { depth, evals, budgetMs, seed, samples, strong, breadth }) {
   const mine = activeOf(state, side)
   const double = mine.length > 1
   // the habitual joint command always leads, so there is a candidate even when every ranked combo clashes
   const withBase = (list, cmds) => [{ cmds }, ...list.filter((c) => JSON.stringify(c.cmds) !== JSON.stringify(cmds))]
-  const candidates = withBase(topJoint(state, side, double ? 3 : 5, double ? 6 : 5), commandsForSide(state, side))
-  const replies = withBase(topJoint(state, 1 - side, double ? 2 : 3, double ? 4 : 3), commandsForSide(state, 1 - side))
+  const base = commandsForSide(state, side)
+  // a threatened Pokémon may also be pulled out: the same joint plan with that one command replaced by a switch
+  const swaps = switchCommands(state, side).map((sw) => ({ cmds: base.map((cmd) => (cmd.uid === sw.uid ? sw : cmd)) }))
+  const candidates = [...withBase(topJoint(state, side, double ? 3 + breadth : 4 + breadth, Math.round((double ? 6 : 5) * breadth * 1.6)), base), ...swaps]
+  const replies = withBase(topJoint(state, 1 - side, double ? 1 + breadth : 2 + breadth, Math.round((double ? 4 : 3) * (1 + (breadth - 1) * 0.8))), commandsForSide(state, 1 - side))
   const fallback = candidates[0].cmds
   if (candidates.length === 1 && depth < 2) return fallback
   const rng = createRng(seed)
@@ -69,7 +117,7 @@ export function chooseCommands(state, side, { depth = 2, evals = 150, budgetMs =
         const s = simulate(state, [...cand.cmds, ...reply.cmds], seed * 7919 + k * 104729 + 17)
         spent.n++
         if (s) {
-          total += evaluate(s, side)
+          total += evaluate(s, side, strong)
           n++
         }
       }

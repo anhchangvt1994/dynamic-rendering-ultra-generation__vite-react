@@ -1,6 +1,6 @@
 # Battle Pokémon — thiết kế
 
-Ngày: 2026-11-14 · Trạng thái: chờ duyệt · Nguồn luật: `docs/superpowers/research/2026-11-14-battle-mechanics.md` (Showdown commit `7e74376`, Gen 9)
+Ngày: 2026-11-15 · Trạng thái: chờ duyệt · Nguồn luật: `docs/superpowers/research/2026-11-14-battle-mechanics.md` (Showdown commit `7e74376`, Gen 9)
 
 ## 1. Mục tiêu
 
@@ -42,9 +42,9 @@ Theo đúng nghiên cứu, mỗi mục có test với giá trị tham chiếu:
 
 ### 3.2 Lớp ô sân 3×5
 
-Mỗi bên 3 làn × 5 cột, cột 0 sát lưới giữa. Khoảng cách giữa hai Pokémon cùng làn = `colA + colB + 1`, cộng `|laneA − laneB|` theo chiều ngang.
+Mỗi bên 3 làn × 3 cột, cột 0 sát lưới giữa. **Đã thay bởi `2026-11-24-battle-s1-turn-and-mobility-design.md`** (bậc tốc độ, đường đi 1–2 ô, một hành động mỗi Pokémon, kẹt, xuyên thấu). Khoảng cách giữa hai Pokémon cùng làn = `colA + colB + 1`, cộng `|laneA − laneB|` theo chiều ngang.
 
-Mỗi lượt có **hai pha lệnh**: (1) di chuyển một ô (lên/lùi/trái/phải) hoặc đứng yên, (2) chọn chiêu. Pha di chuyển của cả hai bên luôn được giải quyết trước pha chiêu (lớp "switch" trong thứ tự lượt); hoà theo seed.
+~~Mỗi lượt có **hai pha lệnh**: (1) di chuyển một ô (lên/lùi/trái/phải) hoặc đứng yên, (2) chọn chiêu. Pha di chuyển của cả hai bên luôn được giải quyết trước pha chiêu (lớp "switch" trong thứ tự lượt); hoà theo seed.~~ (S1: mỗi Pokémon kiểm tra kẹt → đi → ra chiêu ngay, theo ưu tiên rồi Speed.)
 
 Phân loại chiêu theo dữ liệu chính thức (`target` + `flags`):
 
@@ -115,10 +115,26 @@ Engine không dùng `Math.random`/thời gian thực; lệnh/sự kiện là JSO
 
 1. Spike pixelfx (Vite, bundle, palette) · 2. Build dữ liệu tĩnh · 3. Engine lõi + test · 4. Lớp ô sân · 5. Item/ability ưu tiên · 6. AI + tỉ lệ thắng (Worker) · 7. UI trận (mockup duyệt trước) · 8. VFX + địa hình/thời tiết · 9. Tích hợp bản đồ + điều kiện đội · 10. Rà soát cuối.
 
-## 12. Rủi ro / câu hỏi mở
+## 12. Rủ, câu hỏi mở và bổ sung trình diễn
 
-- pixelfx chưa chạy thử; có phương án tự dựng.
 - Showdown là MIT, dữ liệu chiêu/loài suy ra từ đó; cần ghi NOTICE.
 - Cân bằng hệ số ô (trần tiến/lùi) cần chỉnh bằng mô phỏng.
 - AI độ khó cao tốn CPU trên máy yếu: giới hạn ngân sách, giảm độ sâu khi chậm.
 - Phần thưởng và đổi con tự nguyện: chốt ở plan hoặc giai đoạn sau.
+
+### 12.1 VFX, di chuyển, trạng thái và chiến thuật đổi Pokémon (duyệt 2026-11-15)
+
+**Mục tiêu:** nâng cấp phần trình diễn hiện tại mà không đổi luật hoặc kết quả engine. UI tiếp tục phát lại beat từ sự kiện engine; animation không được tự quyết định vị trí, mục tiêu hay sát thương.
+
+- **Hạ gục:** Pokémon chỉ chuyển grayscale và fade-out, không rotate, nghiêng, lăn hay dịch chuyển khỏi vị trí trong lúc gục. Khi hoàn tất beat, sprite biến mất khỏi sân. Tôn trọng `prefers-reduced-motion`.
+- **Đòn đánh:** mỗi chiêu có animation riêng, sáng tạo và giàu chất tạo hình; không dừng ở palette/shape thay màu theo hệ. Mỗi move ID có visual choreography riêng (silhouette, đường chuyển động, nhịp cast/travel/impact, hình va chạm và hạt đặc trưng), có thể gom thành authoring modules/data rõ ràng để quản lý số lượng lớn nhưng mỗi ID phải ánh xạ tới một thiết kế có chủ đích, không chỉ fallback ngẫu nhiên. Three.js/WebGL là renderer GPU chính; CSS fallback có cùng dấu hiệu nhận biết cơ bản, cùng timing/target, không làm gián đoạn battle khi thiếu hoặc mất WebGL. Phối màu theo type và arena nhưng phải giữ bản sắc riêng của move. Có banner báo đòn đỏ/xanh trượt từ phía Pokémon ra chiêu, gồm ảnh Pokémon, tên Pokémon và tên chiêu; banner không che mục tiêu/sân và có accessible text. Các trạng thái/buff/debuff dài dòng trên HUD đổi thành icon nhỏ, có tooltip/aria-label tiếng Việt và vẫn phân biệt được nhiều trạng thái cùng lúc. Không thay đổi event/engine rules. Đánh giá và gỡ pixelfx/vendor nếu sau thay đổi không còn caller cần thiết; giữ lại phần cần cho thời tiết nếu chưa được thay thế.
+- **Di chuyển:** sprite nội suy mượt từ tâm ô nguồn tới tâm ô đích theo beat `step`, không nhảy tức thời và không đọc sai vị trí canonical của engine. Khi hoàn tất beat, hiển thị tại ô đích; khi reduced-motion bật, chuyển tức thời an toàn.
+- **Màn kết quả:** chỉ giữ thông tin thắng/thua/hoà, một dòng ngắn và hai hành động chính (đấu lại, về bản đồ); bỏ lượt đấu, thống kê HP/đội và ghi chú thử nghiệm. Bảng đặt giữa viewport, không cần cuộn ở chiều cao phổ biến desktop/mobile; trên viewport thấp có thể cuộn bên trong overlay mà không bị cắt.
+- **HUD, sàn đấu và chiều cao:** không còn hàng HUD riêng (`bt-hud`, `bt-top`, `.bt-hud-side`, nút back/close). Mỗi Pokémon đang đấu có thẻ thông tin (ảnh, tên, tốc độ, thanh HP có số, thanh PP, icon trạng thái/chỉ số overlay sát mép dưới thẻ) đặt trong vùng trống của sân đấu và vẫn là nút chọn/nhắm. Desktop (≥900px): thẻ xếp dọc ở hai lề trái/phải của sân (bạn trái, đối thủ phải). Mobile: một dải thẻ ngang sát mép trên (đối thủ) và mép dưới (bạn); tên cắt bằng `…` ở 320px. Sàn lấp đầy chiều cao khả dụng, không lộ nền xám. Địa hình/thời tiết có nền và hiệu ứng nhận diện riêng (dung nham, nước, sa mạc, đá, cỏ gió, tuyết), có reduced-motion.
+- **Trạng thái bất lợi:** Pokémon có thể đồng thời giữ nhiều trạng thái bất lợi độc lập (`brn`, `psn`, `frz`, `par`, `slp`, `confusion`/choáng váng), thay vì bị giới hạn một trạng thái chính cho cả nhóm. Mỗi trạng thái có luật tác động đúng loại: độc/bỏng gây sát thương cuối lượt theo tỷ lệ HP tối đa; đóng băng chặn di chuyển và dùng chiêu; tê liệt có xác suất không hành động; ngủ chặn hành động; confusion có thể tự gây sát thương/mất lượt. Trạng thái có thời lượng dùng PRNG seed của engine, chọn trong 2–7 lượt, rồi tự hết bằng event `cure`. Các trạng thái vốn là volatile (ví dụ confusion) giữ ở nhóm volatile; không gộp nhầm vào status chính. Miễn nhiễm theo hệ/ability và hiệu ứng chữa trạng thái vẫn được tôn trọng. Không cho phép status trùng cùng loại.
+- **Lưu ý luật:** đây là quy tắc tuỳ biến cho battle của dự án, không khẳng định là luật Pokémon chính thức; cần điều chỉnh engine validation, status resolution, event replay, UI chips và AI legality cùng lúc.
+- **Đổi Pokémon chủ động:** trong pha lệnh, mỗi Pokémon đang đấu có thể chọn đổi với một Pokémon dự bị còn sống ở cùng bên. Đổi tiêu tốn hành động của Pokémon đó trong lượt; Pokémon vào sân chiếm đúng ô của Pokémon rút lui và kích hoạt các hiệu ứng switch-in/hazard hiện có. Cả người chơi và AI đều có thể đổi; quyết định AI phải dựa vào chiến thuật/trạng thái trận, bao gồm Gym Leader và Tứ Đại Thiên Vương. Lựa chọn thay Pokémon sau khi bị hạ gục vẫn là pha replacement riêng và không tiêu tốn lượt. Engine xác thực dự bị hợp lệ, cấm trùng/đổi sang Pokémon đang active hoặc đã gục, và giữ kết quả deterministic theo seed.
+
+**Tiêu chí nghiệm thu:** không có rotate trong KO; movement không nhảy; mỗi move ID có choreography riêng và được kiểm tra ánh xạ đầy đủ; banner báo đòn đúng bên/ảnh/tên chiêu; icon trạng thái không rớt hàng ở mobile 320px và vẫn có aria-label; renderer GPU có CSS fallback khi WebGL không có; trạng thái chính độc/bỏng/đóng băng/tê liệt/ngủ và confusion có thể đồng thời khi hợp lệ; sát thương và khóa hành động đúng thời điểm; thời lượng status deterministic theo seed và random 2–7 lượt; event `cure` đồng bộ UI; đổi chủ động tiêu tốn đúng lượt, chiếm đúng ô, chạy switch-in effects, AI chọn đổi hợp lệ và có tính chiến thuật; không có console/unhandled errors; reduced-motion vẫn hoàn tất; result card nhìn trọn và HUD không có tên/nhãn/số/ring HP-PP; avatar vuông thể hiện HP/PP thành hai nửa viền, chỉ số và condition overlay không tăng kích thước; nút đóng tròn nằm góc trên phải sàn đấu; sàn lấp đầy chiều cao không lộ nền xám; các arena/weather có hiệu ứng nhận diện, dễ nhìn, giảm chuyển động được; kiểm tra ở 320×640, 390×844, 768×1024, 1280×800 và 1440×900; trang battle không có khoảng dư hoặc cuộn dọc ngoài chủ ý.
+
+**Rủi ro còn cần xác nhận trong plan:** ba.js đã có trong dependencies; cần chọn ranh giới renderer nhẹ, tránh tạo renderer/WebGL context nhiều lần, quản lý dispose/context-loss; CSS-only fallback; phương án CSS transition hay Web Animations cho chuyển động ô. Gỡ pixelfx chỉ sau khi tìm và thay toàn bộ import/caller trong BattlePage.

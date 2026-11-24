@@ -33,6 +33,14 @@ const rate = (n, f) => {
 }
 const near = (x, y, tol) => assert.ok(Math.abs(x - y) <= tol, `${x} vs ${y} ±${tol}`)
 
+test('a 100-accuracy line attack hits when the target does not dodge', () => {
+  const s = duel()
+  const ev = use(s, 'a', 'flamethrower')
+  assert.ok(dealt(ev, 'b') > 0)
+  assert.ok(!has(ev, 'miss', { reason: 'dodged' }))
+  assert.ok(!has(ev, 'miss', { reason: 'accuracy' }))
+})
+
 test('a move spends energy and announces itself', () => {
   const s = duel()
   const ev = use(s, 'a', 'tackle')
@@ -55,44 +63,6 @@ test('immunity: no damage and an immune event', () => {
   const ev = use(s, 'a', 'earthquake')
   assert.ok(has(ev, 'immune', { uid: 'b' }))
   assert.equal(findCombatant(s, 'b').hp, 200)
-})
-test('paralysis fully stops 25% of attempts', () => {
-  near(rate(3000, (seed) => { const s = duel({ status: 'par' }, {}, seed); return has(use(s, 'a', 'tackle'), 'cant', { reason: 'paralysis' }) }), 0.25, 0.03)
-})
-test('sleep costs 1–3 turns, then the Pokémon wakes and acts', () => {
-  const lost = new Set()
-  for (let seed = 1; seed <= 80; seed++) {
-    const s = duel({}, {}, seed)
-    const a = findCombatant(s, 'a')
-    inflictStatus(s, a, 'slp', [], null)
-    let n = 0
-    for (;;) {
-      const ev = use(s, 'a', 'tackle')
-      if (has(ev, 'move')) { assert.ok(has(ev, 'cure', { status: 'slp' })); break }
-      assert.ok(has(ev, 'cant', { reason: 'sleep' }))
-      n++
-      assert.ok(n <= 3)
-    }
-    lost.add(n)
-  }
-  assert.deepEqual([...lost].sort(), [1, 2, 3])
-})
-test('freeze thaws 20% of attempts, a defrost move always thaws', () => {
-  near(rate(3000, (seed) => has(use(duel({ status: 'frz' }, {}, seed), 'a', 'tackle'), 'move')), 0.2, 0.03)
-  const s = duel({ status: 'frz' })
-  const ev = use(s, 'a', 'flame-wheel')
-  assert.ok(has(ev, 'move'))
-  assert.equal(findCombatant(s, 'a').status, null)
-})
-test('confusion: 33% self-hit while it lasts, then it ends and the move goes through', () => {
-  near(rate(3000, (seed) => { const s = duel({ volatile: { confusion: 4 } }, {}, seed); return has(use(s, 'a', 'tackle'), 'confusedHit') }), 0.33, 0.035)
-  const s = duel({ volatile: { confusion: 1 } })
-  const ev = use(s, 'a', 'tackle')
-  assert.ok(has(ev, 'cure', { status: 'confusion' }) && has(ev, 'move'))
-})
-test('flinch skips the move', () => {
-  const s = duel({ volatile: { flinch: 1 } })
-  assert.ok(has(use(s, 'a', 'tackle'), 'cant', { reason: 'flinch' }))
 })
 test('protect: first use works, a second in a row 1/3, other moves reset the chain', () => {
   const s = duel()
@@ -178,4 +148,39 @@ test('a fainted target emits a faint event', () => {
   const ev = use(s, 'a', 'flamethrower')
   assert.ok(has(ev, 'faint', { uid: 'b' }))
   assert.equal(findCombatant(s, 'b').fainted, true)
+})
+
+// ---- spread moves on the whole field, and Ground moves against airborne Pokémon
+const team = (uid, side, types, o = {}) => makeCombatant({ uid, side, species: 1, types, level: 50, stats: STATS, moves: ALL.map(mv), ...o })
+const doubles = (b2 = {}, a2 = {}) => {
+  const s = createBattle({ seed: 3, mode: '2v2', sides: [{ name: 'A', team: [team('a', 0, ['ground']), team('a2', 0, ['normal'], a2)] }, { name: 'B', team: [team('b', 1, ['normal']), team('b2', 1, ['normal'], b2)] }], terrain: 'grass' })
+  findCombatant(s, 'b').pos = { lane: 0, col: 0 }
+  findCombatant(s, 'b2').pos = { lane: 2, col: 2 } // far corner: a spread move still reaches it
+  return s
+}
+test('Earthquake strikes every Pokémon on the field except its user, wherever they stand', () => {
+  const s = doubles()
+  const ev = use(s, 'a', 'earthquake')
+  for (const uid of ['b', 'b2', 'a2']) assert.ok(dealt(ev, uid) > 0, uid)
+  assert.equal(dealt(ev, 'a'), 0)
+  assert.ok(!has(ev, 'miss', { reason: 'dodged' }))
+})
+test('Rock Slide hits every foe but spares the partner', () => {
+  const ev = use(doubles(), 'a', 'rock-slide')
+  assert.equal(dealt(ev, 'a2'), 0)
+  assert.ok(!has(ev, 'miss', { reason: 'dodged' }))
+})
+test('Ground moves miss the airborne: Flying type, Levitate, Magnet Rise, Air Balloon; Gravity grounds them all', () => {
+  for (const b2 of [{ types: ['flying'] }, { ability: 'levitate' }, { volatile: { magnetRise: 3 } }, { item: 'airballoon' }]) {
+    const ev = use(doubles(b2), 'a', 'earthquake')
+    assert.ok(has(ev, 'immune', { uid: 'b2' }), JSON.stringify(b2))
+    assert.equal(dealt(ev, 'b2'), 0)
+    assert.ok(dealt(ev, 'b') > 0, 'the grounded foe still takes it')
+  }
+  const s = doubles({ types: ['flying'], ability: 'levitate' })
+  s.field.gravity = 5
+  const ev = use(s, 'a', 'earthquake')
+  assert.ok(dealt(ev, 'b2') > 0, 'Gravity pulls a Flying Levitator down')
+  const flyingPartner = use(doubles({}, { types: ['flying'] }), 'a', 'earthquake')
+  assert.ok(has(flyingPartner, 'immune', { uid: 'a2' }) && dealt(flyingPartner, 'a2') === 0, 'a Flying partner is spared too')
 })

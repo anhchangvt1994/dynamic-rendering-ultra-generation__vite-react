@@ -1,6 +1,6 @@
 import { typeEffectiveness } from './damage.mjs'
 import { isGrounded, statusImmune } from './conditions.mjs'
-import { chip, inflictStatus } from './effects.mjs'
+import { applyBoosts, chip, inflictStatus } from './effects.mjs'
 
 export { isGrounded, statusImmune }
 
@@ -116,6 +116,7 @@ const SPIKES = [0, 1 / 8, 1 / 6, 1 / 4]
 export function applyHazards(state, c, events) {
   const h = state.field.hazards[c.side]
   if (c.item === 'heavydutyboots' || c.fainted) return
+  if (h.stickyweb && isGrounded(state, c)) applyBoosts(state, c, { spe: -1 }, events)
   if (h.stealthrock) chip(state, c, (c.maxHp * typeEffectiveness('rock', c.types)) / 8, events, 'stealthrock')
   if (c.fainted) return
   if (isGrounded(state, c)) {

@@ -66,3 +66,12 @@ test('weather and terrain visuals use effects we ship', () => {
   for (const t of ['electric', 'grassy', 'misty', 'psychic']) assert.match(terrainTint(t), HEX)
   assert.equal(terrainTint(null), null)
 })
+
+test('every arena has a surface style the screen can draw, and the four main ones are distinct', () => {
+  const SURFACES = new Set(['water', 'lava', 'rock', 'grass', 'sand', 'snow', 'stone', 'floor'])
+  for (const id of ARENA_IDS) assert.ok(SURFACES.has(ARENAS[id].surface), id)
+  assert.equal(ARENAS.water.surface, 'water')
+  assert.equal(ARENAS.volcano.surface, 'lava')
+  assert.equal(ARENAS.cave.surface, 'rock')
+  assert.equal(ARENAS.grass.surface, 'grass')
+})

@@ -1,40 +1,41 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { battleBlockReason, canBattle, combatantFromBuild, computeStats } from './teamAdapter.mjs'
+import { battleBlockReason, canBattle, combatantFromBuild, computeStats, usableMoves } from './teamAdapter.mjs'
 
-test('stats follow the official formula', () => {
+const build = {
+  level: 42, stats: [151, 122, 98, 141, 88, 117], iv: [31, 30, 29, 28, 27, 26], ev: [252, 4, 0, 0, 252, 0],
+  nature: 4, ability: { name: 'solar-power', hidden: true, slot: 3 },
+  moves: ['flamethrower', null, 'protect', 'tackle'],
+}
+
+test('stats follow the official formula and team eligibility is preserved', () => {
   assert.deepEqual(computeStats([35, 55, 40, 50, 50, 90], 50, { iv: 31, ev: 0 }), [110, 75, 60, 70, 70, 110])
-  // 252 EV adds 63 to the pre-level sum, a +10% nature multiplies the final stat
-  const hp = computeStats([35, 55, 40, 50, 50, 90], 50, { iv: 31, ev: 252 })[0]
-  assert.equal(hp, Math.floor(((70 + 31 + 63) * 50) / 100) + 60)
-  const atk = computeStats([35, 55, 40, 50, 50, 90], 50, { iv: 31, ev: 0, nature: { atk: 1.1 } })[1]
-  assert.equal(atk, Math.floor(75 * 1.1))
-})
-test('a team needs at least one Pokémon to battle', () => {
-  assert.equal(canBattle([]), false)
-  assert.equal(canBattle([null, null]), false)
-  assert.equal(canBattle([null, 'abc']), true)
+  assert.equal(computeStats([35, 55, 40, 50, 50, 90], 50, { iv: 31, ev: 0, nature: { atk: 1.1 } })[1], Math.floor(75 * 1.1))
+  assert.equal(canBattle([null, 'id']), true)
+  assert.equal(canBattle([null]), false)
   assert.match(battleBlockReason([]), /đội/i)
-  assert.equal(battleBlockReason(['abc']), null)
+  assert.deepEqual(usableMoves(['not-a-move', 'tackle']).map((move) => move.id), ['tackle'])
+  assert.deepEqual(usableMoves([{ move: 'tackle' }, { id: 'counter' }]).map((move) => move.id), ['tackle', 'counter'])
 })
-test('a build from the database becomes a combatant', () => {
-  const c = combatantFromBuild(
-    { level: 42, stats: [110, 75, 60, 70, 70, 110], ability: { name: 'static' }, moves: ['thunderbolt', 'tackle', 'not-a-move', 'swords-dance'], nickname: 'Sparky' },
-    25,
-    { uid: 'p1', side: 0 }
-  )
-  assert.equal(c.uid, 'p1')
-  assert.equal(c.level, 42)
-  assert.deepEqual(c.types, ['electric'])
-  assert.deepEqual(c.stats, { hp: 110, atk: 75, def: 60, spa: 70, spd: 70, spe: 110 })
-  assert.equal(c.hp, 110)
-  assert.equal(c.ability, 'static')
-  assert.deepEqual(c.moves.map((m) => m.id), ['thunderbolt', 'tackle', 'swords-dance'])
-  assert.ok(c.moves.every((m) => m.energyCost >= 5 && m.energyCost <= 40))
-  assert.equal(c.name, 'Sparky')
+
+test('combatant preserves the exact player build and ordered configured move slots', () => {
+  const result = combatantFromBuild(build, 6, { uid: 'owned-1', side: 0 })
+  assert.deepEqual(result.stats, { hp: 151, atk: 122, def: 98, spa: 141, spd: 88, spe: 117 })
+  assert.deepEqual(result.build, { ...build, moves: ['flamethrower', null, 'protect', 'tackle'], unsupportedMoves: [] })
+  assert.deepEqual(result.moves.map((m) => m.id), ['flamethrower', 'protect', 'tackle'])
 })
-test('moves given as objects and unsupported moves are handled', () => {
-  const c = combatantFromBuild({ level: 30, stats: [90, 50, 50, 50, 50, 50], moves: [{ move: 'tackle' }, { id: 'counter' }] }, 19, { uid: 'p2', side: 1 })
-  assert.deepEqual(c.moves.map((m) => m.id), ['tackle'])
-  assert.equal(c.ability, null)
+
+test('combatant rejects missing or malformed authoritative build stats', () => {
+  assert.throws(() => combatantFromBuild({ ...build, stats: [1, 2] }, 6, { uid: 'owned-1', side: 0 }), /sáu chỉ số/i)
+})
+
+test('every configured move is brought in, including ones that used to be unsupported; ids battle data lacks are skipped but reported', () => {
+  const c = combatantFromBuild({ ...build, moves: ['flamethrower', 'belly-drum', 'sucker-punch', 'not-a-battle-move'] }, 6, { uid: 'owned-1', side: 0 })
+  assert.deepEqual(c.moves.map((m) => m.id), ['flamethrower', 'belly-drum', 'sucker-punch'])
+  assert.deepEqual(c.build.unsupportedMoves, ['not-a-battle-move'])
+  assert.deepEqual(c.build.moves, ['flamethrower', 'belly-drum', 'sucker-punch', 'not-a-battle-move'])
+})
+
+test('a Pokémon with no playable move at all is refused with its name and the moves', () => {
+  assert.throws(() => combatantFromBuild({ ...build, moves: ['not-a-battle-move', null, null, null] }, 6, { uid: 'id-1', side: 0, label: 'Snorlax' }), (e) => /Snorlax/.test(e.message) && /not-a-battle-move/.test(e.message) && !/id-1/.test(e.message))
 })

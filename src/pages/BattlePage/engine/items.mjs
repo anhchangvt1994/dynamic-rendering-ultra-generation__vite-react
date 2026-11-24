@@ -64,8 +64,8 @@ export const ITEMS = {
     },
   },
   expertbelt: { hooks: { modifyDamage: (ctx, c, role) => role === 'user' && ctx.effectiveness > 1 && ctx.mods.push(4915) } },
-  flameorb: { hooks: { onResidual: (ctx, c, role, state) => !c.status && inflictStatus(state, c, 'brn', ctx.events, null) } },
-  toxicorb: { hooks: { onResidual: (ctx, c, role, state) => !c.status && inflictStatus(state, c, 'tox', ctx.events, null) } },
+  flameorb: { hooks: { onResidual: (ctx, c, role, state) => inflictStatus(state, c, 'brn', ctx.events, null) } },
+  toxicorb: { hooks: { onResidual: (ctx, c, role, state) => inflictStatus(state, c, 'tox', ctx.events, null) } },
   weaknesspolicy: {
     hooks: {
       onDamagingHit: (ctx, c, role, state) => {
@@ -87,7 +87,7 @@ export const ITEMS = {
   wiseglasses: { hooks: { modifyBasePower: (ctx, c, role) => role === 'user' && ctx.move.cls === 'special' && ctx.mods.push(4505) } },
   airballoon: {
     hooks: {
-      onTryHit: (ctx, c, role) => role === 'target' && ctx.move.type === 'ground' && (ctx.immune = true),
+      onTryHit: (ctx, c, role, state) => role === 'target' && ctx.move.type === 'ground' && !(state.field.gravity > 0) && (ctx.immune = true),
       onDamagingHit: (ctx, c, role) => {
         if (role !== 'target' || !(ctx.damage > 0)) return
         c.itemUsed = true
@@ -110,9 +110,9 @@ for (const [id, statuses] of Object.entries(CURES)) {
   ITEMS[id] = {
     hooks: {
       onUpdate: (ctx, c) => {
-        if (!statuses.includes(c.status)) return
+        if (!statuses.some((id) => id in c.statuses)) return
         consume(c, ctx.events)
-        cureStatus(c, ctx.events)
+        cureStatus(c, ctx.events, statuses)
       },
     },
   }
@@ -123,19 +123,19 @@ ITEMS.persimberry = {
       if (!c.volatile.confusion) return
       consume(c, ctx.events)
       delete c.volatile.confusion
-      ctx.events.push({ t: 'cure', uid: c.uid, status: 'confusion' })
+      ctx.events.push({ t: 'cure', uid: c.uid, status: 'confusion', source: { kind: 'item', id: c.item } })
     },
   },
 }
 ITEMS.lumberry = {
   hooks: {
     onUpdate: (ctx, c) => {
-      if (!c.status && !c.volatile.confusion) return
+      if (!Object.keys(c.statuses).length && !c.volatile.confusion) return
       consume(c, ctx.events)
-      if (c.status) cureStatus(c, ctx.events)
+      cureStatus(c, ctx.events)
       if (c.volatile.confusion) {
         delete c.volatile.confusion
-        ctx.events.push({ t: 'cure', uid: c.uid, status: 'confusion' })
+        ctx.events.push({ t: 'cure', uid: c.uid, status: 'confusion', source: { kind: 'item', id: c.item } })
       }
     },
   },

@@ -19,6 +19,12 @@ export function spriteChain(speciesId, side = 'front') {
 export const avatarChain = (speciesId) =>
   unique([`/api/image/${speciesId}.webp`, getPokemonImage(speciesId), getPokemonAltImage(speciesId), getPokemonSprite(speciesId)])
 
+/** Still pictures only, best first: the official artwork, its mirror host, then the 96px sprite. */
+export const staticChain = (speciesId) => unique([getPokemonImage(speciesId), getPokemonAltImage(speciesId), getPokemonSprite(speciesId)])
+
+/** Field-cell pictures: our /api/image first, then the still ones. */
+export const cellChain = (speciesId) => unique([`/api/image/${speciesId}.webp`, ...staticChain(speciesId)])
+
 const browserLoader = (url) =>
   new Promise((resolve) => {
     const img = new Image()

@@ -14,6 +14,13 @@ test('the species pool matches types and level, never legendaries', () => {
     assert.equal(SPECIES[id].legendary, false)
   }
 })
+test('preferred player species lead NPC pools so repeat opponents can be counter-picked', () => {
+  const prefer = [25, 1, 2]
+  const pool = speciesPool({ types: [], level: 40, prefer })
+  assert.deepEqual(pool.slice(0, 3), prefer)
+  assert.ok(pool.length > prefer.length)
+})
+
 test('an NPC team is fixed by its seed', () => {
   const make = () => generateNpcTeam({ seed: 7, species: POOL, playerLevel: 30, count: 4, side: 1, prefix: 'n' })
   assert.deepEqual(make(), make())
@@ -57,10 +64,10 @@ test('canon gym rosters are valid and cover Kanto', () => {
     }
   }
 })
-test('teamForGym uses the canon roster, or a themed team for other gyms', () => {
-  const brock = teamForGym(GYMS.find((g) => g.id === 'kanto-brock'), { playerLevel: 10, seed: 1, side: 1 })
-  assert.deepEqual(brock.map((c) => c.species), [74, 95])
+test('teamForGym keeps canon final forms, and themes the rest by type', () => {
+  const surge = teamForGym(GYMS.find((g) => g.id === 'kanto-lt-surge'), { playerLevel: 10, seed: 1, side: 1 })
+  assert.ok(surge.some((c) => c.species === 26))
   const other = teamForGym(GYMS.find((g) => g.id === 'johto-falkner'), { playerLevel: 20, seed: 1, side: 1 })
-  assert.ok(other.length >= 2)
-  assert.ok(other.every((c) => c.types.includes('flying')))
+  assert.equal(other.length, 4)
+  assert.ok(other.filter((c) => c.types.includes('flying')).length >= 2)
 })

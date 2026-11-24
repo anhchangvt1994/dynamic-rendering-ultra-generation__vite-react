@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { MOVES, SPECIES } from './battle-data.mjs'
 import { TYPE_CHART, TYPES } from './typechart.mjs'
 
-test('moves: Gen 9 set, no Past moves', () => {
+test('moves: every move a Pokémon can carry, including those Gen 9 dropped', () => {
   const n = Object.keys(MOVES).length
-  assert.ok(n >= 600 && n <= 700, `moves ${n}`)
+  assert.ok(n >= 790 && n <= 830, `moves ${n}`)
+  for (const id of ['miracle-eye', 'pursuit', 'return', 'snatch', 'cut', 'psywave']) assert.ok(MOVES[id], id)
   for (const id of Object.keys(MOVES)) assert.match(id, /^[a-z0-9-]+$/)
 })
 test('moves carry the engine fields', () => {

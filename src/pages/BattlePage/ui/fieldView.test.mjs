@@ -5,26 +5,26 @@ import { stepMut } from '../engine/turn.mjs'
 import { legalCommands } from '../engine/turn.mjs'
 import { createRng, nextInt } from '../engine/rng.mjs'
 import { A, B, duel, scripted } from '../engine/testkit.mjs'
-import { cellsOf, commandFromSelection, perspective, slotOf, targetCell } from './fieldView.mjs'
+import { cellsOf, commandFromSelection, displayTrackOf, phoneRowOf, phoneTrackOf, perspective, slotOf, targetCell } from './fieldView.mjs'
 
-test('a side has 15 cells, the Pokémon stands in its own, and slots mirror around the net', () => {
+test('a side has 9 cells, the Pokémon stands in its own, and slots mirror around the net', () => {
   const s = duel()
   const mine = cellsOf(s, 0, { selected: 'a' })
-  assert.equal(mine.length, 15)
+  assert.equal(mine.length, 9)
   assert.equal(mine.filter((c) => c.uid).length, 1)
   assert.equal(mine.find((c) => c.uid).uid, 'a')
-  assert.equal(slotOf(0, 0), 4)
-  assert.equal(slotOf(0, 4), 0)
-  assert.equal(slotOf(1, 0), 5)
-  assert.equal(slotOf(1, 4), 9)
+  assert.equal(slotOf(0, 0), 2)
+  assert.equal(slotOf(0, 2), 0)
+  assert.equal(slotOf(1, 0), 3)
+  assert.equal(slotOf(1, 2), 5)
 })
-test('legal step cells are flagged for the selected Pokémon only, never off the grid or onto an ally', () => {
+test("legal step cells are flagged for the selected Pokémon only, never off the grid; an ally's cell counts (it may leave first)", () => {
   const s = duel({ mode: '2v2', extraA: [{}], extraB: [{}] })
   A(s).pos = { lane: 0, col: 0 }
   s.sides[0].team[1].pos = { lane: 1, col: 0 }
   const cells = cellsOf(s, 0, { selected: 'a' })
   const steps = cells.filter((c) => c.legalStep).map((c) => `${c.lane}:${c.col}`).sort()
-  assert.deepEqual(steps, ['0:1'], 'only one step down the field: the ally blocks lane 1 and the edge is the net')
+  assert.deepEqual(steps, ['0:1', '1:0'], 'down the field, or into the ally’s cell; the edge is the net')
   assert.equal(cellsOf(s, 1, { selected: 'a' }).filter((c) => c.legalStep).length, 0)
   A(s).energy = 5
   assert.equal(cellsOf(s, 0, { selected: 'a' }).filter((c) => c.legalStep).length, 0, 'no energy, no steps')
@@ -37,11 +37,18 @@ test('danger cells are the lanes the opponent can shoot down', () => {
   const calm = duel({ b: { moves: [{ id: 'tackle', energyCost: 8 }] } })
   assert.ok(cellsOf(calm, 0, { selected: 'a' }).every((c) => !c.danger))
 })
-test('perspective: nearer lanes are bigger and column 0 sits next to the net', () => {
+test('3×3 display tracks leave the net centered; phone rows stack foes then player', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(displayTrackOf), [1, 2, 3, 5, 6, 7])
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(displayTrackOf), [1, 2, 3, 5, 6, 7])
+  assert.deepEqual([0, 1, 2].map(phoneTrackOf), [1, 2, 3])
+  assert.deepEqual([0, 1, 2].map((col) => phoneRowOf(1, col)), [4, 3, 2])
+  assert.deepEqual([0, 1, 2].map((col) => phoneRowOf(0, col)), [6, 7, 8])
+})
+test('perspective: nearer lanes are bigger and the columns meet at the net', () => {
   assert.ok(perspective(0, 2, 0).scale > perspective(0, 0, 0).scale)
-  assert.ok(Math.abs(perspective(0, 1, 0).x - 4.5) < Math.abs(perspective(4, 1, 0).x - 4.5))
-  assert.ok(Math.abs(perspective(0, 1, 1).x - 4.5) < Math.abs(perspective(4, 1, 1).x - 4.5))
-  assert.equal(perspective(2, 1, 0).x + perspective(2, 1, 1).x, 9, 'the two sides mirror each other')
+  assert.ok(Math.abs(perspective(1, 1, 0).x - 2.5) < Math.abs(perspective(2, 1, 0).x - 2.5))
+  assert.ok(Math.abs(perspective(1, 1, 1).x - 2.5) < Math.abs(perspective(2, 1, 1).x - 2.5))
+  assert.equal(perspective(1, 1, 0).x + perspective(1, 1, 1).x, 5, 'the two sides mirror each other')
 })
 test('targetCell is where a Pokémon would stand after a step', () => {
   const s = duel()
@@ -69,4 +76,14 @@ test('every selection made from the legal lists is accepted by the engine', () =
     })
     assert.doesNotThrow(() => stepMut(structuredClone(s), [...cmds, ...scripted(s).filter((c) => B(s) && c.uid.startsWith('b'))]), `game ${g}`)
   }
+})
+
+test('a living Pokémon that steps onto its fainted partner\'s cell is the one drawn there (it used to vanish)', async () => {
+  const { occupants } = await import('./fieldView.mjs')
+  const display = { active: [['p3', 'p2'], ['n1', 'n2']], fainted: { p2: true }, pos: { p3: { lane: 0, col: 1 }, p2: { lane: 1, col: 1 }, n1: { lane: 1, col: 1 }, n2: { lane: 0, col: 1 } } }
+  assert.equal(occupants(display)['0:1:1'], 'p2')
+  display.pos.p3 = { lane: 1, col: 1 } // steps down onto Pika's cell
+  const at = occupants(display)
+  assert.equal(at['0:1:1'], 'p3')
+  assert.equal(at['1:1:1'], 'n1')
 })

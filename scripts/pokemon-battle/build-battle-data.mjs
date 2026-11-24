@@ -4,11 +4,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fetchShowdown, SHOWDOWN_COMMIT } from './fetch-showdown.mjs'
 import { classifySpatial } from './classify.mjs'
+import { HANDLED } from '../../src/pages/BattlePage/engine/handled.mjs'
 
 const API = path.resolve('.superpowers/pokeapi-build')
 const OUT = path.resolve('src/pages/BattlePage/data/battle-data.mjs')
 // Moves whose defining drawback or condition the engine does not play: offering them would be a lie.
-const DROPPED_DRAWBACK = new Set(['explosion', 'self-destruct', 'misty-explosion', 'memento', 'steel-beam', 'high-jump-kick', 'jump-kick', 'supercell-slam', 'axe-kick', 'focus-punch', 'beak-blast', 'shell-trap', 'sucker-punch', 'thunderclap', 'upper-hand', 'outrage', 'thrash', 'petal-dance', 'raging-fury', 'belch', 'last-resort', 'final-gambit', 'mind-blown', 'chloroblast', 'rest', 'snore', 'spit-up', 'synchronoise', 'poltergeist', 'steel-roller', 'dream-eater-x'])
+const DROPPED_DRAWBACK = new Set(['explosion', 'self-destruct', 'misty-explosion', 'memento', 'steel-beam', 'high-jump-kick', 'jump-kick', 'supercell-slam', 'axe-kick', 'focus-punch', 'beak-blast', 'shell-trap', 'thunderclap', 'upper-hand', 'outrage', 'thrash', 'petal-dance', 'raging-fury', 'belch', 'last-resort', 'final-gambit', 'mind-blown', 'chloroblast', 'rest', 'snore', 'spit-up', 'synchronoise', 'poltergeist', 'steel-roller', 'dream-eater-x'])
+// moves whose effect the engine plays by id (Showdown codes them as callbacks the parser cannot read)
+const COPY_BOOSTS = new Set(['psych-up'])
 const SUPPORTED_VOLATILE = new Set(['confusion', 'leechseed', 'focusenergy', 'protect', 'flinch'])
 const SUPPORTED_SIDE = new Set(['tailwind', 'reflect', 'lightscreen', 'auroraveil', 'stealthrock', 'spikes', 'toxicspikes'])
 const SUPPORTED_WEATHER = new Set(['raindance', 'sunnyday', 'sandstorm', 'snowscape', 'hail'])
@@ -75,7 +78,7 @@ const secondaryOf = (chunk) => {
 /** A status move is playable only if every effect it carries is one the engine applies. */
 function playableStatus(m) {
   const e = m.effect
-  const known = Boolean(e.status || e.boosts || e.weather || e.terrain || e.pseudoWeather || e.sideCondition || e.volatile || m.heal)
+  const known = Boolean(e.copyBoosts || e.status || e.boosts || e.weather || e.terrain || e.pseudoWeather || e.sideCondition || e.volatile || m.heal)
   if (!known) return false
   if (e.volatile && !SUPPORTED_VOLATILE.has(e.volatile)) return false
   if (e.sideCondition && !SUPPORTED_SIDE.has(e.sideCondition)) return false
@@ -83,6 +86,22 @@ function playableStatus(m) {
   if (e.terrain && !SUPPORTED_TERRAIN.has(e.terrain)) return false
   if (e.pseudoWeather && e.pseudoWeather !== 'trickroom') return false
   return true
+}
+
+const API_STAT = { attack: 'atk', defense: 'def', 'special-attack': 'spa', 'special-defense': 'spd', speed: 'spe', accuracy: 'acc', evasion: 'eva' }
+/** PokéAPI's own description of a move's effect: category, ailment, stat changes and who they land on. */
+export function officialOf(api) {
+  const meta = api?.meta ?? {}
+  const changes = Object.fromEntries((api?.stat_changes ?? []).map((c) => [API_STAT[c.stat.name] ?? c.stat.name, c.change]))
+  return {
+    category: meta.category?.name ?? 'unique',
+    ailment: meta.ailment?.name && meta.ailment.name !== 'none' ? meta.ailment.name : null,
+    stats: Object.keys(changes).length ? changes : null,
+    statChance: meta.stat_chance ?? 0,
+    healing: meta.healing ?? 0,
+    drain: meta.drain ?? 0,
+    target: api?.target?.name ?? null,
+  }
 }
 
 export function buildMove(id, sd, apiMove) {
@@ -99,7 +118,8 @@ export function buildMove(id, sd, apiMove) {
   }
   const own = boostsOf(sd.boosts)
   if (own) effect.boosts = own
-  const selfBoost = sd.self && boostsOf(sd.self)
+  // Showdown puts the user's own stat change either in `self.boosts` or, unaffected by Sheer Force's secondary rule, in `selfBoost.boosts`
+  const selfBoost = boostsOf(sd.selfBoost) ?? (sd.self && boostsOf(sd.self))
   if (selfBoost) effect.selfBoosts = selfBoost
   const damage = sd.damage ? (/'level'/.test(sd.damage) ? 'level' : num(sd.damage)) : null
   const move = {
@@ -124,10 +144,15 @@ export function buildMove(id, sd, apiMove) {
     ohko: Boolean(sd.ohko),
     unsupported: /basePowerCallback|damageCallback|selfSwitch|forceSwitch/.test(Object.keys(sd).join(' ')) || undefined,
     effect,
+    // the official classification (PokéAPI meta): what the move does, never guessed from its name
+    official: officialOf(apiMove),
   }
+  if (COPY_BOOSTS.has(id)) move.effect.copyBoosts = true
   move.spatial = classifySpatial(move)
   if (DROPPED_DRAWBACK.has(id) || /selfdestruct|mindBlownRecoil|hasCrashDamage|beforeMoveCallback|lockedmove/.test(Object.keys(sd).join(' ') + (sd.self ?? ''))) move.unsupported = true
   if (move.cls === 'status' && !playableStatus(move)) move.unsupported = true
+  // a move the engine plays by id is playable whatever Showdown codes as a callback
+  if (HANDLED.includes(id)) delete move.unsupported
   return move
 }
 
@@ -138,9 +163,11 @@ export async function build() {
   for (const file of fs.readdirSync(path.join(API, 'move')).sort()) {
     const api = JSON.parse(fs.readFileSync(path.join(API, 'move', file), 'utf8'))
     const id = api.name
-    const sd = sdMoves[id.replace(/-/g, '')]
+    // PokéAPI and Showdown spell a few ids differently
+    const sd = sdMoves[id.replace(/-/g, '')] ?? sdMoves[{ 'vice-grip': 'visegrip' }[id]]
     if (!sd) { skipped.push(id); continue }
-    if (/Past/.test(sd.isNonstandard ?? '')) { skipped.push(id); continue }
+    // a move Gen 9 dropped is still on the Pokémon's own move list: it stays playable (only fan-made CAP/Custom moves go)
+    if (/^(CAP|Custom)$/.test(sd.isNonstandard ?? '')) { skipped.push(id); continue }
     if (!sd.name || !sd.type || !sd.category) { skipped.push(id); continue }
     moves[id] = buildMove(id, sd, api)
   }

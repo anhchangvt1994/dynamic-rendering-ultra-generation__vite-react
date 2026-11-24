@@ -1,0 +1,62 @@
+import { memo } from 'react'
+import { itemById, itemSprite, TIERS } from 'pages/QuizPage/items.mjs'
+import { GYMS } from '../../MapPage/data/gyms.mjs'
+import { badgeLabel, titleOf } from '../rewards.mjs'
+import { resultView } from './resultView.mjs'
+
+type Rewards = { state: 'waiting' | 'ready' | 'failed'; data?: { items?: Record<string, number>; shards?: { pokemon: number; count: number } | null; badge?: string | null; titles?: string[] } } | null
+
+/** What a win paid out: the server's roll, item by item (best first), then shards, badge and new titles. */
+function Loot({ rewards, nameOf }: { rewards: Rewards; nameOf: (id: number) => string }) {
+  if (!rewards) return null
+  if (rewards.state === 'waiting') return <p className="bt-loot-note">Đang nhận phần thưởng…</p>
+  if (rewards.state === 'failed') return <p className="bt-loot-note">Chưa nhận được phần thưởng. Kiểm tra túi đồ sau nhé.</p>
+  const d = rewards.data ?? {}
+  const items = Object.entries(d.items ?? {}).map(([id, n]) => ({ item: itemById(id), n })).filter((x) => x.item).sort((a, b) => b.item.tier - a.item.tier || b.n - a.n)
+  const total = items.reduce((s, x) => s + x.n, 0)
+  const gym = d.badge ? GYMS.find((g) => g.id === d.badge) : null
+  return (
+    <div className="bt-loot" aria-label="Phần thưởng">
+      {gym && <p className="bt-loot-badge"><b>🏅 {badgeLabel(gym)}</b><span>{gym.kind === 'gym' || gym.kind === 'kahuna' ? 'Đã thêm vào hộp huy hiệu' : 'Đã ghi vào hộp huy hiệu'}</span></p>}
+      {(d.titles ?? []).map((t) => <p key={t} className="bt-loot-title"><b>Danh hiệu mới: {titleOf(t).label}</b><span>{titleOf(t).hint}</span></p>)}
+      {total > 0 && <h3>{total} vật phẩm vào túi đồ</h3>}
+      <ul className="bt-loot-items">
+        {items.map(({ item, n }) => (
+          <li key={item.id} style={{ ['--tc' as string]: (TIERS as any)[item.tier]?.color }} title={`${item.name} · ${(TIERS as any)[item.tier]?.label}`}>
+            <img src={itemSprite(item.id)} alt="" width={32} height={32} loading="lazy" />
+            <span>{item.name}</span>
+            {n > 1 && <b>×{n}</b>}
+          </li>
+        ))}
+        {d.shards && (
+          <li className="bt-loot-shard" title={`Mảnh hổ phách ${nameOf(d.shards.pokemon)}`}>
+            <i aria-hidden="true">◆</i>
+            <span>Mảnh hổ phách {nameOf(d.shards.pokemon)}</span>
+            <b>×{d.shards.count}</b>
+          </li>
+        )}
+      </ul>
+    </div>
+  )
+}
+
+/** End-of-battle overlay. The result is final: no rematch; a beaten opponent leaves the map and pays out. */
+const ResultCard = memo(function ResultCard({ state, rewards = null, nameOf, onMap }: { state: any; rewards?: Rewards; nameOf: (id: number) => string; onMap: () => void }) {
+  const outcome = resultView(state.over, state.sides[1].name)
+  const draw = state.over?.winner === 'draw'
+  const won = state.over?.winner === 0
+  return (
+    <div className="bt-result" role="dialog" aria-modal="true" aria-labelledby="bt-result-title">
+      <div className="bt-result-card" data-lose={!won && !draw}>
+        <h2 id="bt-result-title">{outcome.title}</h2>
+        <p className="bt-result-message">{outcome.message}</p>
+        {won && <p className="bt-result-message">Đối thủ đã rời khỏi bản đồ.</p>}
+        {won && <Loot rewards={rewards} nameOf={nameOf} />}
+        <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+          <button type="button" className="bt-btn" data-primary="true" onClick={onMap}>Về bản đồ</button>
+        </div>
+      </div>
+    </div>
+  )
+})
+export default ResultCard

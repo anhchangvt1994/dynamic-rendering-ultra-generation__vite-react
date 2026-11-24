@@ -1,4 +1,5 @@
 import { bestReplacement } from '../ai/policy.mjs'
+import { START_COL } from '../engine/constants.mjs'
 import { createBattle } from '../engine/state.mjs'
 import { legalCommands, result, stepMut } from '../engine/turn.mjs'
 import { allActive } from '../engine/state.mjs'
@@ -11,8 +12,22 @@ const bad = (why) => Object.assign(new Error(`bad_command: ${why}`), { code: 'ba
  * `setup = { mode, sides, arena, field }` (from buildEncounter) plus a `seed`.
  */
 export function createSession(setup, seed = 1) {
-  const state = createBattle({ seed, mode: setup.mode, sides: setup.sides, terrain: setup.arena, weather: setup.field?.weather ?? null })
+  const state = createBattle({ seed, mode: setup.mode, sides: setup.sides, terrain: setup.arena, weather: setup.field?.weather ?? null, startCol: START_COL })
   const positions = () => Object.fromEntries(allActive(state).map((c) => [c.uid, { side: c.side, lane: c.pos.lane, col: c.pos.col }]))
+
+  /** The AI answers its own replacements at once: the player is only asked when one of their Pokémon fell. */
+  const aiReplaces = (events) => {
+    while (state.phase === 'replace' && !state.pending.some((p) => p.side === 0)) {
+      const taken = []
+      const commands = state.pending.map((p) => {
+        const uid = bestReplacement(state, p.side, taken)
+        taken.push(uid)
+        return { replace: { side: p.side, uid } }
+      })
+      events.push(...stepMut(state, commands))
+    }
+    return events
+  }
 
   return {
     get state() { return state },
@@ -33,19 +48,27 @@ export function createSession(setup, seed = 1) {
     submit(turn, playerCommands, aiCommands) {
       if (turn !== state.turn) return { stale: true, events: [] }
       if (state.phase !== 'command') throw bad(`not accepting turn commands in phase ${state.phase}`)
-      return { stale: false, events: stepMut(state, [...playerCommands, ...aiCommands]) }
+      return { stale: false, events: aiReplaces(stepMut(state, [...playerCommands, ...aiCommands])) }
     },
-    /** Answer the pending replacements: the player's pick for side 0, the best match for the AI side. */
-    submitReplacement(turn, uid) {
+    /**
+     * Answer the pending replacements: `picks` (a uid or one uid per empty slot of side 0, in slot order) for the player,
+     * the best match for the AI side. A missing, repeated or illegal pick is replaced by the best reserve left, so a
+     * bad answer can never leave the battle waiting.
+     */
+    submitReplacement(turn, picks) {
       if (turn !== state.turn || state.phase !== 'replace') return { stale: true, events: [] }
+      const want = [picks].flat().filter(Boolean)
       const commands = []
       const taken = []
+      const legal = (side, uid) => uid && !taken.includes(uid) && state.sides[side].team.some((c) => c.uid === uid && !c.fainted && !state.sides[side].active.includes(c.uid))
+      let mine = 0
       for (const p of state.pending) {
-        const pick = p.side === 0 ? uid : bestReplacement(state, p.side, taken)
+        const asked = p.side === 0 ? want[mine++] : null
+        const pick = legal(p.side, asked) ? asked : bestReplacement(state, p.side, taken)
         taken.push(pick)
         commands.push({ replace: { side: p.side, uid: pick } })
       }
-      return { stale: false, events: stepMut(state, commands) }
+      return { stale: false, events: aiReplaces(stepMut(state, commands)) }
     },
   }
 }

@@ -1,3 +1,4 @@
+import { hasAnyStatus } from './statuses.mjs'
 import { applyBoosts, chip, healTo, inflictStatus } from './effects.mjs'
 import { setTerrain, setWeather } from './field.mjs'
 import { chance } from './rng.mjs'
@@ -42,11 +43,11 @@ export const ABILITIES = {
   },
   levitate: {
     breakable: true,
-    hooks: { onTryHit: (ctx, c, role) => role === 'target' && ctx.move.type === 'ground' && !ctx.move.flags.includes('ignoreLevitate') && (ctx.immune = true) },
+    hooks: { onTryHit: (ctx, c, role, state) => role === 'target' && ctx.move.type === 'ground' && !(state.field.gravity > 0) && !ctx.move.flags.includes('ignoreLevitate') && (ctx.immune = true) },
   },
   hugepower: { hooks: { modifyStat: (ctx) => ctx.stat === 'atk' && ctx.attacking && ctx.mods.push(8192) } },
   purepower: { hooks: { modifyStat: (ctx) => ctx.stat === 'atk' && ctx.attacking && ctx.mods.push(8192) } },
-  guts: { hooks: { modifyStat: (ctx, c) => ctx.stat === 'atk' && ctx.attacking && c.status && ctx.mods.push(6144) } },
+  guts: { hooks: { modifyStat: (ctx, c) => ctx.stat === 'atk' && ctx.attacking && hasAnyStatus(c) && ctx.mods.push(6144) } },
   technician: powerFor((m) => m.power > 0 && m.power <= 60, 6144),
   adaptability: { hooks: { modifyStab: (ctx) => ctx.stab === 6144 && (ctx.stab = 8192) } },
   multiscale: { breakable: true, hooks: { modifyDamage: (ctx, c, role) => role === 'target' && c.hp === c.maxHp && ctx.mods.push(2048) } },
@@ -88,7 +89,7 @@ export const ABILITIES = {
   overgrow: pinch('grass'),
   swarm: pinch('bug'),
   thickfat: { breakable: true, hooks: { modifyDamage: (ctx, c, role) => role === 'target' && (ctx.move.type === 'fire' || ctx.move.type === 'ice') && ctx.mods.push(2048) } },
-  marvelscale: { breakable: true, hooks: { modifyStat: (ctx, c) => ctx.stat === 'def' && !ctx.attacking && c.status && ctx.mods.push(6144) } },
+  marvelscale: { breakable: true, hooks: { modifyStat: (ctx, c) => ctx.stat === 'def' && !ctx.attacking && hasAnyStatus(c) && ctx.mods.push(6144) } },
   flashfire: {
     breakable: true,
     hooks: {

@@ -26,6 +26,7 @@ export function buildEncounter({ pick, playerTeam, playerLevel, seed, mapContext
   if (!playerTeam.length) return blocked(reason)
   const team = playerTeam.map((c) => ({ ...c, side: 0 }))
   const finish = (enemy, extra) => {
+    const ai = extra.ai ?? 'npc'
     const foes = enemy.team.map((c) => ({ ...c, side: 1 }))
     const mode = extra.mode
     const arena = extra.arena
@@ -37,6 +38,7 @@ export function buildEncounter({ pick, playerTeam, playerLevel, seed, mapContext
       note: extra.note ?? null,
       title: enemy.name,
       subtitle: extra.subtitle,
+      ai,
     }
   }
 
@@ -45,7 +47,7 @@ export function buildEncounter({ pick, playerTeam, playerLevel, seed, mapContext
     if (!gym) return blocked('Không tìm thấy thủ lĩnh này.')
     const foes = teamForGym(gym, { playerLevel, seed, side: 1 })
     const mode = team.length >= 2 && foes.length >= 2 ? '2v2' : '1v1'
-    return finish({ name: gym.leader, team: foes }, { mode, arena: arenaForGym(gym), subtitle: `Gym ${gym.town} · ${gym.region}` })
+    return finish({ name: gym.leader, team: foes }, { mode, ai: gym.kind, arena: arenaForGym(gym), subtitle: `Gym ${gym.town} · ${gym.region}` })
   }
 
   if (pick.kind === 'npc') {
@@ -53,7 +55,7 @@ export function buildEncounter({ pick, playerTeam, playerLevel, seed, mapContext
     if (!npc) return blocked('Không tìm thấy huấn luyện viên này.')
     const count = Math.min(3, team.length)
     const types = CLASS_TYPES[npc.cls] ?? []
-    let pool = speciesPool({ types, level: playerLevel })
+    let pool = speciesPool({ types, level: playerLevel, prefer: mapContext.playerSpecies ?? [] })
     if (pool.length < count) pool = speciesPool({ types: [], level: playerLevel })
     const foes = generateNpcTeam({ seed, species: pool, playerLevel, count, side: 1, prefix: 'n' })
     const habitat = HABITAT_ZONE[mapContext.zoneKind] ?? 'grass'

@@ -1,20 +1,21 @@
 import { MOVES } from '../data/battle-data.mjs'
 import { computeDamage, typeEffectiveness } from '../engine/damage.mjs'
-import { spatialFactors } from '../engine/grid.mjs'
+import { moveEffectiveness } from '../engine/conditions.mjs'
+import { cellAfterPath, normalizePath, spatialFactors } from '../engine/grid.mjs'
 import { accStageMult, applyStage } from '../engine/math.mjs'
-import { STEP_COST } from '../engine/constants.mjs'
+import { stepCost } from '../engine/mobility.mjs'
 import { weatherDamageMod } from '../engine/field.mjs'
-import { STRUGGLE, getMove } from '../engine/move.mjs'
+import { STRUGGLE, getMove, movePriority } from '../engine/move.mjs'
+import { actsBefore } from '../engine/order.mjs'
 import { activeOf, findCombatant } from '../engine/state.mjs'
 import { legalCommands } from '../engine/turn.mjs'
 
-const DIR_DELTA = { stay: [0, 0], up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }
 const HITS = [2, 2, 2, 3, 3, 3, 4, 5].reduce((a, b) => a + b, 0) / 8
 
 /** Expected HP a move takes from a target (no randomness, ignores items and abilities), times its hit chance. */
 export function expectedDamage(state, user, move, target, f = { dmg: 4096, acc: 4096 }) {
   if (move.cls === 'status') return 0
-  const eff = move.struggle ? 1 : typeEffectiveness(move.type, target.types)
+  const eff = moveEffectiveness(state, move, target)
   if (eff === 0) return 0
   let d
   let p = 1
@@ -35,7 +36,7 @@ export function expectedDamage(state, user, move, target, f = { dmg: 4096, acc: 
         crit: false,
         stab: user.types.includes(move.type) ? 6144 : 4096,
         effectiveness: eff,
-        burn: user.status === 'brn' && move.cls === 'physical',
+        burn: 'brn' in user.statuses && move.cls === 'physical',
         spread: false,
         weather: weatherDamageMod(state, move.type),
         other: f.dmg !== 4096 ? [f.dmg] : [],
@@ -45,18 +46,18 @@ export function expectedDamage(state, user, move, target, f = { dmg: 4096, acc: 
   return Math.min(target.hp, d) * p
 }
 
-const at = (c, dir) => ({ ...c, pos: { lane: c.pos.lane + DIR_DELTA[dir][0], col: c.pos.col + DIR_DELTA[dir][1] } })
+const at = (c, dir) => ({ ...c, pos: cellAfterPath(c.pos, normalizePath(dir)) })
 
-/** Worst case the foes can do to `me` standing at `pos` next turn (they stay put; a sidestep dodges straight shots). */
+/** Worst case the foes can do to `me` standing at `pos` next turn (they stay put; a sidestep dodges straight shots it beats to the punch). */
 function threat(state, me, dir) {
   const moved = at(me, dir)
-  const lateral = dir === 'left' || dir === 'right'
+  const lateral = moved.pos.lane !== me.pos.lane
   let worst = 0
   for (const foe of activeOf(state, 1 - me.side)) {
     for (const u of legalCommands(state, foe.uid).uses) {
       const move = getMove(u.move)
       if (!move || move.cls === 'status') continue
-      if (lateral && (move.spatial === 'line' || move.spatial === 'long')) continue
+      if (lateral && (move.spatial === 'line' || move.spatial === 'long') && actsBefore(state, me, foe, movePriority(state, foe, move))) continue
       const sp = spatialFactors(move, foe, moved, { aim: me.pos })
       if (sp.outOfReach || sp.dodged) continue
       worst = Math.max(worst, expectedDamage(state, foe, move, moved, sp))
@@ -73,7 +74,8 @@ function statusValue(me, move, target) {
     const gain = Object.entries(e.boosts).reduce((s, [k, n]) => s + (['atk', 'spa', 'spe'].includes(k) && me.boosts[k] < 2 ? n : 0), 0)
     v += gain * me.maxHp * 0.12
   }
-  if (e.status && target && !target.status) v += target.maxHp * 0.25 * (move.acc === true ? 1 : move.acc / 100)
+  if (e.status && target && !(e.status in target.statuses) && !(['psn', 'tox'].includes(e.status) && ('psn' in target.statuses || 'tox' in target.statuses))) v += target.maxHp * 0.25 * (move.acc === true ? 1 : move.acc / 100)
+  if (e.copyBoosts && target) v += ['atk', 'spa', 'spe', 'def', 'spd'].reduce((n, k) => n + Math.max(0, target.boosts[k] - me.boosts[k]), 0) * me.maxHp * 0.1
   if (e.volatile === 'protect') v += me.maxHp * 0.03
   return v
 }
@@ -83,10 +85,11 @@ export function rankCommands(state, uid) {
   const me = findCombatant(state, uid)
   const legal = legalCommands(state, uid)
   const out = []
-  for (const dir of legal.moves) {
+  // stay, every single step, and the two-cell paths a fast Pokémon may walk
+  for (const dir of [...legal.moves, ...legal.paths.filter((p) => p.length === 2)]) {
     const risk = threat(state, me, dir)
     const moved = at(me, dir)
-    const left = me.energy - (dir === 'stay' ? 0 : STEP_COST)
+    const left = me.energy - legal.costOf(dir)
     for (const use of legal.uses.length ? legal.uses : [null]) {
       let gain = 0
       if (use) {
@@ -95,14 +98,14 @@ export function rankCommands(state, uid) {
         const target = use.target ? findCombatant(state, use.target) : null
         if (move.cls === 'status') gain = statusValue(me, move, target)
         else if (target) {
-          const sp = spatialFactors(move, moved, target, { aim: target.pos })
+          const sp = spatialFactors(move, moved, target, { aim: target.pos, from: me.pos })
           if (!sp.outOfReach) {
             const dmg = expectedDamage(state, moved, move, target, sp)
             gain = dmg + (dmg >= target.hp ? target.maxHp * 0.5 : 0)
           }
         }
       }
-      out.push({ cmd: { uid, move: dir, ...(use ? { use } : {}) }, score: gain - 0.6 * risk - (dir === 'stay' ? 0 : me.maxHp * 0.05) })
+      out.push({ cmd: { uid, move: dir, ...(use ? { use } : {}) }, score: gain - 0.6 * risk - normalizePath(dir).length * me.maxHp * 0.05 })
     }
   }
   if (!out.length) out.push({ cmd: { uid, move: 'stay', ...(legal.uses[0] ? { use: legal.uses[0] } : {}) }, score: 0 })
@@ -132,6 +135,27 @@ export function bestReplacement(state, side, taken = []) {
   return best?.uid ?? null
 }
 
+/** Is `c` in trouble: a foe hits it super-effectively, it is nearly down, or it carries two or more conditions. */
+function threatened(state, c) {
+  const foes = activeOf(state, 1 - c.side)
+  const worst = Math.max(0, ...foes.flatMap((f) => f.types.map((t) => typeEffectiveness(t, c.types))))
+  return worst >= 2 || c.hp < c.maxHp * 0.3 || Object.keys(c.statuses).length >= 2 || Object.values(c.boosts).some((n) => n <= -3)
+}
+
+/** Switch commands worth trying for a side: a threatened active Pokémon swaps with the reserve that matches up best (never one already chosen). */
+export function switchCommands(state, side) {
+  const taken = []
+  const out = []
+  for (const c of activeOf(state, side)) {
+    if (!threatened(state, c) || !legalCommands(state, c.uid).switches.length) continue
+    const uid = bestReplacement(state, side, taken)
+    if (!uid) continue
+    taken.push(uid)
+    out.push({ uid: c.uid, move: 'stay', switch: uid })
+  }
+  return out
+}
+
 /** Answer every pending replacement with the best reserve. */
 export function replacementCommands(state) {
   const taken = []
@@ -142,8 +166,7 @@ export function replacementCommands(state) {
   })
 }
 
-const DIRS = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1], stay: [0, 0] }
-export const finalCell = (c, dir) => `${c.side}:${c.pos.lane + DIRS[dir][0]}:${c.pos.col + DIRS[dir][1]}`
+export const finalCell = (c, dir) => { const p = cellAfterPath(c.pos, normalizePath(dir)); return `${c.side}:${p.lane}:${p.col}` }
 
 /** The best command for each of a side's Pokémon, never sending two allies into the same cell. */
 export function commandsForSide(state, side) {

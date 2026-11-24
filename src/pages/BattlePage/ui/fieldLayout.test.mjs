@@ -1,0 +1,46 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { displayTrackOf, phoneRowOf, phoneTrackOf } from './fieldView.mjs'
+
+const css = readFileSync(new URL('../styles.tsx', import.meta.url), 'utf8')
+const field = readFileSync(new URL('./Field.tsx', import.meta.url), 'utf8')
+const sheet = readFileSync(new URL('./GameSheet.tsx', import.meta.url), 'utf8')
+const fx = readFileSync(new URL('./FxCanvas.tsx', import.meta.url), 'utf8')
+const attack = readFileSync(new URL('./AttackFx.tsx', import.meta.url), 'utf8')
+
+test('desktop allocates side gutters, both courts, and a center net track', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(displayTrackOf), [1, 2, 3, 5, 6, 7])
+  assert.match(css, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+repeat\(3,\s*var\(--cell\)\)\s+56px\s+repeat\(3,\s*var\(--cell\)\)\s+minmax\(0,\s*1fr\)/)
+})
+
+test('mobile arena and both rosters remain within the BattleStyle parent', () => {
+  const mobile = css.slice(css.indexOf('@media (max-width: 899px)', css.indexOf('/* ───────── roster cards')))
+  assert.match(mobile, /&&&\s*\{\s*grid-template-rows:\s*minmax\(0,\s*1fr\)/)
+  assert.match(mobile, /\.bt-field-wrap\s*\{[^}]*grid-row:\s*1[^}]*height:\s*100%/s)
+  assert.match(mobile, /\.bt-field\s*\{[^}]*grid-template-rows:\s*minmax\(40px,\s*auto\)\s+repeat\(3,\s*minmax\(0,\s*1fr\)\)\s+24px\s+repeat\(3,\s*minmax\(0,\s*1fr\)\)\s+minmax\(40px,\s*auto\)/s)
+  // phones rotate the board: a lane is a column, so both courts share it and a straight shot runs vertically
+  assert.deepEqual([0, 1, 2].map((col) => phoneRowOf(1, col)), [4, 3, 2])
+  assert.deepEqual([0, 1, 2].map((col) => phoneRowOf(0, col)), [6, 7, 8])
+  assert.deepEqual([0, 1, 2].map(phoneTrackOf), [1, 2, 3])
+})
+
+test('cell buttons stay square and use fixed desktop/phone grid cells', () => {
+  assert.match(css, /\.bt-cell\s*\{[^}]*grid-column:\s*var\(--dc\)[^}]*grid-row:\s*var\(--dr\)[^}]*aspect-ratio:\s*1/s)
+  const mobileCell = css.slice(css.indexOf('.bt-cell {', css.indexOf('@media (max-width: 899px)', css.indexOf('/* ───────── roster cards'))))
+  assert.match(mobileCell, /grid-column:\s*var\(--mc\)[^}]*grid-row:\s*var\(--mr\)[^}]*width:\s*var\(--cell\)[^}]*height:\s*var\(--cell\)[^}]*aspect-ratio:\s*1/s)
+})
+
+test('canvas overlays do not become implicit BattleStyle grid rows', () => {
+  assert.match(sheet, /<FxCanvas[^>]*className="bt-fx-canvas"/)
+  assert.match(sheet, /<AttackFx[^>]*className="bt-attack-canvas"/)
+  for (const source of [fx, attack]) assert.match(source, /className=\{[^}]*className/)
+  assert.match(css, /\.bt-fx-canvas,\s*\.bt-attack-canvas\s*\{[^}]*position:\s*absolute/s)
+})
+
+test('children such as roster and close button stay inside the board grid', () => {
+  const start = field.indexOf('<div className="bt-field"')
+  const end = field.indexOf('</div>\n    </div>\n  )\n}', start)
+  assert.ok(field.slice(start, end).includes('{children}'))
+  assert.doesNotMatch(field, /bt-field-overlays/)
+})

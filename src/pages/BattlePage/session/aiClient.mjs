@@ -1,4 +1,4 @@
-import { chooseCommands } from '../ai/search.mjs'
+import { chooseCommands, mixUp } from '../ai/search.mjs'
 import { commandsForSide } from '../ai/policy.mjs'
 import { estimateWinrate } from '../ai/winrate.mjs'
 
@@ -58,7 +58,7 @@ export function createAiClient({ worker = null, deadlineMs = 1200 } = {}) {
           /* fall through */
         }
       }
-      return { commands: commandsForSide(state, side), source: 'fallback' }
+      return { commands: mixUp(state, side, commandsForSide(state, side), opts.seed ?? 1, opts.dodgeRate ?? 1, opts.maxDodgeStreak), source: 'fallback' }
     },
     /** Win-rate estimate, or null when it could not be had in time (the bar then stays where it was). */
     async winrate(state, { games = 150, seed = 1 } = {}) {

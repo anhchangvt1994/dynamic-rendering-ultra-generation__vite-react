@@ -1,15 +1,18 @@
 import { MOVES } from '../data/battle-data.mjs'
 import { hitChance } from './accuracy.mjs'
-import { STEP_COST, energyCost } from './constants.mjs'
-import { typeEffectiveness } from './damage.mjs'
-import { distance, lineTarget, spatialFactors } from './grid.mjs'
+import { energyCost } from './constants.mjs'
+import { GATE } from './gate.mjs'
+import { pathCost, speedTier } from './mobility.mjs'
+import { hasStatus } from './statuses.mjs'
+import { moveEffectiveness } from './conditions.mjs'
+import { cellAfterPath, distance, lineTarget, normalizePath, spatialFactors } from './grid.mjs'
 import { calcDamage, getMove, movePriority } from './move.mjs'
-import { effectiveSpeed } from './order.mjs'
+import { actsBefore, effectiveSpeed } from './order.mjs'
 import { activeOf, allActive, findCombatant } from './state.mjs'
 import { legalCommands } from './turn.mjs'
 
-const DIRS = { stay: [0, 0], up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }
-const cellAfter = (c, dir) => ({ lane: c.pos.lane + DIRS[dir][0], col: c.pos.col + DIRS[dir][1] })
+const cellAfter = (c, path) => cellAfterPath(c.pos, normalizePath(path))
+export { speedTier }
 
 const STAT = { atk: 'Công', def: 'Thủ', spa: 'Công đặc biệt', spd: 'Thủ đặc biệt', spe: 'Tốc độ', acc: 'Chính xác', eva: 'Né tránh' }
 const STATUS = { brn: 'Bỏng', par: 'Tê liệt', psn: 'Độc', tox: 'Độc nặng', slp: 'Ngủ', frz: 'Đóng băng' }
@@ -25,7 +28,7 @@ export function previewMove(state, uid, use, dir = 'stay') {
   const moved = { ...c, pos: cellAfter(c, dir) }
   const known = c.moves.find((m) => m.id === move.id)
   const cost = move.struggle ? 0 : (known?.energyCost ?? energyCost(move.pp))
-  const stepCost = dir === 'stay' ? 0 : STEP_COST
+  const stepCost = pathCost(state, c, normalizePath(dir))
   const out = {
     move: move.id,
     power: move.power || null,
@@ -43,17 +46,18 @@ export function previewMove(state, uid, use, dir = 'stay') {
     hits: move.multihit,
     unsupported: Boolean(move.unsupported),
     note: null,
+    tier: speedTier(state, c),
   }
   if (move.unsupported) {
     out.note = 'Chưa hỗ trợ'
     return out
   }
   if (target && move.cls !== 'status') {
-    const sp = spatialFactors(move, moved, target, { aim: target.pos })
+    const sp = spatialFactors(move, moved, target, { aim: target.pos, from: c.pos })
     out.dmgFactor = sp.dmg / 4096
     out.accFactor = sp.acc / 4096
     out.outOfReach = sp.outOfReach
-    out.effectiveness = move.struggle ? 1 : typeEffectiveness(move.type, target.types)
+    out.effectiveness = moveEffectiveness(state, move, target)
     out.accuracy = move.ohko ? Math.max(0, 30 + c.level - target.level) : hitChance(move, moved, target, sp.acc, state)
     if (move.ohko) out.expected = { min: target.hp, max: target.hp }
     else if (move.fixed != null) {
@@ -65,7 +69,7 @@ export function previewMove(state, uid, use, dir = 'stay') {
       out.expected = { min: at(15) * lo, max: at(0) * hi }
     } else out.expected = { min: 0, max: 0 }
     if (out.effectiveness === 0) out.note = 'Vô hiệu'
-    else if (out.outOfReach) out.note = 'Ngoài tầm — cần tiến'
+    else if (out.outOfReach) out.note = 'Ngoài tầm từ đầu lượt — tiến lên lượt này, đánh lượt sau'
     else if (out.effectiveness > 1) out.note = out.dmgFactor < 1 ? `Gấp đôi · ×${out.dmgFactor.toFixed(2)} vì xa` : 'Gấp đôi'
     else if (out.effectiveness < 1) out.note = 'Yếu'
     else if (out.dmgFactor !== 1) out.note = `×${out.dmgFactor.toFixed(2)} ${out.dmgFactor < 1 ? 'vì xa' : 'vì gần'}`
@@ -74,20 +78,50 @@ export function previewMove(state, uid, use, dir = 'stay') {
   return out
 }
 
-/** Straight shots the foes could aim down this Pokémon's lane, and whether stepping `dir` takes it out of their way. */
-export function incoming(state, uid, dir = 'stay') {
+/** Chance (%) that this Pokémon's walk does not happen this turn, and why; null when nothing holds it. */
+function stuckChance(c) {
+  if (hasStatus(c, 'slp')) return { chance: 100, reason: 'slp' }
+  if (hasStatus(c, 'frz')) return { chance: 100, reason: 'frz' }
+  if (hasStatus(c, 'par')) return { chance: GATE.par, reason: 'par' }
+  if (c.volatile.flinch) return { chance: GATE.flinchLose, reason: 'flinch' }
+  if (c.volatile.trap > 0) return { chance: GATE.trapStep, reason: 'trap' }
+  return null
+}
+
+/**
+ * What the foes can do to this Pokémon if it walks `path`:
+ * - threats: straight shots aimed down its lane; dodged: it acts before every one of them and leaves the lane;
+ * - worst: the hardest hit any foe move could land in the destination cell (no crit, top roll, every hit of a multi-hit);
+ * - stuck: the chance the walk does not happen.
+ */
+export function incoming(state, uid, path = 'stay') {
   const c = findCombatant(state, uid)
+  const after = cellAfter(c, path)
+  const moved = { ...c, pos: after }
+  // the shot flies down the lane we stand in now; anyone left in it (an ally) still takes it
+  const lanesLeft = after.lane !== c.pos.lane && !activeOf(state, c.side).some((m) => m.uid !== uid && m.pos.lane === c.pos.lane)
   const threats = []
+  let actsFirst = true
+  let worst = { foe: null, move: null, max: 0 }
   for (const foe of activeOf(state, 1 - c.side)) {
     for (const u of legalCommands(state, foe.uid).uses) {
       const m = getMove(u.move)
-      if (m && !m.unsupported && m.cls !== 'status' && (m.spatial === 'line' || m.spatial === 'long')) threats.push({ foe: foe.uid, move: m.id, lane: c.pos.lane })
+      if (!m || m.unsupported || m.cls === 'status') continue
+      const line = m.spatial === 'line' || m.spatial === 'long'
+      const first = actsBefore(state, c, foe, movePriority(state, foe, m))
+      if (line) {
+        threats.push({ foe: foe.uid, move: m.id, lane: c.pos.lane })
+        if (!first) actsFirst = false
+        if (lanesLeft && first) continue
+      }
+      const sp = spatialFactors(m, foe, line && first ? moved : c, { aim: c.pos, from: foe.pos })
+      if (sp.outOfReach || m.ohko || moveEffectiveness(state, m, c) === 0) continue
+      const max = m.fixed != null ? (m.fixed === 'level' ? foe.level : m.fixed) : calcDamage(state, foe, m, moved, sp, { crit: false, rand: 15 }) * (m.multihit?.[1] ?? 1)
+      if (max > worst.max) worst = { foe: foe.uid, move: m.id, max }
     }
   }
-  const after = cellAfter(c, dir)
-  // the shot flies down the lane we stand in now; anyone left in it (an ally) still takes it
-  const stays = after.lane === c.pos.lane || activeOf(state, c.side).some((m) => m.uid !== uid && m.pos.lane === c.pos.lane)
-  return { threats, dodged: threats.length > 0 && !stays }
+  worst.max = Math.min(c.hp, worst.max)
+  return { threats, dodged: threats.length > 0 && lanesLeft && actsFirst, actsFirst, worst, stuck: stuckChance(c) }
 }
 
 /** Lanes of `side` that an opposing straight shot could be aimed at (for the red hatching on the field). */
@@ -120,13 +154,26 @@ export function initiative(state, moves = {}) {
 }
 
 /** Small badges for the stat panel: stat stages, major status and volatile conditions. */
-export function statusChips(c) {
+const SIDE_CHIP = {
+  reflect: ['Reflect', 'Sát thương vật lý vào phe mình giảm ½'],
+  lightscreen: ['Light Screen', 'Sát thương đặc biệt vào phe mình giảm ½'],
+  auroraveil: ['Aurora Veil', 'Mọi sát thương vào phe mình giảm ½'],
+  tailwind: ['Tailwind', 'Tốc độ phe mình ×2'],
+  mist: ['Mist', 'Chỉ số không bị đối thủ hạ'],
+  safeguard: ['Safeguard', 'Không bị trạng thái bất lợi'],
+}
+/** Small badges for the stat panel: side conditions (`side`: {reflect: turnsLeft…}), stat stages, statuses and volatiles. */
+export function statusChips(c, side = null) {
   const chips = []
+  for (const [k, left] of Object.entries(side ?? {})) {
+    if (!(left > 0) || !SIDE_CHIP[k]) continue
+    chips.push({ kind: 'buff', label: SIDE_CHIP[k][0], detail: `${SIDE_CHIP[k][1]} · còn ${left} lượt` })
+  }
   for (const [stat, n] of Object.entries(c.boosts)) {
     if (!n) continue
     chips.push({ kind: n > 0 ? 'buff' : 'debuff', label: `${STAT[stat] ?? stat} ${n > 0 ? '+' : '−'}${Math.abs(n)}`, detail: `${n > 0 ? 'Tăng' : 'Giảm'} ${Math.abs(n)} bậc` })
   }
-  if (c.status) chips.push({ kind: 'status', label: STATUS[c.status] ?? c.status, detail: STATUS[c.status] ?? c.status })
+  for (const [id, left] of Object.entries(c.statuses ?? {})) chips.push({ kind: 'status', label: STATUS[id] ?? id, detail: left > 1 && left < 9 ? `${STATUS[id] ?? id} · còn ${left - 1} lượt` : STATUS[id] ?? id })
   if (c.volatile.confusion) chips.push({ kind: 'status', label: 'Rối loạn', detail: `Còn ${c.volatile.confusion} lượt` })
   if (c.volatile.leechSeed) chips.push({ kind: 'status', label: 'Bị gieo hạt', detail: 'Mất 1/8 HP mỗi lượt' })
   if (c.volatile.trap) chips.push({ kind: 'status', label: 'Bị trói', detail: `Còn ${c.volatile.trap} lượt` })

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { avatarChain, preload, showdownId, spriteChain } from './sprites.mjs'
+import { avatarChain, cellChain, preload, showdownId, spriteChain, staticChain } from './sprites.mjs'
 
 test('Showdown ids drop punctuation', () => {
   assert.equal(showdownId(25), 'pikachu')
@@ -48,4 +48,16 @@ test('a hanging url cannot stall the chain: the deadline moves on, and the whole
 test('a loader that throws counts as a failure', async () => {
   const loader = async (url) => { if (url === 'boom') throw new Error('x'); return true }
   assert.equal(await preload(['boom', 'fine'], { loader }), 'fine')
+})
+
+test('portrait cards use still pictures only: artwork first, then the small sprite, never the animated webp', () => {
+  const chain = staticChain(6)
+  assert.match(chain[0], /official-artwork\/6\.png$/)
+  assert.match(chain.at(-1), /sprites\/pokemon\/6\.png$/)
+  assert.ok(chain.every((u) => !/\.webp$|\.gif$/.test(u)))
+})
+test('field cells use our /api/image picture first, then the still ones', () => {
+  const chain = cellChain(6)
+  assert.equal(chain[0], '/api/image/6.webp')
+  assert.deepEqual(chain.slice(1), staticChain(6))
 })

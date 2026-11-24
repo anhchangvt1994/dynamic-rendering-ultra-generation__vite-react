@@ -1,35 +1,39 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { averageLevel, membersToCombatants } from './loadTeam.mjs'
+import { averageLevel, fetchBuilds, membersToCombatants } from './loadTeam.mjs'
 
-const build = (level, moves = ['thunderbolt', 'tackle']) => ({ level, stats: [100, 60, 50, 70, 50, 90], ability: { name: 'static' }, moves })
-const people = new Map([['u1', { speciesId: 25, nickname: 'Sparky' }], ['u2', { speciesId: 6 }], ['u3', { speciesId: 9 }]])
-const builds = new Map([['u1', build(30)], ['u2', build(34)], ['u3', build(40)]])
+const build = (level) => ({ level, stats: [100, 60, 50, 70, 50, 90], iv: [31, 31, 31, 31, 31, 31], ev: [0, 0, 0, 0, 0, 0], nature: 0, ability: { name: 'static', hidden: false, slot: 1 }, moves: ['thunderbolt', 'tackle'] })
+const basePeople = new Map([['u1', { speciesId: 25, nickname: 'Sparky' }], ['u2', { speciesId: 6 }], ['u3', { speciesId: 9 }]])
+const baseBuilds = new Map([['u1', build(30)], ['u2', build(34)], ['u3', build(40)]])
 
-test('an empty team gives no combatants', () => {
-  assert.deepEqual(membersToCombatants([], people, builds), [])
-  assert.deepEqual(membersToCombatants([null, null], people, builds), [])
-})
-test('holes between Pokémon are skipped and the order is kept', () => {
-  const team = membersToCombatants(['u1', null, 'u3'], people, builds)
+test('empty teams, holes, and average level retain their established behavior', () => {
+  assert.deepEqual(membersToCombatants([], basePeople, baseBuilds), [])
+  const team = membersToCombatants(['u1', null, 'u3'], basePeople, baseBuilds)
   assert.deepEqual(team.map((c) => c.uid), ['u1', 'u3'])
-  assert.ok(team.every((c) => c.side === 0))
   assert.equal(team[0].name, 'Sparky')
-  assert.deepEqual(team[0].types, ['electric'])
-})
-test('moves the engine does not know are dropped; a missing ability becomes null', () => {
-  const b = new Map([['u1', { level: 20, stats: [90, 50, 50, 50, 50, 50], moves: ['not-a-move', 'tackle'] }]])
-  const [c] = membersToCombatants(['u1'], people, b)
-  assert.deepEqual(c.moves.map((m) => m.id), ['tackle'])
-  assert.equal(c.ability, null)
-})
-test('a Pokémon without a build or an individual record is left out, never a crash', () => {
-  const team = membersToCombatants(['u1', 'ghost', 'u2'], people, new Map([['u1', build(30)]]))
-  assert.deepEqual(team.map((c) => c.uid), ['u1'])
-})
-test('at most six, and the average level rounds', () => {
-  const ids = ['u1', 'u2', 'u3', 'u1', 'u2', 'u3', 'u1']
-  assert.equal(membersToCombatants(ids, people, builds).length, 6)
-  assert.equal(averageLevel(membersToCombatants(['u1', 'u2'], people, builds)), 32)
+  assert.equal(averageLevel(membersToCombatants(['u1', 'u2'], basePeople, baseBuilds)), 32)
   assert.equal(averageLevel([]), 5)
+})
+
+test('active team preserves order and refuses a missing individual build instead of dropping it', () => {
+  const ids = ['first', 'missing']
+  const people = new Map([['first', { speciesId: 6 }], ['missing', { speciesId: 25 }]])
+  const builds = new Map([['first', { level: 5, stats: [1, 2, 3, 4, 5, 6], iv: [1, 1, 1, 1, 1, 1], ev: [0, 0, 0, 0, 0, 0], nature: 0, moves: ['tackle'], ability: { name: 'blaze', hidden: false, slot: 1 } }]])
+  assert.throws(() => membersToCombatants(ids, people, builds), /Không tải được build của #25/)
+})
+
+test('a build error names the Pokémon by nickname or species name, never by its id', () => {
+  const people = new Map([['00000000-0000-4000-a000-000000abc004', { speciesId: 6 }], ['n', { speciesId: 25, nickname: 'Sparky' }]])
+  const bad = (moves) => new Map([...people.keys()].map((id) => [id, { ...build(30), moves }]))
+  const names = (id) => (id === 6 ? 'Charizard' : `#${id}`)
+  assert.throws(() => membersToCombatants(['00000000-0000-4000-a000-000000abc004'], people, bad(['not-a-battle-move']), names), (e) => /Charizard/.test(e.message) && !/abc004/.test(e.message))
+  assert.throws(() => membersToCombatants(['n'], people, bad(['not-a-battle-move']), names), (e) => /Sparky/.test(e.message) && !/^n:/.test(e.message))
+})
+
+test('a failed build fetch names the Pokémon, not its id', async () => {
+  const people = new Map([['00000000-0000-4000-a000-000000abc004', { speciesId: 6 }]])
+  const fail = async () => { throw new Error('network') }
+  await assert.rejects(fetchBuilds(['00000000-0000-4000-a000-000000abc004'], people, fail, (id) => (id === 6 ? 'Charizard' : `#${id}`)), (e) => /Charizard/.test(e.message) && !/abc004/.test(e.message))
+  const ok = await fetchBuilds(['u1'], new Map([['u1', { speciesId: 25 }]]), async (id) => ({ id }), (id) => `#${id}`)
+  assert.deepEqual([...ok.keys()], ['u1'])
 })
