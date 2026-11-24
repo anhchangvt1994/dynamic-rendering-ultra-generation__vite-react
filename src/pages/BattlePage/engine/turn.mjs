@@ -20,7 +20,7 @@ export const isSelfTarget = (move) => Boolean(move && SELF_LIKE.has(move.target)
 /** What a Pokémon may do this turn: directions to step, and the moves (per target) it may use. */
 export function legalCommands(state, uid) {
   const c = findCombatant(state, uid)
-  if (!c || c.fainted) return { moves: [], paths: [], uses: [], stepUses: [], switches: [], costOf: () => 0 }
+  if (!c || c.fainted) return { moves: [], paths: [], uses: [], stepUses: [], stepUsesFor: () => [], switches: [], costOf: () => 0 }
   const foes = activeOf(state, 1 - c.side).map((f) => f.uid)
   const walk = { moves: legalMoves(state, c), paths: legalPaths(state, c), costOf: (path) => pathCost(state, c, normalizePath(path)) }
   // recharging, charging or locked into a move: it may still walk, but its move is fixed (and free)
@@ -31,7 +31,7 @@ export function legalCommands(state, uid) {
       : c.volatile.locked
         ? { move: c.volatile.locked.move, target: foes[0] ?? null }
         : null
-  if (fixed) return { ...walk, uses: [fixed], stepUses: [fixed], switches: [], fixed: true }
+  if (fixed) return { ...walk, uses: [fixed], stepUses: [fixed], stepUsesFor: () => [fixed], switches: [], fixed: true }
   const usable = restrictMoves(state, c, c.moves.filter((m) => MOVES[m.id] && !MOVES[m.id].unsupported))
   let ok = usable.filter((m) => c.energy >= m.energyCost)
   if (c.item === 'assaultvest' && !c.itemUsed) ok = ok.filter((m) => MOVES[m.id].cls !== 'status')
@@ -46,7 +46,8 @@ export function legalCommands(state, uid) {
   if (!uses.length) for (const f of foes) uses.push({ move: STRUGGLE.id, target: f })
   // after a step only what the remaining energy can pay (Struggle is free)
   const stepUses = uses.filter((u) => u.move === STRUGGLE.id || c.energy - stepCost(state, c) >= (c.moves.find((m) => m.id === u.move)?.energyCost ?? 0))
-  return { ...walk, uses, stepUses, switches: canSwitch(state, c) ? reserves(state, c.side).map((m) => m.uid) : [] }
+  const stepUsesFor = (path) => uses.filter((u) => u.move === STRUGGLE.id || c.energy - pathCost(state, c, normalizePath(path)) >= (c.moves.find((m) => m.id === u.move)?.energyCost ?? 0))
+  return { ...walk, uses, stepUses, stepUsesFor, switches: canSwitch(state, c) ? reserves(state, c.side).map((m) => m.uid) : [] }
 }
 
 const sideAlive = (state, i) => state.sides[i].team.some((c) => !c.fainted)
@@ -233,6 +234,7 @@ export function stepMut(state, commands) {
     if (state.over) break
   }
   if (!state.over) {
+    events.push({ t: 'residual', turn: state.turn })
     endOfTurn(state, events)
     for (const c of allActive(state)) {
       delete c.volatile.protect

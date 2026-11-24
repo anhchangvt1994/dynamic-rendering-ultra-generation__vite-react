@@ -137,3 +137,31 @@ test('a move that could not start (out of reach, nobody to hit) still shows its 
   const kinds = beats.map((b) => b.kind)
   assert.ok(kinds.indexOf('cast') >= 0 && kinds.indexOf('cast') < kinds.indexOf('miss'), kinds.join())
 })
+
+test('choreo tags every beat with the action index that produced it', async () => {
+  const { actOf } = await import('./acts.mjs')
+  const s = duel({ a: { stats: { spe: 200 } }, b: { stats: { spe: 50 } } })
+  s.started = true
+  const before = Object.fromEntries([['a', { side: 0, lane: 1, col: 0 }], ['b', { side: 1, lane: 1, col: 0 }]])
+  const ev = stepMut(s, [{ uid: 'a', use: { move: 'tackle', target: 'b' } }, { uid: 'b', use: { move: 'tackle', target: 'a' } }])
+  const beats = beatsFromEvents(ev, { positions: before })
+  const acts = actOf(ev)
+  assert.ok(beats.every((b) => Number.isInteger(b.act)))
+  const castA = beats.find((b) => b.kind === 'cast' && b.uid === 'a')
+  const castB = beats.find((b) => b.kind === 'cast' && b.uid === 'b')
+  assert.equal(castA.act, acts[ev.findIndex((e) => e.t === 'move' && e.uid === 'a')])
+  assert.ok(castB.act > castA.act)
+})
+
+// --- S2 explanations ---
+test('a missed shot on accuracy says the chance', () => {
+  assert.match(textFor({ t: 'miss', uid: 'a', reason: 'accuracy', chance: 85 }), /85%/)
+})
+test('a boost line shows the real multiplier and its source', () => {
+  const t = textFor({ t: 'boost', uid: 'a', stat: 'atk', stages: 1, factor: 1.5, source: { kind: 'move', id: 'swords-dance' } }, { nameOf: () => 'Pikachu' })
+  assert.match(t, /×1\.5/)
+  assert.match(t, /Swords Dance/)
+})
+test('a terrain heal names the terrain', () => {
+  assert.match(textFor({ t: 'heal', uid: 'a', amount: 12, cause: 'grassy', source: { kind: 'terrain', id: 'grassy' } }, { nameOf: () => 'Pikachu' }), /Grassy Terrain/)
+})

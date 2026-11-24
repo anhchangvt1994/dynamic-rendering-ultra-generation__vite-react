@@ -8,6 +8,10 @@ import { moveEffectiveness } from './conditions.mjs'
 import { cellAfterPath, distance, lineTarget, normalizePath, spatialFactors } from './grid.mjs'
 import { calcDamage, getMove, movePriority } from './move.mjs'
 import { actsBefore, effectiveSpeed } from './order.mjs'
+import { behindInLane, pierceFactor } from './pierce.mjs'
+import { boostFactor } from './source.mjs'
+import { isSelfTarget } from './turn.mjs'
+import { SPECIAL } from './special.mjs'
 import { activeOf, allActive, findCombatant } from './state.mjs'
 import { legalCommands } from './turn.mjs'
 
@@ -47,6 +51,9 @@ export function previewMove(state, uid, use, dir = 'stay') {
     unsupported: Boolean(move.unsupported),
     note: null,
     tier: speedTier(state, c),
+    effects: effectsOf(move, c),
+    others: [],
+    pierced: false,
   }
   if (move.unsupported) {
     out.note = 'Chưa hỗ trợ'
@@ -74,7 +81,62 @@ export function previewMove(state, uid, use, dir = 'stay') {
     else if (out.effectiveness < 1) out.note = 'Yếu'
     else if (out.dmgFactor !== 1) out.note = `×${out.dmgFactor.toFixed(2)} ${out.dmgFactor < 1 ? 'vì xa' : 'vì gần'}`
   } else if (target && move.acc !== true) out.accuracy = hitChance(move, moved, target, 4096, state)
+  if (target && move.cls !== 'status' && out.expected) {
+    out.others = othersHit(state, moved, move, target, c.pos)
+    // a straight shot stops at the first foe in the aimed lane: a target standing behind it only takes the pierce share
+    const front = (move.spatial === 'line' || move.spatial === 'long') ? lineTarget(state, c, target.pos.lane) : null
+    if (front && front.uid !== target.uid) {
+      const share = pierceFactor(state, moved, move, front, false)
+      const sp = spatialFactors(move, moved, front, { aim: front.pos, from: c.pos })
+      const at = (rand) => calcDamage(state, moved, move, front, sp, { crit: false, rand })
+      const [lo, hi] = move.multihit ?? [1, 1]
+      out.others = [{ uid: front.uid, min: at(15) * lo, max: at(0) * hi, pierce: false }, ...out.others.filter((o) => o.uid !== front.uid)]
+      out.expected = { min: Math.floor(out.expected.min * share), max: Math.floor(out.expected.max * share) }
+      out.pierced = true
+    }
+  }
   if (!out.affordable) out.note = 'Thiếu năng lượng'
+  return out
+}
+
+const SPREAD_TARGETS = new Set(['allAdjacentFoes', 'allAdjacent', 'all', 'foeSide'])
+/** Foes other than the target that the move also reaches: everyone for a spread move, the ones behind for a straight shot (pierce). */
+function othersHit(state, user, move, target, from) {
+  const range = (t, mul = 1) => {
+    const sp = spatialFactors(move, user, t, { aim: t.pos, from })
+    if (sp.outOfReach || moveEffectiveness(state, move, t) === 0) return null
+    const at = (rand) => Math.floor(calcDamage(state, user, move, t, sp, { crit: false, rand, spread: true }) * mul)
+    const [lo, hi] = move.multihit ?? [1, 1]
+    return { min: at(15) * lo, max: at(0) * hi }
+  }
+  const out = []
+  if (SPREAD_TARGETS.has(move.target)) {
+    for (const t of activeOf(state, target.side)) if (t.uid !== target.uid && !t.fainted) { const r = range(t); if (r) out.push({ uid: t.uid, ...r, pierce: false }) }
+  } else if (move.spatial === 'line' || move.spatial === 'long') {
+    const share = pierceFactor(state, user, move, target, false)
+    if (share > 0) for (const t of behindInLane(state, target)) { const r = range(t, share); if (r && r.max > 0) out.push({ uid: t.uid, ...r, pierce: true }) }
+  }
+  return out
+}
+
+const KEY = { atk: 'atk', def: 'def', spa: 'spa', spd: 'spd', spe: 'spe', accuracy: 'acc', evasion: 'eva' }
+/** What a move does besides damage, read from its data (the screen labels it, never recomputes it). */
+function effectsOf(move, c) {
+  const e = move.effect ?? {}
+  const self = isSelfTarget(move)
+  const out = []
+  for (const [k, n] of Object.entries(e.boosts ?? {})) { const stat = KEY[k] ?? k; out.push({ kind: 'boost', stat, stages: n, factor: boostFactor(stat, n), self }) }
+  for (const [k, n] of Object.entries(e.selfBoosts ?? {})) { const stat = KEY[k] ?? k; out.push({ kind: 'boost', stat, stages: n, factor: boostFactor(stat, n), self: true }) }
+  if (e.status) out.push({ kind: 'status', status: e.status, self })
+  if (e.volatile) out.push({ kind: 'volatile', id: e.volatile, self })
+  if (e.weather) out.push({ kind: 'weather', id: e.weather, self: true })
+  if (e.terrain) out.push({ kind: 'terrain', id: e.terrain, self: true })
+  if (e.pseudoWeather) out.push({ kind: 'field', id: e.pseudoWeather, self: true })
+  if (e.sideCondition) out.push({ kind: 'field', id: e.sideCondition, self: true })
+  if (e.copyBoosts) out.push({ kind: 'volatile', id: 'copyboosts', self: true })
+  if (move.heal) out.push({ kind: 'heal', id: `${move.heal[0]}/${move.heal[1]}`, self })
+  if (!out.length && move.cls === 'status' && SPECIAL[move.id]) out.push({ kind: 'volatile', id: move.id, self })
+  void c
   return out
 }
 
@@ -102,7 +164,7 @@ export function incoming(state, uid, path = 'stay') {
   const lanesLeft = after.lane !== c.pos.lane && !activeOf(state, c.side).some((m) => m.uid !== uid && m.pos.lane === c.pos.lane)
   const threats = []
   let actsFirst = true
-  let worst = { foe: null, move: null, max: 0 }
+  let worst = { foe: null, move: null, max: 0, shield: null }
   for (const foe of activeOf(state, 1 - c.side)) {
     for (const u of legalCommands(state, foe.uid).uses) {
       const m = getMove(u.move)
@@ -116,8 +178,12 @@ export function incoming(state, uid, path = 'stay') {
       }
       const sp = spatialFactors(m, foe, line && first ? moved : c, { aim: c.pos, from: foe.pos })
       if (sp.outOfReach || m.ohko || moveEffectiveness(state, m, c) === 0) continue
-      const max = m.fixed != null ? (m.fixed === 'level' ? foe.level : m.fixed) : calcDamage(state, foe, m, moved, sp, { crit: false, rand: 15 }) * (m.multihit?.[1] ?? 1)
-      if (max > worst.max) worst = { foe: foe.uid, move: m.id, max }
+      // a straight shot stops at the first Pokémon in the lane: standing behind an ally, only the pierce share gets through
+      const lane = line && first ? after.lane : c.pos.lane
+      const front = line ? activeOf(state, c.side).filter((x) => x.uid !== uid && !x.fainted && x.pos.lane === lane && x.pos.col < (line && first ? after.col : c.pos.col)).sort((x, y) => x.pos.col - y.pos.col)[0] ?? null : null
+      let max = m.fixed != null ? (m.fixed === 'level' ? foe.level : m.fixed) : calcDamage(state, foe, m, moved, sp, { crit: false, rand: 0 }) * (m.multihit?.[1] ?? 1)
+      if (front) max = m.fixed != null ? 0 : Math.floor(max * pierceFactor(state, foe, m, front, false))
+      if (max > worst.max || (!worst.move && max === 0 && front)) worst = { foe: foe.uid, move: m.id, max, shield: front?.uid ?? null }
     }
   }
   worst.max = Math.min(c.hp, worst.max)
@@ -171,7 +237,8 @@ export function statusChips(c, side = null) {
   }
   for (const [stat, n] of Object.entries(c.boosts)) {
     if (!n) continue
-    chips.push({ kind: n > 0 ? 'buff' : 'debuff', label: `${STAT[stat] ?? stat} ${n > 0 ? '+' : '−'}${Math.abs(n)}`, detail: `${n > 0 ? 'Tăng' : 'Giảm'} ${Math.abs(n)} bậc` })
+    const f = +boostFactor(stat, n).toFixed(2)
+    chips.push({ kind: n > 0 ? 'buff' : 'debuff', label: `${STAT[stat] ?? stat} ${n > 0 ? '+' : '−'}${Math.abs(n)}`, factor: `×${f}`, detail: `${n > 0 ? 'Tăng' : 'Giảm'} ${Math.abs(n)} bậc · ×${f}` })
   }
   for (const [id, left] of Object.entries(c.statuses ?? {})) chips.push({ kind: 'status', label: STATUS[id] ?? id, detail: left > 1 && left < 9 ? `${STATUS[id] ?? id} · còn ${left - 1} lượt` : STATUS[id] ?? id })
   if (c.volatile.confusion) chips.push({ kind: 'status', label: 'Rối loạn', detail: `Còn ${c.volatile.confusion} lượt` })

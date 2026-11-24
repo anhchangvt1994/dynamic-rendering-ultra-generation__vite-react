@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { staticChain } from '../sprites.mjs'
 import CommandBar from './CommandBar'
 import Fitted from './Fitted'
@@ -26,7 +27,9 @@ export default function BattlePopup({
   unit,
   playerBuild,
   name,
-  dir,
+  path,
+  detail = null,
+  pad = null,
   move,
   targetUid,
   foes,
@@ -48,7 +51,11 @@ export default function BattlePopup({
   unit: any
   playerBuild: any | null
   name: string
-  dir: string
+  path: string[]
+  /** the picked cell's estimate (CellDetail) */
+  detail?: ReactNode
+  /** the destination picker (MovePad); replaces the four direction tags */
+  pad?: ReactNode
   move: string | null
   targetUid: string | null
   foes: Foe[]
@@ -100,11 +107,12 @@ export default function BattlePopup({
           {playerBuild.unsupportedMoves?.length > 0 && <p>Chưa dùng được trong đối kháng: {playerBuild.unsupportedMoves.map((id: string) => (MOVES as any)[id]?.name ?? titleCase(id)).join(', ')}</p>}
         </section>
       )}
+      {detail}
       <div className="bt-deckwrap" data-off={Boolean(switchTo)}>
         <MoveDeck
           state={state}
           unit={{ ...unit, name }}
-          dir={dir}
+          path={path}
           use={move}
           targetUid={targetUid}
           onPick={(m) => {
@@ -112,15 +120,17 @@ export default function BattlePopup({
             onMove(m)
           }}
         />
+        {pad ?? (
         <CommandBar
-          dir={dir}
-          legal={legal}
-          onDir={(d) => {
-            onSwitch(null)
-            onDir(d)
-          }}
-          stacked={stacked}
-        />
+            path={path}
+            legal={legal}
+            onDir={(d) => {
+              onSwitch(null)
+              onDir(d)
+            }}
+            stacked={stacked}
+          />
+        )}
       </div>
       <div className="bt-picks">
         {reserves.length > 0 && (

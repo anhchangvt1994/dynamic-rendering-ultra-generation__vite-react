@@ -1,11 +1,13 @@
 import { MOVES } from '../data/battle-data.mjs'
 import { STRUGGLE } from '../engine/move.mjs'
 import { BOOST_FX, effectFor, HEAL_FX, ramp, STATUS_FX } from './moveFx.mjs'
+import { actOf } from './acts.mjs'
+import { sourceLabel } from './sourceLabel.mjs'
 
 export const MAX_TURN_SECONDS = 12
 
 /** Events that carry no picture of their own. */
-export const IGNORED = new Set(['turnEnd', 'energy', 'unsupported', 'needReplacement'])
+export const IGNORED = new Set(['turnEnd', 'energy', 'unsupported', 'needReplacement', 'residual'])
 /** Everything the engine can emit that choreo turns into beats. */
 export const HANDLED = new Set([
   'turn', 'step', 'move', 'miss', 'damage', 'status', 'cure', 'boost', 'heal', 'faint', 'weather', 'weatherEnd', 'terrain', 'terrainEnd',
@@ -60,7 +62,7 @@ export function textFor(e, ctx = {}) {
   const mv = (id) => (id === 'struggle' ? STRUGGLE.name : (ctx.moveName?.(id) ?? MOVES[id]?.name ?? id))
   switch (e.t) {
     case 'move': return `${name(e.uid)} dùng ${mv(e.move)}!`
-    case 'miss': return MISS[e.reason] ?? 'Trượt!'
+    case 'miss': return e.reason === 'accuracy' && e.chance != null ? `Trượt! (độ chính xác ${e.chance}%)` : MISS[e.reason] ?? 'Trượt!'
     case 'immune': return `Không có tác dụng với ${name(e.uid)}…`
     case 'protect': return `${name(e.uid)} được bảo vệ!`
     case 'noEnergy': return `${name(e.uid)} hết năng lượng — dùng Struggle!`
@@ -73,8 +75,8 @@ export function textFor(e, ctx = {}) {
     case 'status': return `${name(e.uid)} ${STATUS[e.status] ?? e.status}!`
     case 'cure': return `${name(e.uid)} ${CURED[e.status] ?? 'hồi phục'}!`
     case 'volatile': return VOLATILE[e.name] ? VOLATILE[e.name](name(e.uid)) : null
-    case 'boost': return `${STAT[e.stat] ?? e.stat} của ${name(e.uid)} ${e.stages > 0 ? 'tăng' : 'giảm'}${Math.abs(e.stages) > 1 ? ' mạnh' : ''}!`
-    case 'heal': return `${name(e.uid)} hồi ${e.amount} HP!`
+    case 'boost': return `${STAT[e.stat] ?? e.stat} của ${name(e.uid)} ${e.stages > 0 ? 'tăng' : 'giảm'}${Math.abs(e.stages) > 1 ? ' mạnh' : ''}${e.factor ? ` · ×${+e.factor.toFixed(2)}` : ''}${e.source ? ` · ${sourceLabel(e.source)}` : ''}!`
+    case 'heal': return `${name(e.uid)} hồi ${e.amount} HP!${e.source && e.source.kind !== 'move' ? ` · ${sourceLabel(e.source)}` : ''}`
     case 'faint': return `${name(e.uid)} gục ngã!`
     case 'weather': return `${WEATHER[e.weather] ?? e.weather}!`
     case 'weatherEnd': return `${WEATHER[e.weather] ?? 'Thời tiết'} đã tan.`
@@ -105,7 +107,9 @@ export function beatsFromEvents(events, ctx = {}) {
   let t = 0
   let cur = null // the move being played: { uid, fx, travelPending, move }
   const at = (uid) => pos[uid] ?? null
-  const push = (b) => beats.push({ dur: 0, ...b })
+  const acts = actOf(events)
+  let act = 0
+  const push = (b) => beats.push({ dur: 0, act, ...b })
   let pendingSteps = []
   let opened = false // before the first turn: the line-up already stands on the field, so its entrance never holds the turn
 
@@ -117,7 +121,7 @@ export function beatsFromEvents(events, ctx = {}) {
     for (const s of moved) {
       const k = hops[s.uid] ?? 0
       hops[s.uid] = k + 1
-      push({ at: t + k * T.step, dur: T.step, kind: 'step', uid: s.uid, dir: s.dir, from: s.from, to: s.to, side: pos[s.uid]?.side })
+      push({ at: t + k * T.step, dur: T.step, act: s.act, kind: 'step', uid: s.uid, dir: s.dir, from: s.from, to: s.to, side: pos[s.uid]?.side })
     }
     // the cast starts while the last hop settles (its CSS tween is ~0.15 s): no idle wait after a step
     if (moved.length) t += (Math.max(...Object.values(hops)) - 1) * T.step + T.lead
@@ -149,13 +153,15 @@ export function beatsFromEvents(events, ctx = {}) {
     t += tr.dur
   }
 
-  for (const e of events) {
+  for (const [i, e] of events.entries()) {
     if (e.t === 'step') {
-      pendingSteps.push(e)
+      // a step waits to be flushed with the next beat: it keeps the action it belongs to
+      pendingSteps.push({ ...e, act: acts[i] })
       if (pos[e.uid]) pos[e.uid] = { ...pos[e.uid], lane: e.to.lane, col: e.to.col }
       continue
     }
     flushSteps()
+    act = acts[i]
     switch (e.t) {
       case 'turn':
         settle()

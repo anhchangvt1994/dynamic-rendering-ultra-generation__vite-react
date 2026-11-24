@@ -39,7 +39,7 @@ export const movePriority = (state, user, move) => runHook(state, 'modifyPriorit
 
 const badCommand = (why) => Object.assign(new Error(`bad_command: ${why}`), { code: 'bad_command' })
 
-const miss = (events, user, target, reason, move = null) => (user.volatile.failedTurn = user.volatile.turnNow, events.push({ t: 'miss', uid: user.uid, target: target?.uid ?? null, reason, ...(move ? { move: move.id } : {}) }))
+const miss = (events, user, target, reason, move = null, extra = {}) => (user.volatile.failedTurn = user.volatile.turnNow, events.push({ t: 'miss', uid: user.uid, target: target?.uid ?? null, reason, ...(move ? { move: move.id } : {}), ...extra }))
 
 /** Punishment from a protecting Pokémon for a contact move that was stopped. */
 function protectPunish(state, user, t, move, events) {
@@ -351,8 +351,9 @@ function useMoveInner(state, user, moveId, targetUid, events, opts) {
         events.push({ t: 'immune', uid: t.uid })
         continue
       }
-      if (!self && move.acc !== true && !rollHit(state.rng, hitChance(move, user, t, 4096, state))) {
-        miss(events, user, t, 'accuracy')
+      const pStatus = !self && move.acc !== true ? hitChance(move, user, t, 4096, state) : true
+      if (!rollHit(state.rng, pStatus)) {
+        miss(events, user, t, 'accuracy', null, { chance: Math.round(pStatus) })
         continue
       }
       if (special?.run) {
@@ -398,6 +399,7 @@ function useMoveInner(state, user, moveId, targetUid, events, opts) {
       events.push({ t: 'immune', uid: t.uid })
       continue
     }
+    let pHit = true
     const sp = spatialFactors(move, user, t, { aim })
     if (sp.dodged) {
       miss(events, user, t, 'dodged')
@@ -412,8 +414,8 @@ function useMoveInner(state, user, moveId, targetUid, events, opts) {
         miss(events, user, t, 'accuracy')
         continue
       }
-    } else if (!rollHit(state.rng, hitChance(move, user, t, sp.acc, state))) {
-      miss(events, user, t, 'accuracy')
+    } else if (!rollHit(state.rng, (pHit = hitChance(move, user, t, sp.acc, state)))) {
+      miss(events, user, t, 'accuracy', null, { chance: pHit === true ? 100 : Math.round(pHit) })
       continue
     }
     special?.beforeHit?.({ state, user, target: t, move, events })

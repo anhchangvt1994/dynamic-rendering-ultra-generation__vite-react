@@ -122,3 +122,27 @@ test('a cheaper step (fast tier) keeps a move affordable that the flat cost woul
   assert.equal(commandsForPlayer(player, [{ uid: 'x' }], orders)[0].move, 'stay')
   assert.equal(commandsForPlayer(player, [{ uid: 'x' }], orders, null, null, { a: 10 })[0].move, 'left')
 })
+
+// --- S2 ---
+import { nextPath } from './commands.mjs'
+test('commandsForPlayer keeps a two-cell path and charges both cells', () => {
+  const player = [{ uid: 'a', side: 0, pos: { lane: 0, col: 0 }, energy: 40, moves: [{ id: 'tackle', energyCost: 15 }] }]
+  const [ok] = commandsForPlayer(player, [{ uid: 'x' }], { a: { path: ['right', 'down'], move: 'tackle', target: 'x' } }, null, null, { a: 10 })
+  assert.deepEqual(ok.move, ['right', 'down'])
+  const [poor] = commandsForPlayer([{ ...player[0], energy: 30 }], [{ uid: 'x' }], { a: { path: ['right', 'down'], move: 'tackle', target: 'x' } }, null, null, { a: 10 })
+  assert.deepEqual(poor.move, [], 'falls back to staying when the path leaves too little energy')
+})
+test('nextPath cycles one step, two steps, stay for a fast Pokémon', () => {
+  assert.deepEqual(nextPath([], 'left', 2), ['left'])
+  assert.deepEqual(nextPath(['left'], 'left', 2), ['left', 'left'])
+  assert.deepEqual(nextPath(['left', 'left'], 'left', 2), [])
+  assert.deepEqual(nextPath(['left'], 'left', 1), [])
+  assert.deepEqual(nextPath(['left'], 'up', 2), ['up'])
+})
+test('pickPathMove keeps a payable move, falls back to the first legal use for a fixed move, refuses an unpayable chosen move', async () => {
+  const { pickPathMove } = await import('./commands.mjs')
+  const uses = [{ move: 'tackle', target: 'x' }, { move: 'ember', target: 'x' }]
+  assert.deepEqual(pickPathMove('tackle', uses, uses), { move: 'tackle', target: 'x' })
+  assert.equal(pickPathMove('tackle', uses, [{ move: 'ember', target: 'x' }]), null)
+  assert.deepEqual(pickPathMove('protect', [{ move: 'outrage', target: 'x' }], [{ move: 'outrage', target: 'x' }]), { move: 'outrage', target: 'x' })
+})

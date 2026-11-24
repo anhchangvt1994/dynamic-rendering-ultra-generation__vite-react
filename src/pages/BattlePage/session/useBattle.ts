@@ -5,6 +5,7 @@ import { aiLevel } from '../ai/levels.mjs'
 import { createAiClient } from './aiClient.mjs'
 import { createSession } from './session.mjs'
 import { applyBeatToSnapshot, snapshotOf } from './playback.mjs'
+import { appendLog, logEntries } from '../ui/logModel.mjs'
 
 export type Phase = 'choose' | 'playing' | 'replace' | 'over'
 export type Winrate = { p0: number; p1: number; draws: number }
@@ -31,6 +32,15 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
   const [winrate, setWinrate] = useState<Winrate | null>(null)
   const busy = useRef(false)
   const player = useRef<ReturnType<typeof createPlayer> | null>(null)
+  // the battle log only grows with actions that have finished playing, so opening it mid-turn spoils nothing
+  const [log, setLog] = useState<any[]>([])
+  const queued = useRef<any[]>([])
+  const release = useCallback((upTo: number) => {
+    const ready = queued.current.filter((x) => x.act < upTo)
+    if (!ready.length) return
+    queued.current = queued.current.filter((x) => x.act >= upTo)
+    setLog((l) => appendLog(l, ready))
+  }, [])
 
   const nameOf = useCallback((uid: string) => {
     for (const side of session.state.sides) {
@@ -64,6 +74,9 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
       return [u, { side: c.side, lane: c.pos.lane, col: c.pos.col }]
     })))
     const timeline = beatsFromEvents(events, { positions, nameOf })
+    release(Infinity)
+    const sideOf = (uid: string) => session.state.sides.findIndex((s: any) => s.team.some((m: any) => m.uid === uid))
+    queued.current = logEntries(events, { nameOf, sideOf })
     player.current?.skip()
     player.current = createPlayer(timeline, { reduced: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches })
     const next = { before, after: clone(session.state), display: snapshotOf(before) }
@@ -72,7 +85,7 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
     setBeats(timeline)
     setTurnKey((k) => k + 1)
     setPhase('playing')
-  }, [session, nameOf])
+  }, [session, nameOf, release])
 
   // The AI never sees the player's orders (turns are simultaneous), so its answer is worked out while the player
   // is still choosing; confirming then starts the turn at once instead of waiting for the search.
@@ -118,6 +131,10 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
     const activePlayer = player.current
     if (!activePlayer || phase !== 'playing') return { started: [], done: true }
     const started = activePlayer.update(dt)
+    // an action is in the log once the next one starts (or the turn is over)
+    const acting = started.reduce((m: number, b: any) => Math.max(m, b.act ?? -1), -1)
+    if (acting >= 0) release(acting)
+    if (activePlayer.done()) release(Infinity)
     if (started.length) {
       const display = started.reduce(applyBeatToSnapshot, latest.current.display)
       const next = { ...latest.current, display }
@@ -125,19 +142,20 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
       setView(next)
     }
     return { started, done: activePlayer.done() }
-  }, [phase])
+  }, [phase, release])
 
   const clock = useCallback(() => player.current?.time() ?? 0, [])
 
   const finishPlayback = useCallback(() => {
     if (phase !== 'playing') return
     player.current?.skip()
+    release(Infinity)
     const next = { before: latest.current.after, after: latest.current.after, display: snapshotOf(latest.current.after) }
     latest.current = next
     setView(next)
     setPhase(session.result() ? 'over' : session.phase === 'replace' ? 'replace' : 'choose')
     refreshWinrate()
-  }, [phase, session, refreshWinrate])
+  }, [phase, session, refreshWinrate, release])
 
   const skipPlayback = useCallback(() => {
     if (phase !== 'playing') return
@@ -162,5 +180,7 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
     skipPlayback,
     finishPlayback,
     pending: phase === 'replace' ? session.pending() : [],
+    /** battle log entries (see ui/logModel.mjs), only for actions already played */
+    log,
   }
 }

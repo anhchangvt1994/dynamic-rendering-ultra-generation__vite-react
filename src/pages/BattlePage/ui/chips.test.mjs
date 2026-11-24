@@ -23,3 +23,12 @@ test('stat stages are a direction and 1–3 chevrons', () => {
   assert.deepEqual(iconOf({ kind: 'buff', label: 'Thủ +6' }), { icon: 'def', dir: 'up', steps: 3 })
   assert.deepEqual(iconOf({ kind: 'status', label: 'Độc' }), { icon: 'psn', dir: null, steps: 0 })
 })
+test('stat chips carry the real multiplier', async () => {
+  const { duel, A } = await import('../engine/testkit.mjs')
+  const s = duel()
+  A(s).boosts.atk = 1
+  A(s).boosts.eva = -1
+  const chips = statusChips(A(s))
+  assert.equal(chips.find((c) => /Công/.test(c.label)).factor, '×1.5')
+  assert.equal(chips.find((c) => /Né/.test(c.label)).factor, '×0.75')
+})

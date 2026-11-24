@@ -7,12 +7,12 @@ import { isSelfTarget } from '../engine/turn.mjs'
 const CLS: Record<string, string> = { physical: 'Vật lý', special: 'Đặc biệt', status: 'Trạng thái' }
 
 /** Four compact move cards for the selected Pokémon, with numbers worked out for where it would stand after the chosen step. */
-export default function MoveDeck({ state, unit, dir, use, targetUid, onPick }: { state: any; unit: any; dir: string; use: string | null; targetUid: string | null; onPick: (move: string) => void }) {
+export default function MoveDeck({ state, unit, path, use, targetUid, onPick }: { state: any; unit: any; path: string[]; use: string | null; targetUid: string | null; onPick: (move: string) => void }) {
   return (
     <div className="bt-deck" role="group" aria-label={`Chiêu của ${unit.name ?? 'Pokémon'}`}>
       {unit.moves.map((m: any, i: number) => {
         const data = (MOVES as any)[m.id]
-        const p = previewMove(state, unit.uid, { move: m.id, target: isSelfTarget(data) ? null : targetUid }, dir as any)
+        const p = previewMove(state, unit.uid, { move: m.id, target: isSelfTarget(data) ? null : targetUid }, path as any)
         const off = m.energyCost > unit.energy || !p.affordable || p.unsupported
         const color = (TYPE_DATA as any)[data?.type]?.color ?? '#9fa19f'
         return (

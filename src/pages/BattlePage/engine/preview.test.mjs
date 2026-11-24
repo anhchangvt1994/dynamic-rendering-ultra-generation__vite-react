@@ -135,7 +135,7 @@ test('incoming.worst is the max over every legal foe move into the destination c
     if (m.cls === 'status' || m.ohko || m.fixed != null) continue
     const sp = spatialFactors(m, B(s), A(s), { aim: A(s).pos, from: B(s).pos })
     if (sp.outOfReach) continue
-    const d = calcDamage(s, B(s), m, A(s), sp, { crit: false, rand: 15 }) * (m.multihit?.[1] ?? 1)
+    const d = calcDamage(s, B(s), m, A(s), sp, { crit: false, rand: 0 }) * (m.multihit?.[1] ?? 1)
     if (d > best) { best = d; bestMove = m.id }
   }
   assert.equal(w.max, Math.min(A(s).hp, best))
@@ -169,4 +169,87 @@ test('a two-cell path costs 20 energy for a fast Pokémon in the preview', () =>
   const p = previewMove(s, 'a', { move: 'tackle', target: 'b' }, ['left', 'down'])
   assert.equal(p.energyAfter, A(s).energy - p.energyCost - 20)
   assert.equal(p.tier, 'fast')
+})
+
+// --- S2 ---
+import { findCombatant } from './state.mjs'
+import { MOVES as ALL_MOVES } from '../data/battle-data.mjs'
+import { HANDLED } from './handled.mjs'
+
+test('incoming: an ally in front in the lane takes the straight shot; this one only takes the pierce share', () => {
+  const s = duel({ mode: '2v2', extraA: [{ stats: { spd: 300, def: 300 } }], extraB: [{}], b: { stats: { spa: 100, atk: 100 }, moves: [{ id: 'water-gun', energyCost: 4 }] } })
+  s.started = true
+  findCombatant(s, 'a2').pos = { lane: 1, col: 0 }
+  A(s).pos = { lane: 1, col: 1 }
+  B(s).pos = { lane: 1, col: 0 }
+  findCombatant(s, 'b2').pos = { lane: 0, col: 2 }
+  findCombatant(s, 'b2').moves = [{ id: 'protect', energyCost: 10 }]
+  const w = incoming(s, 'a', 'stay').worst
+  assert.equal(w.shield, 'a2')
+  assert.equal(w.max, 0)
+})
+test('previewMove lists what a status move does: Swords Dance is atk +2 ×2 on itself', () => {
+  const s = duel({ a: { moves: [{ id: 'swords-dance', energyCost: 5 }] } })
+  assert.deepEqual(previewMove(s, 'a', { move: 'swords-dance', target: null }).effects, [{ kind: 'boost', stat: 'atk', stages: 2, factor: 2, self: true }])
+  assert.deepEqual(previewMove(s, 'a', { move: 'thunder-wave', target: 'b' }).effects, [{ kind: 'status', status: 'par', self: false }])
+})
+test('every supported status move reports at least one effect', () => {
+  const empty = []
+  const s = duel()
+  for (const [id, m] of Object.entries(ALL_MOVES)) {
+    if (m.cls !== 'status' || m.unsupported) continue
+    const p = previewMove(s, 'a', { move: id, target: 'b' })
+    if (!p.effects?.length) empty.push(id)
+  }
+  assert.deepEqual(empty, [])
+  assert.ok(HANDLED.length)
+})
+test('a spread move lists the other foes it hits', () => {
+  const s = duel({ mode: '2v2', extraA: [{}], extraB: [{}] })
+  const p = previewMove(s, 'a', { move: 'earthquake', target: 'b' })
+  assert.ok(p.others.some((o) => o.uid === 'b2' && o.max > 0))
+})
+test('a miss on accuracy carries the chance', async () => {
+  const { stepMut } = await import('./turn.mjs')
+  let seen = null
+  let expected = null
+  for (let seed = 1; seed <= 60 && !seen; seed++) {
+    const s = duel({ seed, a: { moves: [{ id: 'focus-blast', energyCost: 20 }] } })
+    expected = Math.round(previewMove(s, 'a', { move: 'focus-blast', target: 'b' }).accuracy)
+    seen = stepMut(s, [{ uid: 'a', use: { move: 'focus-blast', target: 'b' } }, { uid: 'b' }]).find((e) => e.t === 'miss' && e.reason === 'accuracy')
+  }
+  assert.ok(seen)
+  // 70 base, raised by standing close (the grid bonus): the event says what the engine actually rolled against
+  assert.equal(seen.chance, expected)
+  assert.ok(seen.chance >= 70 && seen.chance <= 77)
+})
+test('stepUsesFor charges every cell of the path', async () => {
+  const { legalCommands } = await import('./turn.mjs')
+  const s = duel({ a: { stats: { spe: 200 }, moves: [{ id: 'flamethrower', energyCost: 15 }] }, b: { stats: { spe: 100 } } })
+  A(s).energy = 40
+  assert.ok(legalCommands(s, 'a').stepUsesFor(['left', 'up']).some((u) => u.move === 'flamethrower'))
+  A(s).energy = 30
+  assert.ok(!legalCommands(s, 'a').stepUsesFor(['left', 'up']).some((u) => u.move === 'flamethrower'))
+  assert.ok(legalCommands(s, 'a').stepUsesFor(['left']).some((u) => u.move === 'flamethrower'))
+})
+
+// --- S2 final review ---
+test('incoming.worst uses the top damage roll', () => {
+  const s = duel()
+  const w = incoming(s, 'a', 'stay').worst
+  const m = getMove(w.move)
+  const sp = spatialFactors(m, B(s), A(s), { aim: A(s).pos, from: B(s).pos })
+  assert.equal(w.max, Math.min(A(s).hp, calcDamage(s, B(s), m, A(s), sp, { crit: false, rand: 0 }) * (m.multihit?.[1] ?? 1)))
+})
+test('a straight shot aimed at a foe behind another foe: the front takes the hit, the target only the pierce share', () => {
+  const s = duel({ mode: '2v2', extraA: [{}], extraB: [{ stats: { spd: 50 } }], a: { stats: { spa: 300 }, moves: [{ id: 'water-gun', energyCost: 4 }] }, b: { stats: { spd: 100 } } })
+  s.started = true
+  A(s).pos = { lane: 1, col: 0 }
+  findCombatant(s, 'a2').pos = { lane: 0, col: 0 }
+  B(s).pos = { lane: 1, col: 0 }
+  findCombatant(s, 'b2').pos = { lane: 1, col: 1 }
+  const p = previewMove(s, 'a', { move: 'water-gun', target: 'b2' })
+  const front = p.others.find((o) => o.uid === 'b')
+  assert.ok(front && !front.pierce && front.max > p.expected.max, JSON.stringify(p.others))
+  assert.equal(p.pierced, true)
 })

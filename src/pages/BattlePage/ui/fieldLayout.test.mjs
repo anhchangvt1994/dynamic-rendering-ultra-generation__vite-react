@@ -44,3 +44,15 @@ test('children such as roster and close button stay inside the board grid', () =
   assert.ok(field.slice(start, end).includes('{children}'))
   assert.doesNotMatch(field, /bt-field-overlays/)
 })
+test('fieldEffects lists weather, terrain, trick room, screens and tailwind with turns left', async () => {
+  const { fieldEffects } = await import('./fieldView.mjs')
+  const { duel } = await import('../engine/testkit.mjs')
+  const s = duel()
+  Object.assign(s.field, { weather: 'rain', weatherTurns: 3, terrain: 'grassy', terrainTurns: 4, trickRoom: 2 })
+  s.field.screens[0].reflect = 5
+  s.field.tailwind[1] = 3
+  const ids = fieldEffects(s).map((f) => `${f.id}:${f.turns}${f.side != null ? `:${f.side}` : ''}`)
+  assert.deepEqual(ids.sort(), ['grassy:4', 'rain:3', 'reflect:5:0', 'tailwind:3:1', 'trickroom:2'].sort())
+  for (const f of fieldEffects(s)) assert.ok(f.label && f.icon)
+  assert.match(field, /bt-fieldfx/)
+})

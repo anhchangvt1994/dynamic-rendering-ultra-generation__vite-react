@@ -1,5 +1,5 @@
 import { threatLanes } from '../engine/preview.mjs'
-import { legalMoves } from '../engine/grid.mjs'
+import { cellAfterPath, legalPaths } from '../engine/grid.mjs'
 import { COLS, LANES } from '../engine/constants.mjs'
 import { activeOf, findCombatant } from '../engine/state.mjs'
 
@@ -14,8 +14,27 @@ export const phoneTrackOf = (lane) => lane + 1
 /** Phone row of a column: col 0 sits next to the net (row 5), foes above it (rows 2–4), the player below (rows 6–8). */
 export const phoneRowOf = (side, col) => (side === 1 ? 4 - col : 6 + col)
 
-/** The cell a Pokémon would be in after stepping `dir` (it may lie off the grid: check with legalMoves). */
+/** The cell a Pokémon would be in after stepping `dir` (it may lie off the grid: check with legalPaths). */
 export const targetCell = (c, dir) => ({ lane: c.pos.lane + DIRS[dir][0], col: c.pos.col + DIRS[dir][1] })
+
+const ORDER = ['up', 'down', 'left', 'right']
+const sideways = (d) => d === 'left' || d === 'right'
+/**
+ * The walk to `cell`: [] for the current cell, null when it cannot be reached this turn.
+ * Two routes reach a diagonal cell; both pass only through the start lane or the end lane, so neither is safer: take sideways first.
+ */
+export function pathTo(state, uid, cell) {
+  const c = findCombatant(state, uid)
+  if (!c) return null
+  if (c.pos.lane === cell.lane && c.pos.col === cell.col) return []
+  const routes = legalPaths(state, c).filter((p) => {
+    const end = cellAfterPath(c.pos, p)
+    return end.lane === cell.lane && end.col === cell.col
+  })
+  if (!routes.length) return null
+  const key = (p) => [p.length, sideways(p[0]) ? 0 : 1, ORDER.indexOf(p[0])]
+  return routes.sort((a, b) => { const x = key(a), y = key(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] })[0]
+}
 
 /**
  * The 15 cells of one side. `selected` is the Pokémon whose step is being chosen: its legal destinations are
@@ -23,8 +42,13 @@ export const targetCell = (c, dir) => ({ lane: c.pos.lane + DIRS[dir][0], col: c
  */
 export function cellsOf(state, side, { selected = null, positions = null } = {}) {
   const me = selected ? findCombatant(state, selected) : null
-  const steps = new Set()
-  if (me && me.side === side) for (const d of legalMoves(state, me)) if (d !== 'stay') steps.add(`${targetCell(me, d).lane}:${targetCell(me, d).col}`)
+  const reach = new Map()
+  if (me && me.side === side) for (const p of legalPaths(state, me)) {
+    const e = cellAfterPath(me.pos, p)
+    const k = `${e.lane}:${e.col}`
+    if (!reach.has(k) || reach.get(k) > p.length) reach.set(k, p.length)
+  }
+  const allies = new Set(me ? activeOf(state, side).filter((m) => m.uid !== me.uid).map((m) => `${m.pos.lane}:${m.pos.col}`) : [])
   const danger = new Set(threatLanes(state, side))
   const at = {}
   for (const c of activeOf(state, side)) {
@@ -34,7 +58,13 @@ export function cellsOf(state, side, { selected = null, positions = null } = {})
   const cells = []
   for (let lane = 0; lane < LANES; lane++) {
     for (let col = 0; col < COLS; col++) {
-      cells.push({ side, lane, col, slot: slotOf(side, col), uid: at[`${lane}:${col}`] ?? null, legalStep: steps.has(`${lane}:${col}`), danger: danger.has(lane) })
+      const k = `${lane}:${col}`
+      const here = me && me.side === side && me.pos.lane === lane && me.pos.col === col
+      const steps = here ? 0 : (reach.get(k) ?? null)
+      cells.push({
+        side, lane, col, slot: slotOf(side, col), uid: at[k] ?? null, legalStep: steps != null && steps > 0, danger: danger.has(lane),
+        steps, path: me && me.side === side && steps != null ? pathTo(state, me.uid, { lane, col }) : null, allyHere: allies.has(k),
+      })
     }
   }
   return cells
@@ -63,4 +93,24 @@ export function occupants(display) {
     }
   }
   return at
+}
+
+const FIELD_FX = {
+  sun: ['☀️', 'Nắng gắt'], rain: ['🌧', 'Mưa'], sand: ['🌪', 'Bão cát'], snow: ['❄️', 'Tuyết'], hail: ['🧊', 'Mưa đá'],
+  grassy: ['🌿', 'Grassy Terrain'], electric: ['⚡', 'Electric Terrain'], misty: ['🌫', 'Misty Terrain'], psychic: ['🔮', 'Psychic Terrain'],
+  trickroom: ['🔄', 'Trick Room'], gravity: ['🪨', 'Gravity'], magicRoom: ['🎩', 'Magic Room'], wonderRoom: ['🌀', 'Wonder Room'],
+  reflect: ['🛡', 'Reflect'], lightscreen: ['🔷', 'Light Screen'], auroraveil: ['🌈', 'Aurora Veil'], tailwind: ['💨', 'Tailwind'],
+}
+/** Effects covering the field right now, with turns left (`side` for one team's): drawn beside the Poké Ball. */
+export function fieldEffects(state) {
+  const f = state.field
+  const out = []
+  const add = (id, turns, side) => FIELD_FX[id] && out.push({ id, icon: FIELD_FX[id][0], label: FIELD_FX[id][1], turns, ...(side != null ? { side } : {}) })
+  if (f.weather) add(f.weather, f.weatherTurns)
+  if (f.terrain) add(f.terrain, f.terrainTurns)
+  if (f.trickRoom > 0) add('trickroom', f.trickRoom)
+  for (const k of ['gravity', 'magicRoom', 'wonderRoom']) if (f[k] > 0) add(k, f[k])
+  f.screens?.forEach((sc, side) => { for (const [k, n] of Object.entries(sc ?? {})) if (n > 0) add(k, n, side) })
+  f.tailwind?.forEach((n, side) => n > 0 && add('tailwind', n, side))
+  return out
 }

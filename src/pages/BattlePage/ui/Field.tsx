@@ -3,6 +3,8 @@ import { memo, type CSSProperties, type ReactNode } from 'react'
 import { cellChain } from '../sprites.mjs'
 import Fitted from './Fitted'
 import { displayTrackOf, phoneRowOf, phoneTrackOf, slotOf } from './fieldView.mjs'
+import CellBars, { cellSummary } from './CellBars'
+import { fieldEffects } from './fieldView.mjs'
 
 const Mon = memo(function Mon({ species, side, name, down, stepMotion }: { species: number; side: 0 | 1; name: string; down: boolean; stepMotion?: { dx: number; dy: number; active: boolean } }) {
   return (
@@ -35,8 +37,23 @@ const Ambient = ({ surface }: { surface: string }) => (
   </div>
 )
 
+/** Field-wide effects next to the Poké Ball, each with turns left (∞ for an arena's permanent weather). */
+function FieldFx({ state }: { state: any }) {
+  const list = fieldEffects(state)
+  if (!list.length) return null
+  return (
+    <ul className="bt-fieldfx" aria-label="Hiệu ứng sân">
+      {list.map((f: any) => (
+        <li key={`${f.id}:${f.side ?? ''}`} data-side={f.side ?? undefined} title={`${f.label}${f.side != null ? (f.side === 0 ? ' (phe ta)' : ' (đối thủ)') : ''} · ${f.turns < 0 ? 'cố định' : `còn ${f.turns} lượt`}`} aria-label={`${f.label}${f.side != null ? (f.side === 0 ? ', phe ta' : ', đối thủ') : ''}, ${f.turns < 0 ? 'cố định' : `còn ${f.turns} lượt`}`}>
+          <span aria-hidden="true">{f.icon}</span><b aria-hidden="true">{f.turns < 0 ? '∞' : f.turns}</b>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /** Two 3×3 fields facing each other across the net; the effects canvas and stickers go in as children. */
-export default function Field({ state, display, cells, selected, targeted, ordered, stepMotion = {}, anims = {}, surface, onCell, nameOf, corner, children }: {
+export default function Field({ state, display, cells, selected, targeted, ordered, stepMotion = {}, anims = {}, surface, onCell, nameOf, corner, children, previews = null, picked = null, stacked = false }: {
   state: any
   display: any
   cells: any[]
@@ -51,6 +68,10 @@ export default function Field({ state, display, cells, selected, targeted, order
   /** sits on the board's top-right corner, outside its clipping box */
   corner?: ReactNode
   children?: ReactNode
+  /** per-cell numbers of the Pokémon being ordered ("lane:col" of its own court) */
+  previews?: Map<string, any> | null
+  picked?: string | null
+  stacked?: boolean
 }) {
   const byUid = new Map<string, any>(state.sides.flatMap((s: any) => s.team).map((c: any) => [c.uid, c]))
   const at = occupants(display) as Record<string, string>
@@ -64,6 +85,7 @@ export default function Field({ state, display, cells, selected, targeted, order
       const uid = at[key]
       const c = uid ? byUid.get(uid) : null
       const f = flags.get(key)
+      const pv = side === 0 ? previews?.get(`${lane}:${col}`) ?? null : null
       const step = Boolean(f?.legalStep)
       out.push(
         <button
@@ -80,14 +102,17 @@ export default function Field({ state, display, cells, selected, targeted, order
           data-ok={Boolean(uid && ordered[uid])}
           data-danger={Boolean(f?.danger) && side === 0}
           data-hit={Boolean(uid && anims[uid] === 'hit')}
+          data-picked={Boolean(pv && picked === `${lane}:${col}`)}
+          data-pv={Boolean(pv)}
           disabled={!step && !uid}
-          aria-label={step ? `Bước tới làn ${lane + 1}, cột ${col + 1}` : uid ? `${nameOf(c.species, c)}: làn ${lane + 1}, cột ${col + 1}` : `Ô làn ${lane + 1}, cột ${col + 1}`}
+          aria-label={pv && step ? `Bước tới làn ${lane + 1}, cột ${col + 1}: ${cellSummary(pv)}` : step ? `Bước tới làn ${lane + 1}, cột ${col + 1}` : uid ? `${nameOf(c.species, c)}: làn ${lane + 1}, cột ${col + 1}` : `Ô làn ${lane + 1}, cột ${col + 1}`}
           onClick={() => onCell({ side, lane, col, uid, legalStep: step })}
           style={{ ['--dc' as string]: displayTrackOf(slot), ['--dr' as string]: lane + 1, ['--mc' as string]: phoneTrackOf(lane), ['--mr' as string]: phoneRowOf(side, col), ['--n' as string]: lane * 6 + slot, ['--zd' as string]: 10 + lane, ['--zm' as string]: 10 + slot }}
         >
           <i className="bt-tex" aria-hidden="true" />
           <i className="bt-wx" aria-hidden="true" />
           <span className="bt-fx" aria-hidden="true"><b /><b /><b /></span>
+          {pv && <CellBars p={pv} stacked={stacked} />}
           {c && <Mon species={c.species} side={side as 0 | 1} name={nameOf(c.species, c)} down={display.fainted[uid]} stepMotion={stepMotion[uid]} /> }
         </button>
       )
@@ -98,6 +123,7 @@ export default function Field({ state, display, cells, selected, targeted, order
       <div className="bt-field" data-surface={surface} role="group" aria-label="Hai sân đấu 3 hàng, 3 cột, mỗi đội một bên của lưới">
         {out}
         <div className="bt-net" aria-hidden="true"><Ball /></div>
+        <FieldFx state={state} />
         <div className="bt-weather" aria-hidden="true" />
         <Ambient surface={surface} />
         {children}

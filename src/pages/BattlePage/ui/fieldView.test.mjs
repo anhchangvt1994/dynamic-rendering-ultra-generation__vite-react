@@ -87,3 +87,38 @@ test('a living Pokémon that steps onto its fainted partner\'s cell is the one d
   assert.equal(at['0:1:1'], 'p3')
   assert.equal(at['1:1:1'], 'n1')
 })
+
+// --- S2 ---
+import { pathTo } from './fieldView.mjs'
+import { findCombatant } from '../engine/state.mjs'
+
+test('pathTo: stay, one step, two steps for a fast Pokémon, null when unreachable', () => {
+  const s = duel({ a: { stats: { spe: 200 } }, b: { stats: { spe: 100 } } })
+  A(s).pos = { lane: 1, col: 1 }
+  assert.deepEqual(pathTo(s, 'a', { lane: 1, col: 1 }), [])
+  assert.deepEqual(pathTo(s, 'a', { lane: 0, col: 1 }), ['left'])
+  assert.equal(pathTo(s, 'a', { lane: 0, col: 0 }).length, 2)
+  const slow = duel()
+  A(slow).pos = { lane: 1, col: 1 }
+  assert.equal(pathTo(slow, 'a', { lane: 0, col: 0 }), null)
+})
+test('pathTo: a diagonal cell goes sideways first; straight two-cell routes are unique', () => {
+  const s = duel({ a: { stats: { spe: 300 } } })
+  A(s).pos = { lane: 0, col: 1 }
+  assert.deepEqual(pathTo(s, 'a', { lane: 1, col: 2 }), ['right', 'down'])
+  assert.deepEqual(pathTo(s, 'a', { lane: 1, col: 0 }), ['right', 'up'])
+  assert.deepEqual(pathTo(s, 'a', { lane: 2, col: 1 }), ['right', 'right'])
+})
+test('a fast Pokémon in a corner only gets two-step cells inside the grid; an ally cell is flagged', () => {
+  const s = duel({ mode: '2v2', extraA: [{}], extraB: [{}], a: { stats: { spe: 300 } } })
+  A(s).pos = { lane: 0, col: 0 }
+  findCombatant(s, 'a2').pos = { lane: 2, col: 2 }
+  const cells = cellsOf(s, 0, { selected: 'a' })
+  const two = cells.filter((c) => c.steps === 2).map((c) => `${c.lane}:${c.col}`).sort()
+  assert.deepEqual(two, ['0:2', '1:1', '2:0'])
+  for (const c of cells) assert.ok(c.lane >= 0 && c.lane < 3 && c.col >= 0 && c.col < 3)
+  findCombatant(s, 'a2').pos = { lane: 0, col: 1 }
+  const ally = cellsOf(s, 0, { selected: 'a' }).find((c) => c.lane === 0 && c.col === 1)
+  assert.equal(ally.allyHere, true)
+  assert.equal(ally.steps, 1)
+})

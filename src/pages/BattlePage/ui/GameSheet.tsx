@@ -10,7 +10,14 @@ import { useBattle } from '../session/useBattle'
 import { displayModelOf, snapshotOf } from '../session/playback.mjs'
 import { ARENAS } from '../arena/arenas.mjs'
 import { cellsOf } from './fieldView.mjs'
-import { commandsForPlayer, directionBetween, isSelfMove, nextToOrder } from './commands.mjs'
+import { commandsForPlayer, isSelfMove, nextPath, nextToOrder, pickPathMove } from './commands.mjs'
+import { pathTo } from './fieldView.mjs'
+import { cellPreviews } from './cellPreview.mjs'
+import { cellAfterPath } from '../engine/grid.mjs'
+import CellDetail from './CellDetail'
+import MovePad from './MovePad'
+import BattleLog from './BattleLog'
+import { maxCells } from '../engine/mobility.mjs'
 import Roster from './Roster'
 import Field from './Field'
 import FxCanvas from './FxCanvas'
@@ -22,7 +29,7 @@ import { MOVES } from '../data/battle-data.mjs'
 import { mapReturnUrl } from '../route.mjs'
 import ResultCard from './ResultCard'
 
-type Choice = { dir: string; move: string | null; target: string | null; switch?: string | null; ok?: boolean }
+type Choice = { path: string[]; move: string | null; target: string | null; switch?: string | null; ok?: boolean }
 
 /** The battle screen: two fields, side-by-side active teams, a move deck and a playback view. */
 export default function GameSheet({ encounter, seed, onResult }: { encounter: any; seed: number; onResult?: (over: { winner: 0 | 1 | 'draw'; turns: number }) => Promise<any> | void }) {
@@ -48,9 +55,19 @@ export default function GameSheet({ encounter, seed, onResult }: { encounter: an
   const foe = (view.sides[1].active as string[]).map((uid) => all.find((c: any) => c.uid === uid)).filter((c: any) => c && !display.fainted[c.uid]) as any[]
   const selected = player.some((c) => c.uid === selectedUid) ? selectedUid : player[0]?.uid ?? null
   const unit = player.find((c) => c.uid === selected) ?? player[0]
-  const choice: Choice = selected ? commands[selected] ?? { dir: 'stay', move: unit?.moves[0]?.id ?? null, target: foe[0]?.uid ?? null } : { dir: 'stay', move: null, target: null }
-  const legal = selected ? legalCommands(view, selected) : { moves: ['stay'], uses: [], stepUses: [], switches: [] as string[] }
+  const choice: Choice = selected ? commands[selected] ?? { path: [], move: unit?.moves[0]?.id ?? null, target: foe[0]?.uid ?? null } : { path: [], move: null, target: null }
+  const legal = selected ? legalCommands(view, selected) : { moves: ['stay'], paths: [] as string[][], uses: [], stepUses: [], stepUsesFor: (_p: string[]) => [] as any[], switches: [] as string[] }
+  const [logOpen, setLogOpen] = useState(false)
+  const [logFilter, setLogFilter] = useState<'all' | 'mine' | 'foe'>('all')
+  const [logSeen, setLogSeen] = useState(0)
+  const unread = Math.max(0, b.log.length - logSeen)
+  const logLen = useRef(0)
+  logLen.current = b.log.length
+  const closeLog = useCallback(() => { setLogOpen(false); setLogSeen(logLen.current) }, [])
   const cells = useMemo(() => cellsOf(view, 0, { selected, positions: display.combatants }), [view, display, selected])
+  // numbers for every cell the ordered Pokémon can end on, recomputed only when the Pokémon, move or target changes
+  const previews = useMemo(() => (popup && selected && b.phase === 'choose' ? cellPreviews(view, selected, { move: choice.move, target: choice.target }) : null), [popup, selected, b.phase, view, choice.move, choice.target])
+  const pickedKey = unit && popup ? (() => { const e = cellAfterPath(unit.pos, choice.path ?? []); return `${e.lane}:${e.col}` })() : null
   const selectedPriority = useMemo(() => Object.fromEntries(Object.entries(commands).filter(([, c]) => c.move).map(([uid, c]) => [uid, c.move])), [commands])
   const first: { order: string[]; reasons: Record<string, string> } = useMemo(() => initiative(view, selectedPriority) as { order: string[]; reasons: Record<string, string> }, [view, selectedPriority])
   const ready = b.phase === 'choose' && !b.thinking
@@ -65,6 +82,7 @@ export default function GameSheet({ encounter, seed, onResult }: { encounter: an
   const enemyTeam = view.sides[1].team as any[]
   const userTeam = view.sides[0].team as any[]
   const nameOf = useCallback((id: number, c: any) => c?.name ?? speciesName(id), [speciesName])
+  const unitName = useCallback((uid: string | null) => { const c = uid ? view.sides.flatMap((s: any) => s.team).find((x: any) => x.uid === uid) : null; return c ? nameOf(c.species, c) : '' }, [view, nameOf])
   const taken = new Set(Object.entries(commands).filter(([uid, c]) => uid !== selected && c.switch).map(([, c]) => c.switch))
   const reserves = (legal.switches ?? []).filter((uid: string) => !taken.has(uid)).map((uid: string) => { const m = view.sides[0].team.find((x: any) => x.uid === uid); return { uid, species: m.species, name: nameOf(m.species, m), level: m.level, hpPct: Math.max(0, (100 * m.hp) / m.maxHp) } })
   const goBack = () => navigate(mapReturnUrl(`${window.location.pathname}${window.location.search}`))
@@ -140,22 +158,27 @@ export default function GameSheet({ encounter, seed, onResult }: { encounter: an
     return () => cancelAnimationFrame(raf)
   }, [b.phase, b.turnKey, b.advancePlayback, b.finishPlayback, b, skipping])
 
-  const chooseDir = (dir: string) => {
+  // the chosen move is kept; a path it cannot pay for is refused instead of quietly swapping the move
+  const choosePath = (path: string[]) => {
     if (!selected) return
-    const available = dir === 'stay' ? legal.uses : legal.stepUses
-    const same = available.find((x: any) => x.move === choice.move && (x.target ?? null) === (choice.target ?? null))
-    const pick = same ?? available[0]
-    patch(selected, { dir, move: pick?.move ?? null, target: pick?.target ?? choice.target })
+    const pick = pickPathMove(choice.move, legal.uses, path.length ? legal.stepUsesFor(path) : legal.uses)
+    if (!pick) return
+    patch(selected, pick.move === choice.move ? { path } : { path, move: pick.move, target: pick.target ?? choice.target })
+  }
+  const chooseDir = (dir: string) => {
+    if (!selected || !unit) return
+    choosePath(nextPath(choice.path, dir, maxCells(view, unit)))
   }
   const submit = (orders: Record<string, Choice> = commands) => {
     if (!unit || b.phase !== 'choose' || b.thinking) return
-    const legalSteps = Object.fromEntries(player.map((c: any) => [c.uid, legalCommands(view, c.uid).moves]))
+    const legalSteps = Object.fromEntries(player.map((c: any) => { const l = legalCommands(view, c.uid); return [c.uid, [...l.moves, ...l.paths.filter((p: string[]) => p.length === 2)]] }))
     const legalSwitches = Object.fromEntries(player.map((c: any) => [c.uid, legalCommands(view, c.uid).switches ?? []]))
     const stepCosts = Object.fromEntries(player.map((c: any) => [c.uid, stepCost(view, c)]))
     const playerCommands = commandsForPlayer(player, foe, orders, legalSteps, legalSwitches, stepCosts).map((command: any) => {
       if (command.switch || !command.use) return { uid: command.uid, move: command.move, ...(command.switch ? { switch: command.switch } : {}) }
       const legal = legalCommands(view, command.uid)
-      const options = command.move === 'stay' ? legal.uses : legal.stepUses
+      const walk = Array.isArray(command.move) ? command.move : command.move === 'stay' ? [] : [command.move]
+      const options = walk.length ? legal.stepUsesFor(walk) : legal.uses
       const use = options.find((m: any) => m.move === command.use.move && (m.target ?? null) === (command.use.target ?? null)) ?? options.find((m: any) => m.move === command.use.move) ?? options[0]
       return { uid: command.uid, move: command.move, ...(use ? { use } : {}) }
     })
@@ -188,12 +211,12 @@ export default function GameSheet({ encounter, seed, onResult }: { encounter: an
     return { x: (c.left + c.width / 2 - r.left) / r.width, y: (c.top + c.height * 0.55 - r.top) / r.height }
   }, [])
   const ordered = Object.fromEntries(Object.entries(commands).map(([uid, c]) => [uid, Boolean(c.ok)]))
-  const patch = (uid: string, change: Partial<Choice>) => setCommands((s) => ({ ...s, [uid]: { ...(s[uid] ?? { dir: 'stay', move: null, target: null }), ...change, ok: false } }))
+  const patch = (uid: string, change: Partial<Choice>) => setCommands((s) => ({ ...s, [uid]: { ...(s[uid] ?? { path: [], move: null, target: null }), ...change, ok: false } }))
   const openFor = (uid: string) => {
     if (b.phase !== 'choose') return
     setSelectedUid(uid)
     const u = player.find((c: any) => c.uid === uid)
-    setCommands((s) => (s[uid] ? s : { ...s, [uid]: { dir: 'stay', move: u?.moves.find((m: any) => m.energyCost <= u.energy)?.id ?? null, target: foe[0]?.uid ?? null } }))
+    setCommands((s) => (s[uid] ? s : { ...s, [uid]: { path: [], move: u?.moves.find((m: any) => m.energyCost <= u.energy)?.id ?? null, target: foe[0]?.uid ?? null } }))
     setPopup(true)
   }
   const confirm = () => {
@@ -219,16 +242,21 @@ export default function GameSheet({ encounter, seed, onResult }: { encounter: an
       <AttackFx className="bt-attack-canvas" clock={b.clock} beats={b.beats} positions={positions} locate={locate} reduced={reduced} playing={b.phase === 'playing'} arena={arena} />
       <Field state={view} display={{ ...display, active: view.sides.map((s: any) => s.active) }} cells={cells} selected={popup ? selected : null} targeted={choice.target} ordered={ordered} stepMotion={stepMotion} anims={anims} surface={arena.surface} onCell={(cell) => {
         if (b.phase !== 'choose') return
-        if (cell.side === 0 && cell.uid) openFor(cell.uid)
-        else if (cell.legalStep && unit && popup) chooseDir(directionBetween(unit.pos, cell))
-      }} nameOf={nameOf} corner={<button type="button" className="bt-close" aria-label="Đóng và về bản đồ" onClick={goBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>}>
+        if (cell.side === 0 && cell.uid && unit && popup && cell.uid === unit.uid) choosePath([])
+        else if (cell.side === 0 && cell.uid && !(popup && previews?.has(`${cell.lane}:${cell.col}`))) openFor(cell.uid)
+        else if (cell.side === 0 && previews?.has(`${cell.lane}:${cell.col}`) && unit && popup) {
+          const path = pathTo(view, unit.uid, cell)
+          if (path) choosePath(path)
+        }
+      }} previews={previews} picked={pickedKey} stacked={stacked} nameOf={nameOf} corner={<><button type="button" className="bt-close" aria-label="Đóng và về bản đồ" onClick={goBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button><button type="button" className="bt-log-fab" aria-label={`Nhật ký trận${unread ? `, ${unread} mới` : ''}`} onClick={() => { setLogOpen(true); setLogSeen(b.log.length) }}><span aria-hidden="true">📜</span>{unread > 0 && <b>{unread > 99 ? '99+' : unread}</b>}</button></>}>
         {rosters}
         <MoveBanner banners={banners} playing={b.phase === 'playing'} turnKey={b.turnKey} />
       </Field>
       {b.phase === 'replace' && <><div className="bt-scrim" /><div className="bt-pop" role="dialog" aria-label="Chọn Pokémon tiếp theo"><header className="bt-pop-head"><b className="bt-disp">{b.pending.length > 1 ? `Chọn Pokémon tiếp theo (${Math.min(picked.length + 1, b.pending.length)}/${b.pending.length})` : 'Chọn Pokémon tiếp theo'}</b></header><div className="bt-replace">{pending?.options?.filter((uid: string) => !picked.includes(uid)).map((uid: string) => { const c = userTeam.find((x: any) => x.uid === uid); return <button key={uid} className="bt-btn" onClick={() => pickReplacement(uid)}>{nameOf(c.species, c)} · Cấp {c.level}</button> })}</div></div></>}
       {popup && b.phase === 'choose' && unit && <>
-        <BattlePopup state={view} unit={unit} playerBuild={unit.side === 0 ? unit.build : null} name={nameOf(unit.species, unit)} dir={choice.dir} move={choice.move} targetUid={choice.target ?? foe[0]?.uid ?? null} reserves={reserves} switchTo={choice.switch ?? null} onSwitch={(uid) => patch(unit.uid, { switch: uid })} foes={foe.map((f: any) => ({ uid: f.uid, species: f.species, name: nameOf(f.species, f), hpPct: Math.max(0, (100 * (display.hp[f.uid] ?? f.hp)) / f.maxHp), fainted: Boolean(display.fainted[f.uid]) }))} selfMove={isSelfMove(legal.uses, choice.move ?? '')} legal={legal.moves} stacked={stacked} last={!nextToOrder(player, { ...commands, [unit.uid]: { ...choice, ok: true } }, unit.uid)} busy={!ready} onMove={(m) => patch(unit.uid, { move: m, switch: null })} onDir={chooseDir} onTarget={(uid) => patch(unit.uid, { target: uid })} onConfirm={confirm} onClose={() => setPopup(false)} />
+        <BattlePopup pad={<MovePad previews={previews} here={unit.pos} picked={pickedKey} stacked={stacked} onPick={(cell) => { const path = pathTo(view, unit.uid, cell); if (path) choosePath(path) }} />} detail={<CellDetail p={previews?.get(pickedKey ?? '') ?? null} nameOf={unitName} moveId={choice.move} stacked={stacked} />} state={view} unit={unit} playerBuild={unit.side === 0 ? unit.build : null} name={nameOf(unit.species, unit)} path={choice.path} move={choice.move} targetUid={choice.target ?? foe[0]?.uid ?? null} reserves={reserves} switchTo={choice.switch ?? null} onSwitch={(uid) => patch(unit.uid, { switch: uid })} foes={foe.map((f: any) => ({ uid: f.uid, species: f.species, name: nameOf(f.species, f), hpPct: Math.max(0, (100 * (display.hp[f.uid] ?? f.hp)) / f.maxHp), fainted: Boolean(display.fainted[f.uid]) }))} selfMove={isSelfMove(legal.uses, choice.move ?? '')} legal={legal.moves} stacked={stacked} last={!nextToOrder(player, { ...commands, [unit.uid]: { ...choice, ok: true } }, unit.uid)} busy={!ready} onMove={(m) => patch(unit.uid, { move: m, switch: null })} onDir={chooseDir} onTarget={(uid) => patch(unit.uid, { target: uid })} onConfirm={confirm} onClose={() => setPopup(false)} />
       </>}
+      {logOpen && <BattleLog entries={b.log} speciesOf={(uid: string) => view.sides.flatMap((x: any) => x.team).find((c: any) => c.uid === uid)?.species ?? 0} filter={logFilter} onFilter={setLogFilter} onClose={closeLog} />}
       {b.phase === 'over' && b.state.over && <ResultCard state={b.state} rewards={rewards} nameOf={(id: number) => speciesName(id)} onMap={goBack} />}
       {floaters.map((f) => <div key={f.id} className="bt-float" data-heal={f.heal} style={{ left: f.x, top: f.y }} aria-hidden="true">{f.heal ? '+' : '−'}{f.amount}{f.crit && <small>CHÍ MẠNG!</small>}</div>)}
     </BattleStyle>
