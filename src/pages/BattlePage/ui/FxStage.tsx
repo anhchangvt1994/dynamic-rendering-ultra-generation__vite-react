@@ -8,6 +8,7 @@ import FloatingNumbers from './FloatingNumbers'
 import CssFx from './CssFx'
 import { applyCamera, applySprites } from './fxApply'
 import { createGovernor } from '../fx/quality.mjs'
+import { preloadRecipes } from '../fx/recipes/index.mjs'
 
 type Props = {
   beats: any[]
@@ -39,6 +40,8 @@ export default function FxStage({ beats, clock, reduced, playing, arena, locate,
   useEffect(() => { governor.current.onChange = null }, [])
 
   const effective = quality ?? level
+  // build the tier-S recipes of the moves in play while the board loads, not mid-attack
+  useMemo(() => preloadRecipes(beats.filter((b) => b.move).map((b) => b.move)), [beats])
   const compiled = useMemo(
     () => compile(beats, { positions, locate, arena, quality: effective, reduced, timeScale, width: typeof window !== 'undefined' ? window.innerWidth : 1280 }),
     [beats, positions, locate, arena, effective, reduced, timeScale, layoutRev]

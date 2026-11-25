@@ -89,7 +89,7 @@ export function archetypeRecipe(name, material, move, salt = 0) {
   // Travel + Impact by archetype
   switch (name) {
     case 'beam':
-      tracks.push({ phase: 'travel', layer: 'over', primitive: 'beam', at: 0, dur: 1, params: { core: mat.accent, shell: mat.color, color: mat.color, noise: 1 + (h % 3) * 0.3, width: width + 8 } })
+      tracks.push({ phase: 'travel', layer: 'over', primitive: 'beam', at: 0, dur: 1, params: { core: mat.accent, shell: mat.color, color: mat.color, noise: 1 + (h % 3) * 0.3, width: width + 30 } })
       tracks.push({ phase: 'impact', layer: 'over', primitive: 'flipbook', at: 0, dur: 0.85, params: { frame: flip, size: 78 + (h % 24), fps: 24, color: mat.color } })
       break
     case 'lightning':

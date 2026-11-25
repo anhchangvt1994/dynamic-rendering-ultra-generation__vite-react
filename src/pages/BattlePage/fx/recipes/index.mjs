@@ -3,6 +3,8 @@ import { MATERIALS } from '../materials.mjs'
 import { supportImpact } from '../moveVisuals.mjs'
 import { archetypeRecipe } from './archetypes.mjs'
 import { GATE_HEROES } from './hero/index.mjs'
+import { EXTRA_HERO_IDS } from './hero/ids.mjs'
+import { upgradeToHero } from './hero/upgrade.mjs'
 import { recipeSignature } from './schema.mjs'
 
 const HERO = new Map(GATE_HEROES.map((r) => [r.id, r]))
@@ -15,7 +17,18 @@ export function registerHero(recipe) {
   CACHE.delete(recipe.id)
 }
 
-export const hasHero = (id) => HERO.has(id)
+const EXTRA = new Set(EXTRA_HERO_IDS)
+const LOADED = new Set()
+export const hasHero = (id) => HERO.has(id) || EXTRA.has(id)
+/** Every move id that has a tier-S recipe. */
+export const HERO_IDS = [...GATE_HEROES.map((r) => r.id), ...EXTRA_HERO_IDS]
+/** Build the tier-S recipes of just the moves in the two teams (called while the battle loads). Returns the ids it loaded. */
+export function preloadRecipes(moveIds) {
+  const out = []
+  for (const id of new Set(moveIds)) if (hasHero(id)) { recipeFor(id); LOADED.add(id); out.push(id) }
+  return out
+}
+export const loadedHeroes = () => [...LOADED]
 
 const KEYWORD_ARCHETYPE = [
   [/beam|cannon|hyper|laser|solar|hydro-pump|flamethrower|fire-blast|ice-beam|signal-beam/, 'beam'],
@@ -77,6 +90,7 @@ export function recipeFor(moveId) {
     salt++
     recipe = archetypeRecipe(arch, mat, move, salt)
   }
+  if (EXTRA.has(moveId)) { recipe = upgradeToHero(recipe, move); LOADED.add(moveId) }
   USED_SIGNATURES.set(recipeSignature(recipe), moveId)
   CACHE.set(moveId, recipe)
   return recipe

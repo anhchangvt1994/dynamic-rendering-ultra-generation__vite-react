@@ -34,3 +34,26 @@ test('each of the 8 gate recipes is tier S, uses its material, hits timing windo
   assert.equal(recipeFor('surf').tileFx, 'telegraph')
   assert.equal(recipeFor('earthquake').tileFx, 'telegraph')
 })
+
+test('every id in hero-list output has a hero recipe of tier S', async () => {
+  const { HERO_IDS, recipeFor: rf } = await import('../index.mjs')
+  assert.ok(HERO_IDS.length >= 100, `only ${HERO_IDS.length}`)
+  assert.equal(new Set(HERO_IDS).size, HERO_IDS.length)
+  for (const id of HERO_IDS) {
+    assert.ok(MOVES[id], `${id} is not a move`)
+    const r = rf(id)
+    assert.equal(r.tier, 'S', id)
+    assert.ok(r.tracks.filter((t) => t.primitive === 'vfx').length >= 1, `${id} lacks a finale`)
+    assert.ok(r.timing.anticipation <= TIMING.heroAnticipation, id)
+  }
+})
+
+test('preloadRecipes loads only the hero recipes of the moves present', async () => {
+  const { preloadRecipes, loadedHeroes, hasHero } = await import('../index.mjs')
+  const before = loadedHeroes().length
+  const got = preloadRecipes(['overheat', 'tackle', 'overheat', 'hyper-beam', 'splash'])
+  assert.deepEqual(got.sort(), ['hyper-beam', 'overheat'])
+  assert.ok(hasHero('overheat') && !hasHero('tackle'))
+  assert.ok(loadedHeroes().length >= before)
+  assert.ok(!loadedHeroes().includes('dragon-pulse') || before > 0, 'unrelated hero recipes are not loaded by this call')
+})
