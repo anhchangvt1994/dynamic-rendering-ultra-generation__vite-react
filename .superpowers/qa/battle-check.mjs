@@ -46,7 +46,7 @@ async function ticketed(url) {
     j = await (await issue()).json()
   }
   if (!j.ticket) throw new Error('battle_issue: ' + JSON.stringify(j))
-  return `/doi-khang?ticket=${j.ticket}${u.searchParams.get('region') ? `&region=${u.searchParams.get('region')}` : ''}`
+  return `/doi-khang?ticket=${j.ticket}${u.searchParams.get('region') ? `&region=${u.searchParams.get('region')}` : ''}${u.searchParams.get('auto') != null ? `&auto=${u.searchParams.get('auto')}` : ''}${u.searchParams.get('speed') ? `&speed=${u.searchParams.get('speed')}` : ''}`
 }
 async function open(w, h, url) {
   const p = await b.newPage()
@@ -135,6 +135,74 @@ if (process.env.ONESHOT) {
   }
   process.exit(failed ? 1 : 0)
 }
+// S4: Auto Battle (APK) end-to-end check
+if (process.env.AUTOCHECK) {
+  try {
+    const sizes = process.env.W ? [[Number(process.env.W), Number(process.env.H || 800)]] : [[320, 640], [390, 844], [768, 1024], [1280, 800], [1440, 900]]
+    for (const [w, h] of sizes) {
+      const p = await open(w, h, '/doi-khang?kind=pokemon&id=19&zone=grass&auto=1&speed=4')
+      await p.waitForSelector('.bt-auto-bar', { timeout: 30000 })
+      await p.evaluate(() => { window.__cls = 0; window.__clsSrc = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) { window.__cls += e.value; window.__clsSrc.push((e.sources?.[0]?.node?.className || e.sources?.[0]?.node?.tagName || '?') + ':' + e.value.toFixed(3)) } }).observe({ type: 'layout-shift', buffered: false }) })
+      const init = await p.evaluate(() => ({
+        on: document.querySelector('.bt-auto-btn[data-on="true"]')?.textContent?.trim() ?? null,
+        spd: document.querySelector('.bt-auto-btn[data-speed="true"]')?.textContent?.trim() ?? null,
+        scrollX: document.documentElement.scrollWidth > window.innerWidth,
+      }))
+      check(`${w}x${h}: Auto bar mounts active at x4 without horizontal scroll`, Boolean(init.on && init.spd === '×4' && !init.scrollX), JSON.stringify(init))
+      if (w === 320 || w === 1280) await p.screenshot({ path: `${D}/auto-${w}-bar.png` })
+
+      // Open AutoSetupModal, switch tabs A <-> B, apply preset, save default
+      await p.click('.bt-auto-bar button[aria-label*="Cài đặt"]')
+      await p.waitForSelector('.am-box[role="dialog"]', { timeout: 10000 })
+      const modalOk = await p.evaluate(() => {
+        const box = document.querySelector('.am-box')
+        const r = box.getBoundingClientRect()
+        return { inside: r.left >= 0 && r.right <= window.innerWidth + 1, scrollX: document.documentElement.scrollWidth > window.innerWidth }
+      })
+      check(`${w}x${h}: AutoSetupModal fits viewport cleanly`, modalOk.inside && !modalOk.scrollX, JSON.stringify(modalOk))
+      if (w === 320 || w === 1280) await p.screenshot({ path: `${D}/auto-${w}-modal.png` })
+      // Switch to slot tab (B), apply a preset, save default to Supabase
+      await p.evaluate(() => [...document.querySelectorAll('.am-tab')].find((b) => b.textContent.includes('vị trí'))?.click())
+      await wait(150)
+      await p.evaluate(() => [...document.querySelectorAll('.am-mini')].find((b) => b.textContent.includes('Buff'))?.click())
+      await wait(150)
+      await p.click('.am-btn-pri')
+      await p.waitForFunction(() => document.querySelector('.am-msg')?.textContent?.includes('Đã lưu'), { timeout: 10000 })
+      check(`${w}x${h}: Save default persists via battle_auto_set`, true)
+      await p.keyboard.press('Escape')
+      await wait(200)
+      check(`${w}x${h}: Esc closes AutoSetupModal`, !(await p.$('.am-box')))
+
+      // Let Auto x4 finish the wild battle automatically (or verify log advances)
+      if (w === 1280 || process.env.W) {
+        const finished = await p.waitForSelector('.bt-result', { timeout: 35000 }).then(() => true, () => false)
+        const cls = await p.evaluate(() => window.__cls)
+        check(`${w}x${h}: Auto x4 completes battle to ResultCard`, finished, `cls=${cls.toFixed(4)}`)
+        const src = await p.evaluate(() => window.__clsSrc.slice(0, 5)); check(`${w}x${h}: CLS < 0.01`, cls < 0.01, `${cls.toFixed(4)} ${JSON.stringify(src)}`)
+      }
+      await p.close()
+    }
+    // Verify manual click pauses Auto on a fresh battle
+    const pm = await open(1280, 800, '/doi-khang?kind=gym&id=kanto-erika&region=kanto&auto=1&speed=1')
+    await pm.waitForSelector('.bt-auto-bar', { timeout: 30000 })
+    // Pause via clicking our ally cell during choose
+    await pm.evaluate(() => document.querySelector('.bt-cell[data-side="0"] .bt-mon')?.closest('.bt-cell')?.click())
+    await wait(250)
+    const paused = await pm.evaluate(() => ({
+      autoOff: !document.querySelector('.bt-auto-btn[data-on="true"]'),
+      popup: Boolean(document.querySelector('.bt-pop')),
+      notice: document.querySelector('.bt-auto-notice')?.textContent?.trim() ?? null,
+    }))
+    check('manual tap on ally pauses Auto and opens command popup', paused.autoOff && paused.popup, JSON.stringify(paused))
+    await pm.close()
+    check('no console or page errors during AUTOCHECK', errors.length === 0, errors.slice(0, 2).join(' | '))
+  } finally {
+    await b.close()
+    await fetch(`${API}/auth/v1/admin/users/${made.id}`, { method: 'DELETE', headers: admin })
+  }
+  process.exit(failed ? 1 : 0)
+}
+
 // S2: per-cell bars, detail strip, battle log
 if (process.env.S2CHECK) {
   try {
@@ -143,7 +211,7 @@ if (process.env.S2CHECK) {
       const ok = await p.waitForSelector('.bt-field', { timeout: 30000 }).then(() => true, async () => { await p.screenshot({ path: `${D}/s2-${w}-nofield.png` }); console.log('NOFIELD', JSON.stringify(errors.slice(-3)), await p.evaluate(() => document.body.innerText.slice(0, 300))); return false })
       if (!ok) { failed++; await p.close(); continue }
       await wait(1500)
-      const cls = await p.evaluate(() => { window.__cls = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value }).observe({ type: 'layout-shift', buffered: false }); return true })
+      const cls = await p.evaluate(() => { window.__cls = 0; window.__clsSrc = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) { window.__cls += e.value; window.__clsSrc.push((e.sources?.[0]?.node?.className || e.sources?.[0]?.node?.tagName || '?') + ':' + e.value.toFixed(3)) } }).observe({ type: 'layout-shift', buffered: false }); return true })
       const layers = await p.evaluate(() => { const u=document.querySelectorAll('.bt-field>.bt-fx-under').length, o=document.querySelectorAll('.bt-field>.bt-fx-over').length, cell=document.querySelector('.bt-mon'), over=document.querySelector('.bt-fx-over'); return {u,o,underZ:parseInt(getComputedStyle(document.querySelector('.bt-fx-under')).zIndex),cellZ:parseInt(getComputedStyle(cell).zIndex),overZ:parseInt(getComputedStyle(over).zIndex),pointer:over&&getComputedStyle(over).pointerEvents} })
       check(`${w}x${h}: one under/over FX layer around the sprite grid`, layers.u===1&&layers.o===1&&layers.underZ===8&&layers.overZ===22&&layers.pointer==='none', JSON.stringify(layers))
       await p.evaluate(() => document.querySelector('.bt-cell[data-side="0"] .bt-mon')?.closest('.bt-cell')?.click()); await wait(600)

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import styled from 'styled-components'
 import { MOVES } from '../data/battle-data.mjs'
 import { avatarChain } from '../sprites.mjs'
@@ -23,7 +24,7 @@ const STATUS_VN: Record<string, string> = { any: 'Bất kỳ', brn: 'Bỏng', pa
 const ModalShell = styled.div`
   position: fixed;
   inset: 0;
-  z-index: 1200;
+  z-index: 9999;
   display: grid;
   place-items: center;
   padding: 10px;
@@ -34,7 +35,7 @@ const ModalShell = styled.div`
 
   .am-box {
     width: min(100%, 560px);
-    max-height: min(92vh, 720px);
+    height: min(90vh, 660px);
     display: flex;
     flex-direction: column;
     background: #fffdf5;
@@ -143,7 +144,7 @@ const ModalShell = styled.div`
 
   @media (max-width: 420px) {
     padding: 4px;
-    .am-box { border-radius: 14px; max-height: 95vh; }
+    .am-box { border-radius: 14px; height: 94vh; }
     .am-body { padding: 8px; gap: 8px; }
     .am-sel { flex: 1 1 120px; }
   }
@@ -246,7 +247,7 @@ export default function AutoSetupModal({
 
   const clean = () => sanitizeAutoConfig(draft)
 
-  return (
+  const content = (
     <ModalShell onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div ref={boxRef} className="am-box" role="dialog" aria-modal="true" aria-label="Cài đặt chế độ tự đánh (Auto / APK)">
         <header className="am-head">
@@ -475,4 +476,5 @@ export default function AutoSetupModal({
       </div>
     </ModalShell>
   )
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content
 }

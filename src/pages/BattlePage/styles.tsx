@@ -5770,9 +5770,10 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
     font-weight: 800;
     pointer-events: none;
   }
-  @media (max-width: 420px) {
-    .bt-auto-bar { top: 4px; left: 4px; gap: 2px; padding: 2px; }
-    .bt-auto-btn { height: 26px; min-width: 28px; padding: 0 6px; font-size: 11px; }
+  @media (max-width: 640px) {
+    .bt-auto-bar { top: 50%; left: 6px; transform: translateY(-50%); gap: 2px; padding: 2px; }
+    .bt-auto-btn { height: 26px; min-width: 26px; padding: 0 6px; font-size: 11px; }
+    .bt-auto-notice { top: calc(50% + 20px); left: 6px; }
   }
   .bt-fnums {
     position: absolute;
