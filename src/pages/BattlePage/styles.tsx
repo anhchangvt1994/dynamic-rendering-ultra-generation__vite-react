@@ -5245,6 +5245,7 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .bt-auto-btn { transition: none; animation: none; }
     .bt-fieldfx li[data-last='true'] { animation: none; outline: 2px solid #fbbf24; }
     .bt-cb-deal::after,
     .bt-cb-take::after {
@@ -5718,6 +5719,61 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
   .bt-fieldfx li[data-last='true'] { animation: bt-fx-last 0.9s ease-in-out infinite; }
   @keyframes bt-fx-last { 50% { transform: scale(1.14); filter: drop-shadow(0 0 6px #fbbf24); } }
   .bt-fx-css { position: absolute; inset: 0; z-index: 22; pointer-events: none; opacity: 0; }
+  .bt-auto-bar {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 32;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 999px;
+    background: rgba(255, 253, 245, 0.94);
+    border: 2.5px solid var(--ink);
+    box-shadow: 0 3px 0 var(--ink);
+  }
+  .bt-auto-btn {
+    height: 28px;
+    min-width: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 900;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  .bt-auto-btn[data-on='true'] {
+    background: #22c55e;
+    color: #fff;
+  }
+  .bt-auto-btn[data-speed='true'] {
+    background: #fde047;
+    color: var(--ink);
+  }
+  .bt-auto-notice {
+    position: absolute;
+    top: 44px;
+    left: 8px;
+    z-index: 32;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(31, 23, 48, 0.9);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 800;
+    pointer-events: none;
+  }
+  @media (max-width: 420px) {
+    .bt-auto-bar { top: 4px; left: 4px; gap: 2px; padding: 2px; }
+    .bt-auto-btn { height: 26px; min-width: 28px; padding: 0 6px; font-size: 11px; }
+  }
   .bt-fnums {
     position: absolute;
     inset: 0;
