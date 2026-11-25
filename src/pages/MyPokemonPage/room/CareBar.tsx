@@ -11,6 +11,7 @@ type Props = {
   urgent: Partial<Record<Action, boolean>>
   busy: boolean
   trainLabel?: string
+  trainOpen?: boolean
   onFeed: () => void
   onPlay: () => void
   onBathe: () => void
@@ -27,6 +28,7 @@ export default function CareBar({
   urgent,
   busy,
   trainLabel = 'Tập',
+  trainOpen = false,
   onFeed,
   onPlay,
   onBathe,
@@ -52,6 +54,7 @@ export default function CareBar({
       className="rm-act"
       data-action={action}
       data-urgent={(urgent[action] && !off(reason)) || undefined}
+      {...(action === 'train' ? { 'aria-controls': 'rm-train-pick', 'aria-expanded': Boolean(trainOpen) } : {})}
       aria-disabled={off(reason)}
       aria-describedby={action === 'pet' ? undefined : 'rm-reasons'}
       title={reason ?? undefined}

@@ -42,12 +42,12 @@ import { spriteFor } from './sprite.mjs'
 import EvolveSatellite from '../evolution/EvolveSatellite'
 import { useEvolution } from '../evolution/useEvolution'
 import { useBuild } from '../build/useBuild'
-import { ROOM_TRAIN, roomTrainBlocked } from '../build/training.mjs'
-
-const STAT_NAMES = ['HP', 'Công', 'Thủ', 'Công ĐB', 'Thủ ĐB', 'Tốc độ']
+import { evGrantAllowed, ROOM_TRAIN, roomTrainBlocked } from '../build/training.mjs'
 import { dockGesture, sheetDragClose } from './dockGesture.mjs'
 import { RoomStyle } from './styles'
 import { useReducedMotion } from './useMedia'
+
+const STAT_NAMES = ['HP', 'Công', 'Thủ', 'Công ĐB', 'Thủ ĐB', 'Tốc độ']
 
 const WALL_LINES = 7
 
@@ -269,6 +269,10 @@ export default function Room({
         train: buildApi.status === 'unavailable' ? 'Đăng nhập để tập luyện' : buildApi.status !== 'ready' ? 'Đang tải chỉ số…' : trainBlockCode ? TRAIN_WHY[trainBlockCode] : null,
       }
     : null
+  const trainBlockedReason = blocked?.train ?? null
+  useEffect(() => {
+    if (trainBlockedReason) setPickingStat(false)
+  }, [trainBlockedReason])
 
   // a care that went through plays once over the circle
   const fxTimer = useRef<number>(undefined)
@@ -637,6 +641,7 @@ export default function Room({
           blocked={blocked}
           urgent={urgent}
           busy={care.busy || buildApi.busy}
+          trainOpen={pickingStat}
           trainLabel={`Tập (${Math.max(0, trainLimit - trainedToday)}/${trainLimit})`}
           onFeed={() => setFeeding(true)}
           onTrain={() => {
@@ -652,17 +657,18 @@ export default function Room({
           onPet={() => run('pet')}
         />
         {pickingStat && (
-          <div className="rm-train-pick" role="radiogroup" aria-label="Chọn chỉ số EV để tập">
+          <div className="rm-train-pick" id="rm-train-pick" role="group" aria-label="Chọn chỉ số EV để tập">
             {STAT_NAMES.map((label, i) => {
-              const ev = buildApi.build?.ev?.[i] ?? 0
+              const evs = buildApi.build?.ev ?? [0, 0, 0, 0, 0, 0]
+              const ev = evs[i] ?? 0
+              const gain = evGrantAllowed(evs, i, ROOM_TRAIN.gain.ev)
               return (
                 <button
                   key={label}
                   type="button"
-                  role="radio"
-                  aria-checked={false}
                   className="rm-train-opt"
-                  disabled={care.busy || buildApi.busy}
+                  aria-label={gain > 0 ? `Tập ${label}: +${gain} EV` : `Tập ${label}: EV đã đầy, chỉ nhận TP và EXP`}
+                  disabled={care.busy || buildApi.busy || Boolean(blocked?.train)}
                   onClick={async () => {
                     setPickingStat(false)
                     const receipt = await buildApi.roomTrain(i)
@@ -677,7 +683,7 @@ export default function Room({
                   }}
                 >
                   <b>{label}</b>
-                  <small>{ev}/252</small>
+                  <small>{gain > 0 ? `${ev}/252` : 'EV đầy'}</small>
                 </button>
               )
             })}

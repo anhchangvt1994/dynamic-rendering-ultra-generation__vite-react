@@ -83,8 +83,13 @@ begin
   select array_agg(x::int) into v_ev from jsonb_array_elements_text(v_res->'ev') x;
   if v_ev[1] < 200 then raise exception 'trained EV was lowered: %', v_ev; end if;
   if (select max(x) from unnest(v_ev) x) > 252 or (select sum(x) from unnest(v_ev) x) > 510 then raise exception 'EV caps violated: %', v_ev; end if;
+  -- 2c. Care EV above (252 - trained) on a stat must not eat the 510 budget: shown total 504 -> +4 still fits
+  update public.pokemon_care set friendship = 999, power = 0, beauty = 0, wisdom = 0, happiness = 0, agility = 0 where individual_id = v_ind;
+  update public.pokemon_growth set ev_bonus = array[100, 252, 0, 0, 0, 0]::smallint[], training_points = 50 where individual_id = v_ind;
+  v_res := public.pokemon_train_ev(gen_random_uuid(), v_ind, 2::smallint);
+  if (v_res->'ev'->>2)::int <> 4 then raise exception 'care overflow wasted EV budget: %', v_res->'ev'; end if;
   delete from public.pokemon_care where individual_id = v_ind;
-  update public.pokemon_growth set ev_bonus = array[0, 0, 0, 0, 0, 0]::smallint[] where individual_id = v_ind;
+  update public.pokemon_growth set ev_bonus = array[0, 0, 0, 0, 0, 0]::smallint[], training_points = 50 where individual_id = v_ind;
 
   -- 3. pokemon_room_train: hungry check, 3/day cap, needs deduction floored at 25, +40 TP +15 EXP
   insert into public.pokemon_care (individual_id, user_id, hunger, clean, fun, needs_at)

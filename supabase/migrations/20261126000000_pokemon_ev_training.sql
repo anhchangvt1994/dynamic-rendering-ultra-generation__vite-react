@@ -33,7 +33,8 @@ declare
 begin
   select * into c from public.pokemon_care where individual_id = p_individual;
   if not found then return array[0, 0, 0, 0, 0, 0]; end if;
-  select array_agg(least(252, 252 * s / v_cap)::integer order by o) into v_care
+  -- each stat's care EV only fills what training left below 252, so care can never waste the 510 budget
+  select array_agg(greatest(0, least(252 - coalesce(p_bonus[o], 0), 252 * s / v_cap))::integer order by o) into v_care
     from pg_catalog.unnest(array[c.friendship, c.power, c.beauty, c.wisdom, c.happiness, c.agility]) with ordinality t(s, o);
   select coalesce(sum(x), 0) into v_sum from pg_catalog.unnest(v_care) x;
   select greatest(0, 510 - coalesce(sum(x), 0)) into v_room

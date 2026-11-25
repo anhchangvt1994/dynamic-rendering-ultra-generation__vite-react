@@ -1,5 +1,5 @@
 // Shared EV training, vitamin, room training, mini-game TP and battle EXP/TP/EV rules.
-// Kept in lockstep with supabase/migrations/20261125000400_pokemon_iv_training_and_battle_exp.sql.
+// Kept in lockstep with supabase/migrations/20261125000400_pokemon_iv_training_and_battle_exp.sql and 20261126000000_pokemon_ev_training.sql.
 
 export const VITAMIN_IDS = ['hp-up', 'protein', 'iron', 'calcium', 'zinc', 'carbos']
 export const VITAMIN_STAT = { 'hp-up': 0, protein: 1, iron: 2, calcium: 3, zinc: 4, carbos: 5 }
