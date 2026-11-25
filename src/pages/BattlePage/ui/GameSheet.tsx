@@ -214,7 +214,7 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
     if (!over || reported.current) return
     reported.current = true
     const pending = onResult?.(over)
-    if (over.winner !== 0 || !pending) return
+    if (!pending) return
     setRewards({ state: 'waiting' })
     pending.then((data) => setRewards(data ? { state: 'ready', data } : { state: 'failed' }), () => setRewards({ state: 'failed' }))
   }, [over, onResult])

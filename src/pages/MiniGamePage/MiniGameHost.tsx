@@ -722,7 +722,9 @@ export default function MiniGameHost({
           ) : (
             <>
               <p className="mg-sub">
-                +{outcome.exp} exp cho {individual?.nickname ?? (individual ? nameOf(individual.speciesId) : 'Pokémon')}
+                +{outcome.exp} exp
+                {outcome.tp ? ` · +${outcome.tp} TP` : ''} cho{' '}
+                {individual?.nickname ?? (individual ? nameOf(individual.speciesId) : 'Pokémon')}
                 {' · '}+{outcome.xp} điểm huấn luyện viên
               </p>
               {game === 'candy' && outcome.score != null && (

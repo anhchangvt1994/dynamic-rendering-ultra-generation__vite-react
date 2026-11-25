@@ -82,6 +82,7 @@ export type Receipt = {
   status: 'won' | 'lost' | 'expired'
   difficulty: number
   exp: number
+  tp?: number
   gifts: string[]
   cost: { hunger: number; clean: number; fun: number }
   xp: number

@@ -5775,6 +5775,61 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
     .bt-auto-btn { height: 26px; min-width: 26px; padding: 0 6px; font-size: 11px; }
     .bt-auto-notice { top: calc(50% + 20px); left: 6px; }
   }
+  .bt-growth {
+    margin: 10px 0;
+    padding: 10px;
+    border-radius: 12px;
+    background: rgba(59, 130, 246, 0.1);
+    border: 2px solid rgba(43, 29, 69, 0.2);
+    text-align: left;
+  }
+  .bt-growth h3 {
+    margin: 0 0 6px;
+    font-size: 13px;
+    font-weight: 900;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .bt-growth h3 small {
+    font-size: 11px;
+    font-weight: 700;
+    opacity: 0.78;
+  }
+  .bt-growth ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .bt-growth li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .bt-gr-name { font-weight: 800; margin-right: auto; }
+  .bt-gr-exp { color: #1d4ed8; font-weight: 900; }
+  .bt-gr-tp {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #fef08a;
+    color: #2b1d45;
+    font-weight: 900;
+  }
+  .bt-gr-lv {
+    font-style: normal;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #4ade80;
+    color: #14532d;
+    font-weight: 900;
+  }
   .bt-fnums {
     position: absolute;
     inset: 0;

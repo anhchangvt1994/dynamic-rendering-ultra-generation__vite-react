@@ -2,9 +2,46 @@ import { memo } from 'react'
 import { itemById, itemSprite, TIERS } from 'pages/QuizPage/items.mjs'
 import { GYMS } from '../../MapPage/data/gyms.mjs'
 import { badgeLabel, titleOf } from '../rewards.mjs'
+import { avatarChain } from '../sprites.mjs'
 import { resultView } from './resultView.mjs'
 
-type Rewards = { state: 'waiting' | 'ready' | 'failed'; data?: { items?: Record<string, number>; shards?: { pokemon: number; count: number } | null; badge?: string | null; titles?: string[] } } | null
+type GrowthMember = { id: string; species: number; nickname?: string | null; exp: number; tp: number; levelBefore: number; levelAfter: number }
+type Rewards = {
+  state: 'waiting' | 'ready' | 'failed'
+  data?: {
+    items?: Record<string, number>
+    shards?: { pokemon: number; count: number } | null
+    badge?: string | null
+    titles?: string[]
+    growth?: { exp: number; tp: number; team: GrowthMember[] } | null
+  }
+} | null
+
+function Growth({ rewards, won, nameOf }: { rewards: Rewards; won: boolean; nameOf: (id: number) => string }) {
+  const g = rewards?.state === 'ready' ? rewards.data?.growth : null
+  if (!g?.team?.length) return null
+  return (
+    <div className="bt-growth" aria-label="Kinh nghiệm và điểm huấn luyện">
+      <h3>
+        Kinh nghiệm đội hình{' '}
+        {!won && <small>Nhận 10% EXP kinh nghiệm chiến đấu</small>}
+      </h3>
+      <ul>
+        {g.team.map((m) => (
+          <li key={m.id}>
+            <img src={avatarChain(m.species)[0]} alt="" width={28} height={28} loading="lazy" />
+            <span className="bt-gr-name">{m.nickname || nameOf(m.species)}</span>
+            <b className="bt-gr-exp">+{m.exp} EXP</b>
+            {m.tp > 0 && <b className="bt-gr-tp">+{m.tp} TP</b>}
+            {m.levelAfter > m.levelBefore && (
+              <em className="bt-gr-lv">Lv {m.levelBefore} → {m.levelAfter}</em>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 /** What a win paid out: the server's roll, item by item (best first), then shards, badge and new titles. */
 function Loot({ rewards, nameOf }: { rewards: Rewards; nameOf: (id: number) => string }) {
@@ -51,6 +88,7 @@ const ResultCard = memo(function ResultCard({ state, rewards = null, nameOf, onM
         <h2 id="bt-result-title">{outcome.title}</h2>
         <p className="bt-result-message">{outcome.message}</p>
         {won && <p className="bt-result-message">Đối thủ đã rời khỏi bản đồ.</p>}
+        <Growth rewards={rewards} won={won} nameOf={nameOf} />
         {won && <Loot rewards={rewards} nameOf={nameOf} />}
         <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
           <button type="button" className="bt-btn" data-primary="true" onClick={onMap}>Về bản đồ</button>
