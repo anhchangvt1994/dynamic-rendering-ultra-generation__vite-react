@@ -17,6 +17,7 @@ const KNOWN = [
   'not_ready',
   'max_stars',
   'already_awakened',
+  'ev_maxed',
   'not_enough_tp',
   'train_daily_limit',
   'too_hungry',
@@ -33,6 +34,7 @@ const MESSAGES = {
   not_ready: 'Cần thân thiết cấp 10',
   max_stars: 'Đã đủ 5 sao',
   already_awakened: 'Đã thức tỉnh rồi',
+  ev_maxed: 'EV đã tối đa (252 mỗi chỉ số, 510 tổng)',
   not_enough_tp: 'Chưa đủ điểm huấn luyện (TP)',
   train_daily_limit: 'Hôm nay đã tập đủ 3 buổi rồi',
   too_hungry: 'Pokémon đang đói, hãy nấu ăn cho bé trước',
@@ -90,17 +92,18 @@ export const awaken = (deps, operationId, individualId) =>
     p_individual: individualId,
   })
 
-export const trainIv = (deps, operationId, individualId, stat) =>
-  call(deps, 'pokemon_train_iv', {
+export const trainEv = (deps, operationId, individualId, stat) =>
+  call(deps, 'pokemon_train_ev', {
     p_operation: operationId,
     p_individual: individualId,
     p_stat: stat,
   })
 
-export const roomTrain = (deps, operationId, individualId) =>
+export const roomTrain = (deps, operationId, individualId, stat) =>
   call(deps, 'pokemon_room_train', {
     p_operation: operationId,
     p_individual: individualId,
+    p_stat: stat,
   })
 
 /**
