@@ -98,3 +98,22 @@ test('skipping to the end leaves no beat-clock job alive; decals jump to wall cl
   assert.equal(aliveBeat.length, 0)
   assert.ok(out.decals.length > 0 && out.decals[0].clock === 'wall')
 })
+
+test('reduced motion: stat, heal, tick, swap and status bursts become static glyphs; nothing spins, rises or flies', () => {
+  const loc = (p) => (p ? { x: 100 + p.side * 300 + p.col * 70, y: 100 + p.lane * 70, w: 68, h: 68 } : null)
+  const cell = { side: 0, lane: 1, col: 1 }
+  const beats = [
+    { at: 0, dur: 1, kind: 'boost', uid: 'a', stat: 'atk', stages: 2, cell, act: 1, source: { kind: 'move', id: 'swords-dance' } },
+    { at: 1, dur: 1, kind: 'heal', uid: 'a', hp: { delta: 20 }, cell, source: { kind: 'move', id: 'recover' } },
+    { at: 2, dur: 1, kind: 'tick', uid: 'a', hp: { delta: -9 }, cell, source: { kind: 'status', id: 'brn' } },
+  ]
+  const jobs = compile(beats, { locate: loc, positions: { a: cell }, reduced: true }).jobs
+  assert.ok(jobs.length > 0, 'something still marks the change')
+  for (const j of jobs) {
+    assert.equal(j.primitive, 'glyph', j.primitive)
+    assert.equal(j.params.spin ?? 0, 0)
+    assert.equal(j.params.static, true)
+  }
+  const moving = compile(beats, { locate: loc, positions: { a: cell }, reduced: false }).jobs
+  assert.ok(moving.some((j) => j.primitive !== 'glyph'))
+})

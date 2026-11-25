@@ -73,7 +73,7 @@ export default function Field({ state, display, cells, selected, targeted, order
   previews?: Map<string, any> | null
   picked?: string | null
   stacked?: boolean
-  fx?: { beats: any[]; clock: () => number; reduced: boolean; playing: boolean; arena: any; locate: (p: any) => any; positions?: Record<string, any>; persistentJobs?: any[]; quality?: 'high' | 'medium' | 'low'; timeScale?: number; onStats?: (s: any) => void } | null
+  fx?: { beats: any[]; clock: () => number; reduced: boolean; playing: boolean; arena: any; locate: (p: any) => any; positions?: Record<string, any>; persistent?: { state: any; trans: any[] }; quality?: 'high' | 'medium' | 'low'; timeScale?: number; onStats?: (s: any) => void } | null
 }) {
   const byUid = new Map<string, any>(state.sides.flatMap((s: any) => s.team).map((c: any) => [c.uid, c]))
   const at = occupants(display) as Record<string, string>

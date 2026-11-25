@@ -270,23 +270,31 @@ export function createBody(THREE, stage) {
     scene.add(mesh)
     slots.push(mesh)
   }
+  let frameNo = 0
+  const used = new Set()
   const textureOf = (sprite) => {
     const img = sprite.img
-    let t = textures.get(img)
-    if (!t) {
-      t = new THREE.Texture(img)
+    const key = img.currentSrc || img.src
+    let e = textures.get(img)
+    if (e && e.key !== key) { e.t.dispose(); textures.delete(img); e = null }
+    if (!e) {
+      const t = new THREE.Texture(img)
       if (THREE.LinearFilter) { t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter }
       t.generateMipmaps = false
       t.needsUpdate = true
-      textures.set(img, t)
-    }
-    return t
+      e = { t, key }
+      textures.set(img, e)
+    } else if (frameNo % 3 === 0) e.t.needsUpdate = true // animated sprites: refresh the mask every few frames
+    used.add(img)
+    return e.t
   }
 
   return {
     draw(jobs, clocks, { layer = 'over', size = stage.size } = {}) {
       if (layer !== 'over') return
       let n = 0
+      frameNo++
+      used.clear()
       for (const job of jobs) {
         const p = job.params ?? {}
         const kind = BODY_KINDS[p.kind]
@@ -310,11 +318,12 @@ export function createBody(THREE, stage) {
         slots[n - 1].visible = true
       }
       for (let i = n; i < SLOTS; i++) slots[i].visible = false
+      for (const [img, e] of textures) if (!used.has(img) && !img.isConnected) { e.t.dispose(); textures.delete(img) }
     },
     dispose() {
       geo.dispose()
       for (const m of slots) m.material.dispose()
-      for (const t of textures.values()) t.dispose()
+      for (const e of textures.values()) e.t.dispose()
       textures.clear()
     },
   }

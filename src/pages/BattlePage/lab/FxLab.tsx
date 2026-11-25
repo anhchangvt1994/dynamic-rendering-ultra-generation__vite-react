@@ -100,10 +100,7 @@ export default function FxLab() {
   const [stats, setStats] = useState<any>(null)
   const browse = params.get('browse') === '1'
   useEffect(() => { const id = requestAnimationFrame(() => setReady((n) => n + 1)); return () => cancelAnimationFrame(id) }, [])
-  const persistJobs = useMemo(
-    () => persistentJobs(persistentState(display, run.state.field), transitions(beats), { quality, reduced, locate, positions, arena }),
-    [display, run.state.field, beats, quality, reduced, locate, positions, ready]
-  )
+  const persistent = useMemo(() => ({ state: persistentState(display, run.state.field), trans: transitions(beats) }), [display, run.state.field, beats])
   const cells = useMemo(() => cellsOf(run.before, 0, { selected: null }), [run.before])
   const set = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params)
@@ -124,7 +121,7 @@ export default function FxLab() {
         surface={arena.surface}
         onCell={() => {}}
         nameOf={(sp) => (sp === 6 ? 'Charizard' : sp === 9 ? 'Blastoise' : sp === 131 ? 'Lapras' : `#${sp}`)}
-        fx={{ beats, clock, reduced, playing: true, arena, locate, positions, persistentJobs: persistJobs, quality, timeScale: speed, onStats: setStats }}
+        fx={{ beats, clock, reduced, playing: true, arena, locate, positions, persistent, quality, timeScale: speed, onStats: setStats }}
       />
       {!hideUi && (
         <div style={{ position: 'fixed', left: 8, right: 8, bottom: 8, zIndex: 50, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', padding: 8, borderRadius: 12, background: 'rgba(15,23,42,.88)', color: '#f8fafc', font: '600 12px/1.2 system-ui,sans-serif' }}>

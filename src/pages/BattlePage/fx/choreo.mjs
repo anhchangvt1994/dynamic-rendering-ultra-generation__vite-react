@@ -7,11 +7,11 @@ import { sourceLabel } from './sourceLabel.mjs'
 export const MAX_TURN_SECONDS = 12
 
 /** Events that carry no picture of their own. */
-export const IGNORED = new Set(['turnEnd', 'energy', 'unsupported', 'needReplacement', 'residual', 'volatileEnd', 'fieldEnd', 'statShare'])
+export const IGNORED = new Set(['turnEnd', 'energy', 'unsupported', 'needReplacement', 'residual', 'statShare'])
 /** Everything the engine can emit that choreo turns into beats. */
 export const HANDLED = new Set([
   'turn', 'step', 'move', 'miss', 'damage', 'status', 'cure', 'boost', 'heal', 'faint', 'weather', 'weatherEnd', 'terrain', 'terrainEnd',
-  'field', 'switchIn', 'over', 'noEnergy', 'immune', 'protect', 'charge', 'fail', 'cant', 'confusedHit', 'volatile', 'item', 'blocked', 'selfHit',
+  'field', 'switchIn', 'over', 'noEnergy', 'immune', 'protect', 'charge', 'fail', 'cant', 'confusedHit', 'volatile', 'item', 'blocked', 'selfHit', 'volatileEnd', 'fieldEnd',
 ])
 
 const STAT = { atk: 'Công', def: 'Thủ', spa: 'Công đặc biệt', spd: 'Thủ đặc biệt', spe: 'Tốc độ', acc: 'Chính xác', eva: 'Né tránh' }
@@ -241,6 +241,13 @@ export function beatsFromEvents(events, ctx = {}) {
         push({ at: t, dur: T.tick, kind: 'cure', uid: e.uid, status: e.status })
         say(e)
         t += T.tick
+        break
+      case 'volatileEnd':
+        push({ at: t, dur: T.tick, kind: 'cure', uid: e.uid, status: e.name, silent: true })
+        t += 0.2
+        break
+      case 'fieldEnd':
+        if (e.side != null) push({ at: t, dur: 0, kind: 'field', name: e.name, side: e.side, on: false, silent: true })
         break
       case 'boost':
         if (cur) cur.shown = true

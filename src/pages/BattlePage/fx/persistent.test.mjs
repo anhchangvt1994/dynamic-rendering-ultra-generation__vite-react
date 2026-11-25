@@ -160,3 +160,10 @@ test('arena ambience becomes low-intensity jobs and weather stays stronger', asy
   assert.ok(jobs.some((j) => j.params.ambient))
   assert.ok(persistentJobs({ mons: {}, field: [] }, [], { locate, arena: ARENAS.snow, reduced: true }).every((j) => !j.params.ambient))
 })
+
+test('reduced motion: transition bursts are static icons, never spinning, flying or bursting', () => {
+  const trans = [{ t: 0.4, uid: 'a', kind: 'start', what: 'brn' }, { t: 1, uid: 'a', kind: 'end', what: 'frz' }, { t: 1.5, field: true, kind: 'end', what: 'hail' }]
+  const jobs = persistentJobs({ mons: {}, field: [] }, trans, { locate, reduced: true, positions: { a: { side: 0, lane: 1, col: 0 } } })
+  assert.ok(jobs.length > 0)
+  assert.ok(jobs.every((j) => j.primitive === 'glyph' && j.params.static === true && (j.params.spin ?? 0) === 0))
+})

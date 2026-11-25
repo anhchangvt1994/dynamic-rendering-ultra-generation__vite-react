@@ -227,6 +227,7 @@ export default function GameSheet({ encounter, seed, onResult }: { encounter: an
     setPopup(false)
     submit(mine)
   }
+  const persistent = useMemo(() => ({ state: persistentState(display, view.field), trans: transitions(b.beats) }), [display, view.field, b.beats])
   const shown = { ...display, active: view.sides.map((s: any) => s.active) }
   const rosters = ([1, 0] as const).map((side) => (
     <Roster key={side} side={side} state={view} display={shown} anims={anims} initiative={first} nameOf={nameOf} selected={popup ? selected : null} targeted={popup ? choice.target : null} onPick={(uid, s) => { if (b.phase !== 'choose') return; if (s === 0) openFor(uid) }} />
@@ -235,10 +236,6 @@ export default function GameSheet({ encounter, seed, onResult }: { encounter: an
     return <BattleStyle><div className="bt-sticker bt-gate"><h2 className="bt-disp">Đăng nhập để đấu</h2><p>Đội hình mang theo cần có ít nhất 1 Pokémon để bắt đầu trận.</p><div className="bt-gate-row"><button className="bt-btn" onClick={() => navigate('/dang-nhap')}>Đăng nhập</button><button className="bt-btn" onClick={goBack}>Về bản đồ</button></div></div></BattleStyle>
   }
 
-  const persistJobs = useMemo(
-    () => persistentJobs(persistentState(display, view.field), transitions(b.beats), { quality: 'high', reduced, locate, positions, arena }),
-    [display, view.field, b.beats, reduced, locate, positions, arena]
-  )
   return (
     <BattleStyle ref={rootRef} data-weather={display.weather ?? ''} data-terrain={display.terrain ?? ''} style={{ ['--sky1' as string]: arena.sky[0], ['--sky2' as string]: arena.sky[1], ['--tile-a' as string]: arena.tile[0], ['--tile-b' as string]: arena.tile[1], ['--tile-edge' as string]: arena.tile[2], ['--foe-a' as string]: arena.foeTile[0], ['--foe-b' as string]: arena.foeTile[1], ['--foe-edge' as string]: arena.foeTile[2] }}>
       <Field state={view} display={{ ...display, active: view.sides.map((s: any) => s.active) }} cells={cells} selected={popup ? selected : null} targeted={choice.target} ordered={ordered} stepMotion={stepMotion} anims={anims} surface={arena.surface} onCell={(cell) => {
@@ -250,7 +247,7 @@ export default function GameSheet({ encounter, seed, onResult }: { encounter: an
           const path = pathTo(view, unit.uid, cell)
           if (path) choosePath(path)
         }
-      }} previews={previews} picked={pickedKey} stacked={stacked} fx={{ beats: b.beats, clock: b.clock, reduced, playing: b.phase === 'playing', arena, locate, positions, persistentJobs: persistJobs }} nameOf={nameOf} corner={<><button type="button" className="bt-close" aria-label="Đóng và về bản đồ" onClick={goBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button><button type="button" className="bt-log-fab" aria-label={`Nhật ký trận${unread ? `, ${unread} mới` : ''}`} onClick={() => { setLogOpen(true); setLogSeen(b.log.length) }}><span aria-hidden="true">📜</span>{unread > 0 && <b>{unread > 99 ? '99+' : unread}</b>}</button></>}>
+      }} previews={previews} picked={pickedKey} stacked={stacked} fx={{ beats: b.beats, clock: b.clock, reduced, playing: b.phase === 'playing', arena, locate, positions, persistent }} nameOf={nameOf} corner={<><button type="button" className="bt-close" aria-label="Đóng và về bản đồ" onClick={goBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button><button type="button" className="bt-log-fab" aria-label={`Nhật ký trận${unread ? `, ${unread} mới` : ''}`} onClick={() => { setLogOpen(true); setLogSeen(b.log.length) }}><span aria-hidden="true">📜</span>{unread > 0 && <b>{unread > 99 ? '99+' : unread}</b>}</button></>}>
         {rosters}
         <MoveBanner banners={banners} playing={b.phase === 'playing'} turnKey={b.turnKey} />
       </Field>

@@ -142,10 +142,12 @@ export function createPost(THREE, stage) {
           postPasses++
         }
       }
+      const cssW = stage.size?.cssW || width
+      const cssH = stage.size?.cssH || height
       const s0 = fx?.shock?.[0]
-      compMat.uniforms.uShock.value = s0 ? [s0.at.x / width, 1 - s0.at.y / height, (s0.r / Math.max(width, height)) * (s0.t ?? 0.5), 1 - (s0.t ?? 0)] : [0, 0, 0, 0]
+      compMat.uniforms.uShock.value = s0 ? [s0.at.x / cssW, 1 - s0.at.y / cssH, (s0.r / Math.max(cssW, cssH)) * (s0.t ?? 0.5), 1 - (s0.t ?? 0)] : [0, 0, 0, 0]
       const h0 = fx?.heat?.[0]
-      compMat.uniforms.uHeat.value = h0 ? [h0.at.x / width, 1 - h0.at.y / height, h0.r / Math.max(width, height), h0.t ?? 0] : [0, 0, 0, 0]
+      compMat.uniforms.uHeat.value = h0 ? [h0.at.x / cssW, 1 - h0.at.y / cssH, h0.r / Math.max(cssW, cssH), h0.t ?? 0] : [0, 0, 0, 0]
       compMat.uniforms.uScene.value = sceneRT.texture
       compMat.uniforms.uBloom.value = (quality === 'high' ? ups[0] : mips[0]).texture
       compMat.uniforms.uBloomStrength.value = quality === 'high' ? (fx?.bloom?.strength ?? 0.6) : 0

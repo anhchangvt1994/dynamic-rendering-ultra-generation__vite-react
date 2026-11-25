@@ -66,7 +66,7 @@ export function createStage({ THREE, under, over, dpr = 1, quality = 'high', atl
       })
       const layers = currentQuality === 'low' ? ['over'] : ['under', 'over']
       for (const layer of layers) {
-        const at = active.filter((j) => currentQuality === 'low' ? j.layer === 'over' : j.layer === layer)
+        const at = active.filter((j) => currentQuality === 'low' ? true : j.layer === layer)
         const scene = scenes[layer]
         scene.userData.jobs = at
         scene.userData.beatTime = beatTime
@@ -100,6 +100,7 @@ export function createStage({ THREE, under, over, dpr = 1, quality = 'high', atl
       post?.dispose?.()
       post = null
       renderer.dispose()
+      renderer.forceContextLoss?.()
       contexts.under.clearRect(0, 0, under.width, under.height)
       contexts.over.clearRect(0, 0, over.width, over.height)
     },

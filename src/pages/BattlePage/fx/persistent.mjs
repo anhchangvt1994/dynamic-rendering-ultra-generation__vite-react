@@ -219,6 +219,10 @@ export function persistentJobs(state, trans = [], { quality = 'high', reduced = 
     if (!d) continue
     const spec = tr.kind === 'end' ? d.end : d.start
     const at = tr.uid ? pt(tr.uid) : center
+    if (reduced) {
+      jobs.push({ layer: 'over', primitive: 'glyph', t0: tr.t, t1: tr.t + 0.9, clock: 'beat', params: { frame: d.frame, at: { x: at.x, y: at.y - (at.h ?? 68) * 0.35 }, radius: 16, spin: 0, color: d.color, rings: 1, static: true, alpha: 0.95 } })
+      continue
+    }
     jobs.push({ layer: spec.layer, primitive: spec.primitive, t0: tr.t, t1: tr.t + 0.45, clock: 'beat', params: { ...spec.params, at, from: at, to: at } })
     if (tr.uid && tr.kind !== 'end' && !reduced && !BODY_KIND[tr.what]) {
       const cw = at.w ?? 68

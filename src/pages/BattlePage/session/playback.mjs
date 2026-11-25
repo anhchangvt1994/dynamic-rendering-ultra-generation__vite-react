@@ -1,4 +1,5 @@
 import { createPlayer, reducedBeats } from '../fx/player.mjs'
+import { VOLATILE_TRACKED } from '../engine/watch.mjs'
 
 /** A small UI mirror, intentionally separate from the authoritative engine state. */
 export function snapshotOf(state) {
@@ -29,6 +30,7 @@ export function applyBeatToSnapshot(input, beat) {
   if (beat.kind === 'cure' && c) {
     delete c.statuses[beat.status]
     if (beat.status === 'confusion') delete c.volatile.confusion
+    for (const [key, name] of Object.entries(VOLATILE_TRACKED)) if (name === beat.status) delete c.volatile[key]
   }
   if (beat.kind === 'faint' && c) { c.fainted = true; c.hp = 0 }
   if (beat.kind === 'field' && beat.side != null) {

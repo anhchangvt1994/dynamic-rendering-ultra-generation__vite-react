@@ -6,6 +6,22 @@ import { boostJobs, healJobs, numbersOf, swapJobs, tickJobs } from './statFx.mjs
 
 const REDUCED_IMPACT = 0.2
 
+/** Reduced motion: a still glyph marks the change for the beat instead of particles, spinning floors or flying ribbons. */
+export function stillMarks(jobs) {
+  const seen = new Set()
+  const out = []
+  for (const j of jobs) {
+    const p = j.params ?? {}
+    const at = p.at ?? p.to ?? p.from
+    if (!at) continue
+    const key = `${j.t0}:${Math.round(at.x)}:${Math.round(at.y)}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({ layer: 'over', primitive: 'glyph', t0: j.t0, t1: Math.min(j.t1, j.t0 + 0.9), clock: 'beat', params: { frame: typeof p.frame === 'string' && p.frame !== 'chevron' ? p.frame : 'glint', at: { x: at.x, y: at.y - (at.h ?? 68) * 0.35 }, radius: 16, spin: 0, color: p.color ?? '#ffffff', rings: 1, static: true, alpha: 0.95 } })
+  }
+  return out
+}
+
 /** Resolve cell-relative set-piece sizes (wc/hc = multiples of the cell width, dy = vertical offset in cells). */
 export function sizeVfx(primitive, params, ref) {
   if (primitive !== 'vfx') return params
@@ -45,7 +61,7 @@ export function compile(beats, { positions = {}, locate = (_p) => ({ x: 320, y: 
   // Group boost beats by act so stat swaps/Haze produce flying transfer ribbons or smoke clears
   const byAct = new Map()
   for (const b of beats) if (b.kind === 'boost') { const list = byAct.get(b.act ?? 0) ?? []; list.push(b); byAct.set(b.act ?? 0, list) }
-  for (const list of byAct.values()) jobs.push(...swapJobs(list, statCtx))
+  for (const list of byAct.values()) jobs.push(...(reduced ? stillMarks(swapJobs(list, statCtx)) : swapJobs(list, statCtx)))
 
   for (const b of beats) {
     if (b.kind === 'cast') {
@@ -136,17 +152,17 @@ export function compile(beats, { positions = {}, locate = (_p) => ({ x: 320, y: 
       }
       spriteFx.push({ uid: b.target, t0: b.at, t1: b.at + 0.22, tint: mat.color, shake: reduced ? 0 : Math.min(6, shakeFor(pct)) })
     } else if (b.kind === 'boost') {
-      jobs.push(...boostJobs(b, statCtx))
+      jobs.push(...(reduced ? stillMarks(boostJobs(b, statCtx)).slice(0, 1) : boostJobs(b, statCtx)))
       if (!reduced && b.stages) {
         const up = b.stages > 0
         // buff: sprite rises and glows; drop: sprite sinks and dims
         spriteFx.push({ uid: b.uid, t0: b.at, t1: b.at + Math.max(1, b.dur ?? 1), lift: up ? -10 : 6, glow: up ? '#ffffff' : null, dim: !up })
       }
     } else if (b.kind === 'heal') {
-      jobs.push(...healJobs(b, statCtx))
+      jobs.push(...(reduced ? stillMarks(healJobs(b, statCtx)).slice(0, 1) : healJobs(b, statCtx)))
       if (!reduced) spriteFx.push({ uid: b.uid, t0: b.at, t1: b.at + Math.max(1, b.dur ?? 1), glow: '#4ade80' })
     } else if (b.kind === 'tick') {
-      jobs.push(...tickJobs(b, statCtx))
+      jobs.push(...(reduced ? stillMarks(tickJobs(b, statCtx)).slice(0, 1) : tickJobs(b, statCtx)))
     }
   }
 

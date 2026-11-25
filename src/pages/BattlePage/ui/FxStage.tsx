@@ -8,6 +8,7 @@ import FloatingNumbers from './FloatingNumbers'
 import CssFx from './CssFx'
 import { applyCamera, applySprites } from './fxApply'
 import { createGovernor } from '../fx/quality.mjs'
+import { persistentJobs as buildPersistent } from '../fx/persistent.mjs'
 import { preloadRecipes } from '../fx/recipes/index.mjs'
 
 type Props = {
@@ -18,14 +19,14 @@ type Props = {
   arena: any
   locate: (p: any) => any
   positions?: Record<string, any>
-  persistentJobs?: any[]
+  persistent?: { state: any; trans: any[] }
   quality?: 'high' | 'medium' | 'low'
   timeScale?: number
   onStats?: (s: { ms: number; level: string; calls: number; geometries: number; textures: number; mode: string }) => void
 }
 
 /** One Three.js context, two 2D outputs around the DOM sprites, crisp numbers; falls back to CSS when WebGL is missing or lost. */
-export default function FxStage({ beats, clock, reduced, playing, arena, locate, positions = {}, persistentJobs = [], quality, timeScale = 1, onStats }: Props) {
+export default function FxStage({ beats, clock, reduced, playing, arena, locate, positions = {}, persistent, quality, timeScale = 1, onStats }: Props) {
   const under = useRef<HTMLCanvasElement>(null)
   const over = useRef<HTMLCanvasElement>(null)
   const stage = useRef<any>(null)
@@ -47,6 +48,10 @@ export default function FxStage({ beats, clock, reduced, playing, arena, locate,
     [beats, positions, locate, arena, effective, reduced, timeScale, layoutRev]
   )
 
+  const persistentJobs = useMemo(
+    () => (persistent ? buildPersistent(persistent.state, persistent.trans, { quality: effective, reduced, locate, positions, arena }) : []),
+    [persistent, effective, reduced, locate, positions, arena, layoutRev]
+  )
   const latest = useRef({ compiled, persistentJobs, clock, playing, quality: effective, reduced, onStats })
   latest.current = { compiled, persistentJobs, clock, playing, quality: effective, reduced, onStats }
 
@@ -62,12 +67,15 @@ export default function FxStage({ beats, clock, reduced, playing, arena, locate,
     const fieldEl = u.parentElement as HTMLElement | null
     // probe first: THREE logs a console error when it cannot get a context
     const probe = document.createElement('canvas')
-    if (!probe.getContext('webgl2') && !probe.getContext('webgl')) { setMode('css'); return }
+    const pc = (probe.getContext('webgl2') || probe.getContext('webgl')) as WebGLRenderingContext | null
+    if (!pc) { setMode('css'); return }
+    pc.getExtension('WEBGL_lose_context')?.loseContext()
     try {
       current = createStage({ THREE, under: u, over: o, dpr: ratio, quality: latest.current.quality })
       registerDefaultPrimitives(current, THREE)
       stage.current = current
     } catch {
+      try { current?.dispose() } catch { /* nothing to free */ }
       setMode('css')
       return
     }
@@ -94,9 +102,11 @@ export default function FxStage({ beats, clock, reduced, playing, arena, locate,
     }
     void loadAtlas(THREE, '/fx/atlas.webp').then((atlas) => { if (live) current.setAtlas(atlas) }).catch(() => {})
     const resize = () => {
-      const r = fieldEl?.getBoundingClientRect()
-      if (r && r.width > 0 && r.height > 0) {
-        current.resize(r.width, r.height)
+      // offsetWidth ignores the camera's zoom transform
+      const w = fieldEl?.offsetWidth ?? 0
+      const h = fieldEl?.offsetHeight ?? 0
+      if (w > 0 && h > 0) {
+        current.resize(w, h)
         setLayoutRev((n) => n + 1)
       }
     }
@@ -112,6 +122,7 @@ export default function FxStage({ beats, clock, reduced, playing, arena, locate,
       const now = performance.now()
       const p = latest.current
       if (paused.current || document.hidden) { last = now; raf = requestAnimationFrame(frame); return }
+      try {
       gov.sample(now - last)
       const ms = now - last
       last = now
@@ -128,6 +139,11 @@ export default function FxStage({ beats, clock, reduced, playing, arena, locate,
         lastStat = now
         const info = current.renderer.info
         p.onStats({ ms, level: gov.level(), calls: info.render.calls, geometries: info.memory.geometries, textures: info.memory.textures, mode: 'gpu' })
+      }
+      } catch {
+        live = false
+        setMode('css')
+        return
       }
       raf = requestAnimationFrame(frame)
     }

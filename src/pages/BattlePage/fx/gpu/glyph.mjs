@@ -22,7 +22,7 @@ const FULL_UV = { u0: 0, v0: 0, u1: 1, v1: 1 }
 
 /** Rotating magic circles, rune rings, and stamped stat emblems (1 draw call per layer). */
 export function createGlyph(THREE, stage) {
-  const make = (scene) => createQuadPool(THREE, scene, 128, FRAG, {
+  const make = (scene) => createQuadPool(THREE, scene, 256, FRAG, {
     uniforms: { uAtlas: { value: stage.atlas?.texture ?? null }, uHasAtlas: { value: stage.atlas?.texture ? 1 : 0 } },
     blending: THREE.AdditiveBlending,
   })
