@@ -120,7 +120,7 @@ export function applyBoosts(state, target, boosts, events, source = null) {
     const stages = next - target.boosts[stat]
     if (stages === 0) continue
     target.boosts[stat] = next
-    events.push({ t: 'boost', uid: target.uid, stat, stages, factor: boostFactor(stat, next), source: resolveSource({}, src('move', 'boost')) })
+    events.push({ t: 'boost', uid: target.uid, stat, stages, factor: boostFactor(stat, next), source: resolveSource({}, null) })
     if (stages < 0) runHook(state, 'onStatDrop', { source, stat, stages, events }, [[target, 'self']])
   }
 }

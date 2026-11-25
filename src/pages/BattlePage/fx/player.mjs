@@ -12,16 +12,18 @@ export function reducedBeats(beats) {
  * clock for that long, so everything after it is delayed by exactly that much. `skip()` returns the beats that had
  * not started yet (their effects must still be applied) and finishes the turn.
  */
-export function createPlayer(input, { reduced = false } = {}) {
-  const beats = (reduced ? reducedBeats(input) : input).slice().sort((a, b) => a.at - b.at)
+export function createPlayer(input, { reduced = false, timeScale = 1 } = {}) {
+  const scaled = timeScale >= 4 ? input.filter((b) => b.kind !== 'cast') : input
+  const beats = (reduced ? reducedBeats(scaled) : scaled).slice().sort((a, b) => a.at - b.at)
   const total = totalDuration(beats)
+  const rate = Math.max(0.25, timeScale)
   let clock = 0
   let freeze = 0
   let idx = 0
   return {
     update(dt) {
       const started = []
-      let left = Math.max(0, dt)
+      let left = Math.max(0, dt) * rate
       while (left > 1e-9) {
         if (freeze > 0) {
           const use = Math.min(freeze, left)

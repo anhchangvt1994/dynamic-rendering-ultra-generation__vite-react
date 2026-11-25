@@ -499,6 +499,17 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
     box-shadow: 0 5px 0 var(--ink);
     isolation: isolate;
   }
+  .bt-fx-under,
+  .bt-fx-over {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .bt-fx-under { z-index: 8; }
+  .bt-cell { z-index: 1; }
+  .bt-fx-over { z-index: 22; }
   .bt-net {
     position: absolute;
     left: 50%;
@@ -5696,5 +5707,44 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* S3: floating numbers overlay */
+  .bt-fnums {
+    position: absolute;
+    inset: 0;
+    z-index: 26;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .bt-fnum {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    white-space: nowrap;
+    font-weight: 900;
+    text-shadow: 0 2px 0 #111827, 0 0 6px rgba(0, 0, 0, 0.55);
+    color: #fff;
+  }
+  .bt-fnum[data-size='sm'] b { font-size: 16px; }
+  .bt-fnum[data-size='md'] b { font-size: 22px; }
+  .bt-fnum[data-size='lg'] b { font-size: 30px; }
+  .bt-fnum[data-tone='crit'] b { color: #fde047; }
+  .bt-fnum[data-tone='super'] b { color: #fb923c; }
+  .bt-fnum[data-tone='dmg'] b { color: #f87171; }
+  .bt-fnum[data-tone='indirect'] b { color: #fca5a5; }
+  .bt-fnum[data-tone='heal'] b, .bt-fnum[data-tone='up'] b { color: #4ade80; }
+  .bt-fnum[data-tone='down'] b { color: #fbbf24; }
+  .bt-fnum[data-tone='miss'] b { color: #e2e8f0; }
+  .bt-fnum small {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.78);
+    color: #f8fafc;
+    text-shadow: none;
   }
 `

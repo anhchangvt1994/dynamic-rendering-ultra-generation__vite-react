@@ -1,5 +1,6 @@
 import Layout from 'Layout'
 import NotFoundPage from 'pages/NotFoundPage'
+import { lazy, Suspense } from 'react'
 import { Navigate, RouteObject, useLocation } from 'react-router'
 import { ServerStore } from 'store/ServerStore'
 import { LoadingInfoProvider } from './context/LoadingInfoContext'
@@ -13,6 +14,7 @@ import RouterValidation from './utils/RouterValidation'
 import ServerRouterHandler from './utils/ServerRouterHandler'
 
 ServerStore.init()
+const FxLabLazy = import.meta.env.DEV ? lazy(() => import('pages/BattlePage/lab/FxLab')) : null
 
 // the quiz's first address: shared links (?gen=1&mode=hard) keep working
 function QuizMoved() {
@@ -111,6 +113,15 @@ const routes: RouteObjectCustomize[] = defineRoute([
         element: <ROUTE_MODULES.battle.Route />,
         id: 'BattlePage',
       }, // Battle Page
+      ...(FxLabLazy
+        ? [
+            {
+              path: 'doi-khang/fx-lab',
+              element: <Suspense fallback={null}><FxLabLazy /></Suspense>,
+              id: 'BattleFxLab',
+            },
+          ]
+        : []),
       {
         // the individuals a player got from amber: /pokemon-cua-toi, /pokemon-cua-toi/:id
         path: 'pokemon-cua-toi/:id?',

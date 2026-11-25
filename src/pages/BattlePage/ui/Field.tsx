@@ -5,10 +5,11 @@ import Fitted from './Fitted'
 import { displayTrackOf, phoneRowOf, phoneTrackOf, slotOf } from './fieldView.mjs'
 import CellBars, { cellSummary } from './CellBars'
 import { fieldEffects } from './fieldView.mjs'
+import FxStage from './FxStage'
 
-const Mon = memo(function Mon({ species, side, name, down, stepMotion }: { species: number; side: 0 | 1; name: string; down: boolean; stepMotion?: { dx: number; dy: number; active: boolean } }) {
+const Mon = memo(function Mon({ uid, species, side, name, down, stepMotion }: { uid: string; species: number; side: 0 | 1; name: string; down: boolean; stepMotion?: { dx: number; dy: number; active: boolean } }) {
   return (
-    <div className="bt-mon" data-down={down} data-side={side} data-stepping={stepMotion?.active} style={stepMotion ? { '--step-x': `${stepMotion.active ? stepMotion.dx : 0}px`, '--step-y': `${stepMotion.active ? stepMotion.dy : 0}px` } as CSSProperties : undefined}>
+    <div className="bt-mon" data-uid={uid} data-down={down} data-side={side} data-stepping={stepMotion?.active} style={stepMotion ? { '--step-x': `${stepMotion.active ? stepMotion.dx : 0}px`, '--step-y': `${stepMotion.active ? stepMotion.dy : 0}px` } as CSSProperties : undefined}>
       <Fitted chain={cellChain(species)} alt={name} fill={0.92} anchor="feet" flip={side === 0} fallback={name} />
     </div>
   )
@@ -53,7 +54,7 @@ function FieldFx({ state }: { state: any }) {
 }
 
 /** Two 3×3 fields facing each other across the net; the effects canvas and stickers go in as children. */
-export default function Field({ state, display, cells, selected, targeted, ordered, stepMotion = {}, anims = {}, surface, onCell, nameOf, corner, children, previews = null, picked = null, stacked = false }: {
+export default function Field({ state, display, cells, selected, targeted, ordered, stepMotion = {}, anims = {}, surface, onCell, nameOf, corner, children, previews = null, picked = null, stacked = false, fx = null }: {
   state: any
   display: any
   cells: any[]
@@ -72,6 +73,7 @@ export default function Field({ state, display, cells, selected, targeted, order
   previews?: Map<string, any> | null
   picked?: string | null
   stacked?: boolean
+  fx?: { beats: any[]; clock: () => number; reduced: boolean; playing: boolean; arena: any; locate: (p: any) => any; positions?: Record<string, any>; persistentJobs?: any[]; quality?: 'high' | 'medium' | 'low'; timeScale?: number } | null
 }) {
   const byUid = new Map<string, any>(state.sides.flatMap((s: any) => s.team).map((c: any) => [c.uid, c]))
   const at = occupants(display) as Record<string, string>
@@ -113,7 +115,7 @@ export default function Field({ state, display, cells, selected, targeted, order
           <i className="bt-wx" aria-hidden="true" />
           <span className="bt-fx" aria-hidden="true"><b /><b /><b /></span>
           {pv && <CellBars p={pv} stacked={stacked} />}
-          {c && <Mon species={c.species} side={side as 0 | 1} name={nameOf(c.species, c)} down={display.fainted[uid]} stepMotion={stepMotion[uid]} /> }
+          {c && <Mon uid={uid} species={c.species} side={side as 0 | 1} name={nameOf(c.species, c)} down={display.fainted[uid]} stepMotion={stepMotion[uid]} /> }
         </button>
       )
     }
@@ -121,6 +123,7 @@ export default function Field({ state, display, cells, selected, targeted, order
   return (
     <div className="bt-field-wrap">
       <div className="bt-field" data-surface={surface} role="group" aria-label="Hai sân đấu 3 hàng, 3 cột, mỗi đội một bên của lưới">
+        {fx && <FxStage {...fx} />}
         {out}
         <div className="bt-net" aria-hidden="true"><Ball /></div>
         <FieldFx state={state} />

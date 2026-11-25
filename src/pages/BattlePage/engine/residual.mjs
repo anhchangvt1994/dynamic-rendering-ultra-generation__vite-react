@@ -6,6 +6,7 @@ import { allActive } from './state.mjs'
 import { hasStatus } from './statuses.mjs'
 import { cureStatus } from './effects.mjs'
 import { tickLingering } from './lingering.mjs'
+import { src, withSource } from './source.mjs'
 
 const SAND_PROOF = ['rock', 'ground', 'steel']
 
@@ -44,7 +45,7 @@ export function endOfTurn(state, events) {
   each((c) => {
     if (c.volatile.nightmare) { if (hasStatus(c, 'slp')) chip(state, c, c.maxHp / 4, events, 'nightmare'); else delete c.volatile.nightmare }
     const locker = c.volatile.octolock && allActive(state).find((m) => m.uid === c.volatile.octolock)
-    if (locker) applyBoosts(state, c, { def: -1, spd: -1 }, events)
+    if (locker) withSource(src('move', 'octolock'), () => applyBoosts(state, c, { def: -1, spd: -1 }, events))
     else if (c.volatile.octolock) delete c.volatile.octolock
   })
   each((c) => {

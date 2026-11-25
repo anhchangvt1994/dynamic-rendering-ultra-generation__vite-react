@@ -7,7 +7,6 @@ const css = readFileSync(new URL('../styles.tsx', import.meta.url), 'utf8')
 const field = readFileSync(new URL('./Field.tsx', import.meta.url), 'utf8')
 const sheet = readFileSync(new URL('./GameSheet.tsx', import.meta.url), 'utf8')
 const fx = readFileSync(new URL('./FxCanvas.tsx', import.meta.url), 'utf8')
-const attack = readFileSync(new URL('./AttackFx.tsx', import.meta.url), 'utf8')
 
 test('desktop allocates side gutters, both courts, and a center net track', () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5].map(displayTrackOf), [1, 2, 3, 5, 6, 7])
@@ -31,11 +30,15 @@ test('cell buttons stay square and use fixed desktop/phone grid cells', () => {
   assert.match(mobileCell, /grid-column:\s*var\(--mc\)[^}]*grid-row:\s*var\(--mr\)[^}]*width:\s*var\(--cell\)[^}]*height:\s*var\(--cell\)[^}]*aspect-ratio:\s*1/s)
 })
 
-test('canvas overlays do not become implicit BattleStyle grid rows', () => {
-  assert.match(sheet, /<FxCanvas[^>]*className="bt-fx-canvas"/)
-  assert.match(sheet, /<AttackFx[^>]*className="bt-attack-canvas"/)
-  for (const source of [fx, attack]) assert.match(source, /className=\{[^}]*className/)
-  assert.match(css, /\.bt-fx-canvas,\s*\.bt-attack-canvas\s*\{[^}]*position:\s*absolute/s)
+test('S3 GPU canvases mount in Field and stay absolute, under/over sprites', () => {
+  const stage = readFileSync(new URL('./FxStage.tsx', import.meta.url), 'utf8')
+  assert.match(field, /<FxStage \{\.\.\.fx\} \/>/)
+  assert.match(stage, /className="bt-fx-under"/)
+  assert.match(stage, /className="bt-fx-over"/)
+  assert.match(css, /\.bt-fx-under,\s*\.bt-fx-over\s*\{[^}]*position:\s*absolute/s)
+  assert.match(css, /\.bt-fx-under\s*\{[^}]*z-index:\s*8/s)
+  assert.match(css, /\.bt-cell\s*\{[^}]*z-index:\s*1/s)
+  assert.match(css, /\.bt-fx-over\s*\{[^}]*z-index:\s*22/s)
 })
 
 test('children such as roster and close button stay inside the board grid', () => {

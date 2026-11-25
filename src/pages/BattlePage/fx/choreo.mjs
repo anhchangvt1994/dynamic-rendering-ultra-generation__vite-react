@@ -7,7 +7,7 @@ import { sourceLabel } from './sourceLabel.mjs'
 export const MAX_TURN_SECONDS = 12
 
 /** Events that carry no picture of their own. */
-export const IGNORED = new Set(['turnEnd', 'energy', 'unsupported', 'needReplacement', 'residual'])
+export const IGNORED = new Set(['turnEnd', 'energy', 'unsupported', 'needReplacement', 'residual', 'volatileEnd', 'fieldEnd', 'statShare'])
 /** Everything the engine can emit that choreo turns into beats. */
 export const HANDLED = new Set([
   'turn', 'step', 'move', 'miss', 'damage', 'status', 'cure', 'boost', 'heal', 'faint', 'weather', 'weatherEnd', 'terrain', 'terrainEnd',
@@ -31,7 +31,7 @@ const BLOCKED = {
 const SELF_HIT = { confusion: 'rối loạn', flinch: 'choáng' }
 const MISS = { accuracy: 'Trượt!', dodged: 'Trượt vì đã né sang bên!', outOfReach: 'Ngoài tầm từ đầu lượt — phải tiến lên trước!', protect: 'Bị chặn lại!', ohko: 'Không thể trúng!', terrain: 'Sân tâm linh chặn đòn ưu tiên!', noTarget: 'Không có mục tiêu!' }
 
-const T = { cast: 0.5, text: 0.9, step: 0.35, lead: 0.16, impact: 0.55, faint: 0.8, status: 0.7, tick: 0.45, gap: 0.12 }
+const T = { cast: 0.6, text: 1.1, step: 0.35, lead: 0.16, impact: 0.75, faint: 0.8, status: 1.1, tick: 0.6, gap: 0.12 }
 
 /** The Vietnamese line for one event (null when it needs no words). */
 // Effects as Bulbapedia / the games state them (Gen 9)
@@ -187,17 +187,22 @@ export function beatsFromEvents(events, ctx = {}) {
       }
       case 'damage': {
         if (e.cause) {
-          push({ at: t, dur: T.tick, kind: 'tick', uid: e.uid, hp: { uid: e.uid, delta: -e.amount }, cause: e.cause, shake: 1 })
+          push({ at: t, dur: T.tick, kind: 'tick', uid: e.uid, hp: { uid: e.uid, delta: -e.amount }, cause: e.cause, source: e.source ?? null, shake: 1 })
           t += T.tick
           break
         }
         travel(e.uid)
         const fx = cur?.fx
         const crit = Boolean(e.crit)
+        const maxHp = ctx.maxHp?.[e.uid] ?? 100
+        const pct = Math.min(100, Math.round((100 * e.amount) / Math.max(1, maxHp)))
+        const superEffective = (e.effectiveness ?? 1) >= 2
+        const resisted = (e.effectiveness ?? 1) > 0 && (e.effectiveness ?? 1) < 1
         push({
-          at: t, dur: T.impact, kind: 'impact', uid: e.by, target: e.uid, fx: fx?.impact ?? null, palette: fx?.palette ?? ramp('#ffffff'), type: fx?.type,
-          cell: at(e.uid), hp: { uid: e.uid, delta: -e.amount }, crit, effectiveness: e.effectiveness,
-          shake: crit ? 5 : e.effectiveness >= 2 ? 3 : 2, hitStop: crit ? 0.14 : 0.08, flash: crit ? 1 : 0.6,
+          at: t, dur: T.impact, kind: 'impact', uid: e.by, target: e.uid, move: cur?.move?.id ?? null, fx: fx?.impact ?? null, palette: fx?.palette ?? ramp('#ffffff'), type: fx?.type,
+          cell: at(e.uid), hp: { uid: e.uid, delta: -e.amount }, pct, crit, effectiveness: e.effectiveness, superEffective, resisted,
+          pierce: e.reason === 'pierce', shield: e.shield ?? null, source: e.source ?? null,
+          shake: crit ? 5 : superEffective ? 3 : 2, hitStop: crit ? 0.14 : superEffective ? 0.1 : 0.08, flash: crit ? 1 : 0.6,
         })
         t += T.impact
         if (crit) push({ at: t - T.impact, dur: T.text, kind: 'text', text: 'Chí mạng!' })
@@ -217,12 +222,12 @@ export function beatsFromEvents(events, ctx = {}) {
         }
         if (cur) cur.failed = true
         if (cur && cur.uid === e.uid && e.reason !== 'outOfReach' && e.reason !== 'noTarget') travel(e.target, ['accuracy', 'dodged', 'ohko'].includes(e.reason))
-        push({ at: t, dur: T.text, kind: 'miss', uid: e.uid, target: e.target, reason: e.reason, text: textFor(e, ctx), dir: e.reason === 'dodged' ? 'side' : null })
+        push({ at: t, dur: T.text, kind: 'miss', uid: e.uid, target: e.target, reason: e.reason, chance: e.chance ?? null, text: textFor(e, ctx), dir: e.reason === 'dodged' ? 'side' : null })
         t += 0.5
         break
       case 'heal':
         if (cur) cur.shown = true
-        push({ at: t, dur: T.status, kind: 'heal', uid: e.uid, fx: { id: HEAL_FX, dur: 0.9, anchor: 'self' }, hp: { uid: e.uid, delta: e.amount }, cell: at(e.uid) })
+        push({ at: t, dur: T.status, kind: 'heal', uid: e.uid, fx: { id: HEAL_FX, dur: 0.9, anchor: 'self' }, hp: { uid: e.uid, delta: e.amount }, source: e.source ?? null, cell: at(e.uid) })
         say(e)
         t += T.status
         break
@@ -240,7 +245,7 @@ export function beatsFromEvents(events, ctx = {}) {
       case 'boost':
         if (cur) cur.shown = true
         travel(e.uid)
-        push({ at: t, dur: T.status, kind: 'boost', uid: e.uid, stat: e.stat, stages: e.stages, fx: { id: e.stages > 0 ? BOOST_FX.up : BOOST_FX.down, dur: 0.9, anchor: 'self' }, cell: at(e.uid) })
+        push({ at: t, dur: T.status, kind: 'boost', uid: e.uid, stat: e.stat, stages: e.stages, factor: e.factor ?? null, source: e.source ?? null, fx: { id: e.stages > 0 ? BOOST_FX.up : BOOST_FX.down, dur: 0.9, anchor: 'self' }, cell: at(e.uid) })
         say(e)
         t += T.status
         break

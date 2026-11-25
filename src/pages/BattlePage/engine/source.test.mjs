@@ -77,3 +77,26 @@ test('a boost reports the real multiplier: +1 attack is ×1.5, −1 evasion ×0.
   assert.equal(b.factor, 2)
   assert.deepEqual(b.source, { kind: 'move', id: 'swords-dance' })
 })
+
+import { isSpecificSource } from './source.mjs'
+test('isSpecificSource rejects generic sources', () => {
+  assert.equal(isSpecificSource({ kind: 'move', id: 'boost' }), false)
+  assert.equal(isSpecificSource({ kind: 'move', id: 'swords-dance' }), true)
+  assert.equal(isSpecificSource({ kind: 'move', id: 'not-a-move' }), false)
+  assert.equal(isSpecificSource({ kind: 'terrain', id: 'grassy' }), true)
+  assert.equal(isSpecificSource({ kind: 'item', id: 'leftovers' }), true)
+  assert.equal(isSpecificSource(null), false)
+})
+test('no event of any move uses a generic source', () => {
+  const generic = new Set()
+  const WATCHED = new Set([...TRACKED, 'volatileEnd', 'statShare'])
+  for (const id of Object.keys(MOVES)) {
+    for (const [seed, mode] of [[1, '1v1'], [2, '2v2']]) {
+      for (const e of play(id, seed, mode)) {
+        if (!WATCHED.has(e.t)) continue
+        if (!isSpecificSource(e.source)) generic.add(`${id}: ${e.t} ${JSON.stringify(e.source)}`)
+      }
+    }
+  }
+  assert.deepEqual([...generic].slice(0, 30), [])
+})

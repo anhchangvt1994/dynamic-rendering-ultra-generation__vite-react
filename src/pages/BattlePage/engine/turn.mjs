@@ -6,6 +6,7 @@ import { canSwitch, restrictMoves } from './lingering.mjs'
 import { applyPath, cellAfterPath, legalMoves, legalPaths, normalizePath } from './grid.mjs'
 import { gate } from './gate.mjs'
 import { freezeTiers, pathCost, stepCost } from './mobility.mjs'
+import { report, watch } from './watch.mjs'
 import { getMove, movePriority, STRUGGLE, useMove } from './move.mjs'
 import { endOfTurn } from './residual.mjs'
 import { orderActions } from './order.mjs'
@@ -222,7 +223,10 @@ export function stepMut(state, commands) {
     const c = findCombatant(state, a.uid)
     if (c.fainted || !state.sides[c.side].active.includes(c.uid)) continue
     if (a.phase === -1) {
+      const w0 = watch(state)
+      const s0 = events.length
       swapOut(state, c.uid, a.switch, events)
+      report(state, w0, events, s0)
     } else {
       const can = gate(state, c, { path: a.path, use: a.use }, events)
       if (can.step && a.path.length) applyPath(state, c, a.path, events)
@@ -236,7 +240,10 @@ export function stepMut(state, commands) {
   }
   if (!state.over) {
     events.push({ t: 'residual', turn: state.turn })
+    const w1 = watch(state)
+    const s1 = events.length
     endOfTurn(state, events)
+    report(state, w1, events, s1)
     for (const c of allActive(state)) {
       delete c.volatile.protect
       delete c.volatile.protectKind

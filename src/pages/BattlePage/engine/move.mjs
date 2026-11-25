@@ -13,6 +13,7 @@ import { chance, nextInt } from './rng.mjs'
 import { flinch } from './gate.mjs'
 import { behindInLane, pierceFactor } from './pierce.mjs'
 import { boostFactor, currentSource, src, withSource } from './source.mjs'
+import { report, watch } from './watch.mjs'
 import { activeOf, findCombatant } from './state.mjs'
 import { SPECIAL } from './special.mjs'
 import { guardBlocks, sideBag } from './lingering.mjs'
@@ -228,7 +229,13 @@ function protect(state, user, events) {
 
 /** One Pokémon uses one move. Everything that happens is pushed to `events`; the state is changed in place. */
 export function useMove(state, user, moveId, targetUid, events, opts = {}) {
-  return withSource(src('move', moveId), () => useMoveInner(state, user, moveId, targetUid, events, opts))
+  return withSource(src('move', moveId), () => {
+    const before = watch(state)
+    const start = events.length
+    const out = useMoveInner(state, user, moveId, targetUid, events, opts)
+    report(state, before, events, start)
+    return out
+  })
 }
 function useMoveInner(state, user, moveId, targetUid, events, opts) {
   if (user.fainted) return
