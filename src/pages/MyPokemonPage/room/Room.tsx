@@ -42,7 +42,8 @@ import { spriteFor } from './sprite.mjs'
 import EvolveSatellite from '../evolution/EvolveSatellite'
 import { useEvolution } from '../evolution/useEvolution'
 import { useBuild } from '../build/useBuild'
-import { evGrantAllowed, ROOM_TRAIN, roomTrainBlocked } from '../build/training.mjs'
+import { evGrantAllowed, ROOM_TRAIN } from '../build/training.mjs'
+import { trainView } from './trainView.mjs'
 import { dockGesture, sheetDragClose } from './dockGesture.mjs'
 import { RoomStyle } from './styles'
 import { useReducedMotion } from './useMedia'
@@ -246,15 +247,7 @@ export default function Room({
   const dishCount = counts
     ? Object.values(counts).reduce((sum, n) => sum + Math.max(0, n), 0)
     : undefined
-  const TRAIN_WHY: Record<string, string> = {
-    train_daily_limit: `Hôm nay đã tập đủ ${ROOM_TRAIN.dailyLimit} buổi`,
-    too_hungry: 'Đói quá — hãy cho ăn trước khi tập',
-    too_dirty: 'Cần tắm rửa trước khi tập',
-    too_tired: 'Cần vuốt ve cho vui hơn trước khi tập',
-  }
-  const trainedToday = buildApi.build?.trainedToday ?? 0
-  const trainLimit = buildApi.build?.trainDailyLimit ?? ROOM_TRAIN.dailyLimit
-  const trainBlockCode = needs ? roomTrainBlocked(needs, trainedToday) : null
+  const train = trainView({ status: buildApi.status, build: buildApi.build, needs })
   const [trainMsg, setTrainMsg] = useState<string | null>(null)
   const [pickingStat, setPickingStat] = useState(false)
   useEffect(() => {
@@ -266,7 +259,7 @@ export default function Room({
     ? {
         feed: blockedReason(state, 'feed', now, dishCount),
         bathe: blockedReason(state, 'bathe', now),
-        train: buildApi.status === 'unavailable' ? 'Đăng nhập để tập luyện' : buildApi.status !== 'ready' ? 'Đang tải chỉ số…' : trainBlockCode ? TRAIN_WHY[trainBlockCode] : null,
+        train: train.reason,
       }
     : null
   const trainBlockedReason = blocked?.train ?? null
@@ -642,7 +635,7 @@ export default function Room({
           urgent={urgent}
           busy={care.busy || buildApi.busy}
           trainOpen={pickingStat}
-          trainLabel={`Tập (${Math.max(0, trainLimit - trainedToday)}/${trainLimit})`}
+          trainLabel={train.label}
           onFeed={() => setFeeding(true)}
           onTrain={() => {
             setTrainMsg(null)
