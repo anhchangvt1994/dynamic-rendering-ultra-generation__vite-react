@@ -314,6 +314,32 @@ export const MapStyle = styled.div`
     color: #1f6a4d;
     background: #c9f5df;
   }
+  .mp-auto-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .mp-auto-spd {
+    display: inline-flex;
+    gap: 3px;
+  }
+  .mp-auto-pill {
+    font: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    padding: 4px 8px;
+    border-radius: 999px;
+    border: 2px solid var(--ink);
+    background: #fffdf5;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .mp-auto-pill[data-on='true'] {
+    background: #22c55e;
+    color: #fff;
+  }
   .mp-battle:disabled:not([aria-busy='true']) {
     cursor: not-allowed;
     filter: grayscale(0.8);

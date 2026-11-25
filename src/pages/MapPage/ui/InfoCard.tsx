@@ -9,6 +9,10 @@ import { getPokemonSprite } from 'pages/PokemonPage/navigation.mjs'
 import { useNavigate } from 'react-router'
 import { battleUrl, safeZone } from 'pages/BattlePage/route.mjs'
 import { getDefeated, issueTicket, subscribeDefeated } from 'pages/BattlePage/progress.mjs'
+import { AUTO_SPEEDS } from 'pages/BattlePage/auto/schema.mjs'
+import { loadAutoConfig, readCachedAutoConfig, saveAutoConfig } from 'pages/BattlePage/auto/store.mjs'
+import { loadPlayerTeam } from 'pages/BattlePage/loadTeam.mjs'
+import AutoSetupModal, { type AutoTeamMember } from 'pages/BattlePage/ui/AutoSetupModal'
 import { FREE, lockOf } from '../data/unlock.mjs'
 import { getSupabase } from 'app/supabase/client'
 
@@ -70,6 +74,50 @@ export default function InfoCard({ picked, owned, nameOf, npcs, artOf, onClose, 
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => setErr(null), [picked.kind, picked.id])
+  // pre-battle Auto / speed initialized synchronously from local cache (0 CLS), then synced with account defaults
+  const [autoConfig, setAutoConfig] = useState(() => readCachedAutoConfig())
+  const [autoOn, setAutoOn] = useState<boolean>(() => readCachedAutoConfig().enabled)
+  const [speed, setSpeed] = useState<1 | 2 | 4>(() => readCachedAutoConfig().speed as 1 | 2 | 4)
+  const [autoOpen, setAutoOpen] = useState(false)
+  const [autoTeam, setAutoTeam] = useState<AutoTeamMember[]>([])
+  const [autoSaving, setAutoSaving] = useState(false)
+  const [autoMsg, setAutoMsg] = useState<string | null>(null)
+  const [autoErr, setAutoErr] = useState<string | null>(null)
+  const userTouchedAuto = useRef(false)
+  useEffect(() => {
+    let live = true
+    void getSupabase().then((supabase) => loadAutoConfig({ supabase })).then((cfg) => {
+      if (!live) return
+      setAutoConfig(cfg)
+      if (!userTouchedAuto.current) { setAutoOn(cfg.enabled); setSpeed(cfg.speed as 1 | 2 | 4) }
+    }).catch(() => {})
+    return () => { live = false }
+  }, [])
+  useEffect(() => {
+    if (!autoOpen || autoTeam.length) return
+    let live = true
+    void loadPlayerTeam().then((team) => {
+      if (!live) return
+      setAutoTeam(team.map((c: any, idx: number) => ({ uid: c.uid, species: c.species, name: c.name ?? nameOf(c.species), slot: idx + 1, moves: c.moves ?? [] })))
+    }).catch(() => {})
+    return () => { live = false }
+  }, [autoOpen, autoTeam.length, nameOf])
+  const saveAutoDefault = async (next: any) => {
+    setAutoSaving(true); setAutoMsg(null); setAutoErr(null)
+    try {
+      const supabase = await getSupabase()
+      const res = await saveAutoConfig({ supabase }, next)
+      setAutoConfig(res.config)
+      setAutoOn(res.config.enabled)
+      setSpeed(res.config.speed as 1 | 2 | 4)
+      if (res.savedRemote) setAutoMsg('Đã lưu mặc định tài khoản.')
+      else setAutoErr(res.error ?? 'Đã lưu tạm trên máy (chưa đồng bộ máy chủ).')
+    } catch {
+      setAutoErr('Đã lưu tạm trên máy.')
+    } finally {
+      setAutoSaving(false)
+    }
+  }
   // the ladder: a leader opens when the one before is beaten (the server checks the same rule)
   const [beaten, setBeaten] = useState(() => getDefeated())
   useEffect(() => subscribeDefeated(() => setBeaten(getDefeated())), [])
@@ -85,7 +133,7 @@ export default function InfoCard({ picked, owned, nameOf, npcs, artOf, onClose, 
     setErr(null)
     try {
       const ticket = await issueTicket(await getSupabase(), { kind: picked.kind, id: picked.id, region, zone })
-      navigate(battleUrl({ ticket, region }))
+      navigate(battleUrl({ ticket, region, auto: autoOn, speed }))
     } catch (e: any) {
       if (e?.code === 'not_signed_in') navigate('/dang-nhap')
       else setErr(e?.message ?? 'Mất kết nối, thử lại nhé.')
@@ -126,11 +174,35 @@ export default function InfoCard({ picked, owned, nameOf, npcs, artOf, onClose, 
         <p>{d.tags.map((t) => <i key={t}>{t}</i>)}</p>
         {picked.kind !== 'gym' ? <em>Sắp có thêm</em> : null}
         {free && !lock && <i className="mp-free">Mở sẵn</i>}
+        {canBattle && !lock && (
+          <div className="mp-auto-row" role="group" aria-label="Cài đặt nhanh chế độ tự đánh">
+            <button type="button" className="mp-auto-pill" data-on={autoOn} aria-pressed={autoOn} onClick={() => { userTouchedAuto.current = true; setAutoOn((v) => !v) }}>
+              {autoOn ? '● Auto' : '○ Auto'}
+            </button>
+            <div className="mp-auto-spd">
+              {AUTO_SPEEDS.map((sp) => (
+                <button key={sp} type="button" className="mp-auto-pill" data-on={speed === sp} onClick={() => { userTouchedAuto.current = true; setSpeed(sp as 1 | 2 | 4) }}>×{sp}</button>
+              ))}
+            </div>
+            <button type="button" className="mp-auto-pill" onClick={() => { setAutoMsg(null); setAutoErr(null); setAutoOpen(true) }}>⚙ Kịch bản</button>
+          </div>
+        )}
         {canBattle && <button type="button" className="mp-battle" onClick={challenge} disabled={busy || !!lock} aria-busy={busy} aria-label={lock ? `${d.title} chưa mở khoá` : `Thách đấu với ${d.title}`}>{lock ? '🔒 Chưa mở khoá' : busy ? 'Đang chuẩn bị…' : 'Thách đấu ⚔'}</button>}
         {lock && need && <em>Cần đánh bại {need.leader} trước.</em>}
         {err && <em role="alert">{err}</em>}
       </div>
       <button type="button" className="mp-x" aria-label="Đóng" onClick={onClose}>×</button>
+      {autoOpen && (
+        <AutoSetupModal
+          config={autoConfig}
+          team={autoTeam}
+          saving={autoSaving}
+          statusMsg={autoMsg}
+          error={autoErr}
+          onSaveDefault={saveAutoDefault}
+          onClose={() => setAutoOpen(false)}
+        />
+      )}
     </aside>
   )
 }

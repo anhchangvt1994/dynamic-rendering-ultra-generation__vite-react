@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccount } from 'app/supabase/account'
+import { getSupabase } from 'app/supabase/client'
 import { useNavigate } from 'react-router'
 import { useSpeciesNames } from 'pages/MiniGamePage/useSpeciesNames'
 import { BattleStyle } from '../styles'
 import { initiative } from '../engine/preview.mjs'
 import { legalCommands } from '../engine/turn.mjs'
+import { decideAutoCommands, decideAutoReplacement } from '../engine/auto.mjs'
 import { stepCost } from '../engine/mobility.mjs'
 import { useBattle } from '../session/useBattle'
 import { displayModelOf, snapshotOf } from '../session/playback.mjs'
@@ -14,6 +16,9 @@ import { commandsForPlayer, isSelfMove, nextPath, nextToOrder, pickPathMove } fr
 import { pathTo } from './fieldView.mjs'
 import { cellPreviews } from './cellPreview.mjs'
 import { cellAfterPath } from '../engine/grid.mjs'
+import { AUTO_SPEEDS } from '../auto/schema.mjs'
+import { loadAutoConfig, readCachedAutoConfig, saveAutoConfig } from '../auto/store.mjs'
+import AutoSetupModal from './AutoSetupModal'
 import CellDetail from './CellDetail'
 import MovePad from './MovePad'
 import BattleLog from './BattleLog'
@@ -23,19 +28,36 @@ import Field from './Field'
 import BattlePopup from './BattlePopup'
 import MoveBanner from './MoveBanner'
 import { bannersOf } from '../fx/timeline.mjs'
-import { persistentJobs, persistentState, transitions } from '../fx/persistent.mjs'
+import { persistentState, transitions } from '../fx/persistent.mjs'
 import { MOVES } from '../data/battle-data.mjs'
 import { mapReturnUrl } from '../route.mjs'
 import ResultCard from './ResultCard'
 
 type Choice = { path: string[]; move: string | null; target: string | null; switch?: string | null; ok?: boolean }
+type Speed = 1 | 2 | 4
 
 /** The battle screen: two fields, side-by-side active teams, a move deck and a playback view. */
-export default function GameSheet({ encounter, seed, onResult }: { encounter: any; seed: number; onResult?: (over: { winner: 0 | 1 | 'draw'; turns: number }) => Promise<any> | void }) {
+export default function GameSheet({ encounter, seed, initialAuto = {}, onResult }: {
+  encounter: any
+  seed: number
+  initialAuto?: { enabled?: boolean; speed?: Speed }
+  onResult?: (over: { winner: 0 | 1 | 'draw'; turns: number }) => Promise<any> | void
+}) {
   const navigate = useNavigate()
   const account = useAccount()
   const speciesName = useSpeciesNames()
-  const b = useBattle(encounter, seed, (id) => speciesName(id))
+  const [autoConfig, setAutoConfig] = useState(() => readCachedAutoConfig())
+  const [autoOn, setAutoOn] = useState<boolean>(() => initialAuto.enabled ?? readCachedAutoConfig().enabled)
+  const [speed, setSpeed] = useState<Speed>(() => (initialAuto.speed ?? readCachedAutoConfig().speed ?? 1) as Speed)
+  const [autoModalOpen, setAutoModalOpen] = useState(false)
+  const [autoSaving, setAutoSaving] = useState(false)
+  const [autoMsg, setAutoMsg] = useState<string | null>(null)
+  const [autoErr, setAutoErr] = useState<string | null>(null)
+  const [autoNotice, setAutoNotice] = useState<string | null>(null)
+  const userTouchedAuto = useRef(initialAuto.enabled != null)
+  const userTouchedSpeed = useRef(initialAuto.speed != null)
+  const lastSwitchedRef = useRef<Record<number, number>>({})
+  const b = useBattle(encounter, seed, (id) => speciesName(id), { timeScale: speed })
   const [selectedUid, setSelectedUid] = useState<string | null>(null)
   const [popup, setPopup] = useState(false)
   const [commands, setCommands] = useState<Record<string, Choice>>({})
@@ -200,6 +222,71 @@ export default function GameSheet({ encounter, seed, onResult }: { encounter: an
     setCommands({})
     setPopup(false)
   }, [b.turnKey])
+  // Hydrate account Auto Battle defaults once signed in without overwriting explicit URL/user choices.
+  useEffect(() => {
+    if (account.status !== 'signed-in') return
+    let live = true
+    void getSupabase().then((supabase) => loadAutoConfig({ supabase })).then((cfg) => {
+      if (!live) return
+      setAutoConfig(cfg)
+      if (!userTouchedAuto.current) setAutoOn(cfg.enabled)
+      if (!userTouchedSpeed.current) setSpeed(cfg.speed as Speed)
+    }).catch(() => {})
+    return () => { live = false }
+  }, [account.status])
+  // Stop Auto when battle ends and clear transient notice after 2 s.
+  useEffect(() => { if (b.phase === 'over' && autoOn) setAutoOn(false) }, [b.phase, autoOn])
+  useEffect(() => {
+    if (!autoNotice) return
+    const id = window.setTimeout(() => setAutoNotice(null), 2000)
+    return () => window.clearTimeout(id)
+  }, [autoNotice])
+  // Auto turn runner: submits deterministic legal commands after a brief speed-scaled pause; cancels on any state change.
+  useEffect(() => {
+    if (!autoOn || autoModalOpen || popup || b.phase !== 'choose' || b.thinking || b.state.over) return
+    const delay = reduced ? 200 : speed === 4 ? 60 : speed === 2 ? 160 : 320
+    const id = window.setTimeout(() => {
+      const { commands: autoCmds } = decideAutoCommands(b.state, autoConfig, { lastSwitched: lastSwitchedRef.current })
+      const team = b.state.sides[0]?.team ?? []
+      for (const cmd of autoCmds) {
+        if ('switch' in cmd && cmd.switch) {
+          const slot = team.findIndex((m: any) => m.uid === cmd.uid) + 1
+          if (slot > 0) lastSwitchedRef.current[slot] = b.state.turn
+        }
+      }
+      setSkipping(false)
+      void b.choose(autoCmds)
+    }, delay)
+    return () => window.clearTimeout(id)
+  }, [autoOn, autoModalOpen, popup, b.phase, b.thinking, b.state, autoConfig, speed, reduced, b.choose])
+  // Auto replacement runner: picks fainted replacements after a brief beat so the player sees the KO.
+  useEffect(() => {
+    if (!autoOn || autoModalOpen || b.phase !== 'replace' || !b.pending.length) return
+    const delay = reduced ? 160 : Math.max(80, Math.round(350 / speed))
+    const id = window.setTimeout(() => {
+      const picks = decideAutoReplacement(b.state, b.pending, autoConfig)
+      if (picks.length) b.replace(picks)
+    }, delay)
+    return () => window.clearTimeout(id)
+  }, [autoOn, autoModalOpen, b.phase, b.pending, b.state, autoConfig, speed, reduced, b.replace])
+  const saveAutoDefault = async (next: any) => {
+    setAutoSaving(true); setAutoMsg(null); setAutoErr(null)
+    try {
+      const supabase = await getSupabase()
+      const res = await saveAutoConfig({ supabase }, next)
+      setAutoConfig(res.config)
+      if (res.savedRemote) setAutoMsg('Đã lưu mặc định tài khoản.')
+      else setAutoErr(res.error ?? 'Đã lưu tạm trên máy.')
+    } catch {
+      setAutoErr('Đã lưu tạm trên máy.')
+    } finally {
+      setAutoSaving(false)
+    }
+  }
+  const cycleSpeed = () => {
+    userTouchedSpeed.current = true
+    setSpeed((cur) => AUTO_SPEEDS[(AUTO_SPEEDS.indexOf(cur) + 1) % AUTO_SPEEDS.length] as Speed)
+  }
   const positions = useMemo(() => positionsOf(display), [display])
   const locate = useCallback((p: any) => {
     const root = rootRef.current
@@ -224,6 +311,11 @@ export default function GameSheet({ encounter, seed, onResult }: { encounter: an
   const patch = (uid: string, change: Partial<Choice>) => setCommands((s) => ({ ...s, [uid]: { ...(s[uid] ?? { path: [], move: null, target: null }), ...change, ok: false } }))
   const openFor = (uid: string) => {
     if (b.phase !== 'choose') return
+    if (autoOn) {
+      userTouchedAuto.current = true
+      setAutoOn(false)
+      setAutoNotice('Đã tạm dừng Auto')
+    }
     setSelectedUid(uid)
     const u = player.find((c: any) => c.uid === uid)
     setCommands((s) => (s[uid] ? s : { ...s, [uid]: { path: [], move: u?.moves.find((m: any) => m.energyCost <= u.energy)?.id ?? null, target: foe[0]?.uid ?? null } }))
@@ -258,10 +350,32 @@ export default function GameSheet({ encounter, seed, onResult }: { encounter: an
           const path = pathTo(view, unit.uid, cell)
           if (path) choosePath(path)
         }
-      }} previews={previews} picked={pickedKey} stacked={stacked} fx={{ beats: b.beats, clock: b.clock, reduced, playing: b.phase === 'playing', arena, locate: locateFx, positions, persistent }} nameOf={nameOf} corner={<><button type="button" className="bt-close" aria-label="Đóng và về bản đồ" onClick={goBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button><button type="button" className="bt-log-fab" aria-label={`Nhật ký trận${unread ? `, ${unread} mới` : ''}`} onClick={() => { setLogOpen(true); setLogSeen(b.log.length) }}><span aria-hidden="true">📜</span>{unread > 0 && <b>{unread > 99 ? '99+' : unread}</b>}</button></>}>
+      }} previews={previews} picked={pickedKey} stacked={stacked} fx={{ beats: b.beats, clock: b.clock, reduced, playing: b.phase === 'playing', arena, locate: locateFx, positions, persistent, timeScale: speed }} nameOf={nameOf} corner={<>
+        <div className="bt-auto-bar" role="group" aria-label="Điều khiển tự đánh và tốc độ">
+          <button type="button" className="bt-auto-btn" data-on={autoOn} aria-pressed={autoOn} onClick={() => { userTouchedAuto.current = true; setAutoOn((v) => !v); setPopup(false) }}>{autoOn ? '⏸ Auto' : '▶ Auto'}</button>
+          <button type="button" className="bt-auto-btn" data-speed={speed > 1} aria-label={`Tốc độ phát ×${speed}`} onClick={cycleSpeed}>×{speed}</button>
+          <button type="button" className="bt-auto-btn" aria-label="Cài đặt kịch bản Auto" onClick={() => { setAutoMsg(null); setAutoErr(null); setAutoModalOpen(true) }}>⚙</button>
+        </div>
+        {autoNotice && <div className="bt-auto-notice" role="status">{autoNotice}</div>}
+        <button type="button" className="bt-close" aria-label="Đóng và về bản đồ" onClick={goBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        <button type="button" className="bt-log-fab" aria-label={`Nhật ký trận${unread ? `, ${unread} mới` : ''}`} onClick={() => { setLogOpen(true); setLogSeen(b.log.length) }}><span aria-hidden="true">📜</span>{unread > 0 && <b>{unread > 99 ? '99+' : unread}</b>}</button>
+      </>}>
         {rosters}
         <MoveBanner banners={banners} playing={b.phase === 'playing'} turnKey={b.turnKey} />
       </Field>
+      {autoModalOpen && (
+        <AutoSetupModal
+          config={autoConfig}
+          team={userTeam.map((c: any, idx: number) => ({ uid: c.uid, species: c.species, name: nameOf(c.species, c), slot: idx + 1, moves: c.moves ?? [] }))}
+          inBattle
+          saving={autoSaving}
+          statusMsg={autoMsg}
+          error={autoErr}
+          onApplyBattle={(next) => { setAutoConfig(next); setAutoModalOpen(false) }}
+          onSaveDefault={saveAutoDefault}
+          onClose={() => setAutoModalOpen(false)}
+        />
+      )}
       {b.phase === 'replace' && <><div className="bt-scrim" /><div className="bt-pop" role="dialog" aria-label="Chọn Pokémon tiếp theo"><header className="bt-pop-head"><b className="bt-disp">{b.pending.length > 1 ? `Chọn Pokémon tiếp theo (${Math.min(picked.length + 1, b.pending.length)}/${b.pending.length})` : 'Chọn Pokémon tiếp theo'}</b></header><div className="bt-replace">{pending?.options?.filter((uid: string) => !picked.includes(uid)).map((uid: string) => { const c = userTeam.find((x: any) => x.uid === uid); return <button key={uid} className="bt-btn" onClick={() => pickReplacement(uid)}>{nameOf(c.species, c)} · Cấp {c.level}</button> })}</div></div></>}
       {popup && b.phase === 'choose' && unit && <>
         <BattlePopup pad={<MovePad previews={previews} here={unit.pos} picked={pickedKey} stacked={stacked} onPick={(cell) => { const path = pathTo(view, unit.uid, cell); if (path) choosePath(path) }} />} detail={<CellDetail p={previews?.get(pickedKey ?? '') ?? null} nameOf={unitName} moveId={choice.move} stacked={stacked} />} state={view} unit={unit} playerBuild={unit.side === 0 ? unit.build : null} name={nameOf(unit.species, unit)} path={choice.path} move={choice.move} targetUid={choice.target ?? foe[0]?.uid ?? null} reserves={reserves} switchTo={choice.switch ?? null} onSwitch={(uid) => patch(unit.uid, { switch: uid })} foes={foe.map((f: any) => ({ uid: f.uid, species: f.species, name: nameOf(f.species, f), hpPct: Math.max(0, (100 * (display.hp[f.uid] ?? f.hp)) / f.maxHp), fainted: Boolean(display.fainted[f.uid]) }))} selfMove={isSelfMove(legal.uses, choice.move ?? '')} legal={legal.moves} stacked={stacked} last={!nextToOrder(player, { ...commands, [unit.uid]: { ...choice, ok: true } }, unit.uid)} busy={!ready} onMove={(m) => patch(unit.uid, { move: m, switch: null })} onDir={chooseDir} onTarget={(uid) => patch(unit.uid, { target: uid })} onConfirm={confirm} onClose={() => setPopup(false)} />

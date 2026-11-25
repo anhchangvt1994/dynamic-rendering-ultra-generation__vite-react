@@ -8,7 +8,7 @@ import { REGIONS } from '../MapPage/data/regions.mjs'
 import { mapData } from '../MapPage/mapData.mjs'
 import { getCaught } from 'utils/caught.mjs'
 import { useSpeciesNames } from 'pages/MiniGamePage/useSpeciesNames'
-import { mapReturnUrl, safeZone, ticketFromUrl } from './route.mjs'
+import { autoOverridesFromUrl, mapReturnUrl, safeZone, ticketFromUrl } from './route.mjs'
 import { claimTicket, finishTicket, releaseTicket } from './progress.mjs'
 import { refreshBag } from 'pages/BagPage/bagStore'
 import { refreshShards } from 'pages/BagPage/shardStore'
@@ -80,6 +80,7 @@ export default function BattlePage() {
   if (account.status !== 'signed-in') return <BattleStyle><div className="bt-sticker bt-gate"><h2 className="bt-disp">Đăng nhập để đấu</h2><p>Chỉ số và đội hình của bạn được lấy từ tài khoản. Đăng nhập rồi quay lại từ bản đồ.</p><div className="bt-gate-row"><button className="bt-btn" onClick={() => navigate('/dang-nhap')}>Đăng nhập</button><button className="bt-btn" onClick={() => navigate(mapReturnUrl(`${location.pathname}${location.search}`))}>Về bản đồ</button></div></div></BattleStyle>
   if (problem) return <BattleStyle><div className="bt-sticker bt-gate"><h2 className="bt-disp">Chưa thể bắt đầu trận</h2><p>{problem}</p><div className="bt-gate-row"><button className="bt-btn" onClick={() => navigate(mapReturnUrl(`${location.pathname}${location.search}`))}>Về bản đồ</button></div></div></BattleStyle>
   if (!loaded) return <BattleStyle><div className="bt-veil"><div><div className="bt-ball" /><p>Đang tập hợp đội hình…</p></div></div></BattleStyle>
+  const initialAuto = autoOverridesFromUrl(location.search)
   // the server rolls the rewards of a win: the result card shows them once they arrive
-  return <GameSheet encounter={loaded} seed={loaded.seed} onResult={(over) => getSupabase().then((supabase) => finishTicket(supabase, ticket, over.winner, over.turns)).then((r: any) => { if (r?.rewards) { refreshBag(); refreshShards() } return r?.rewards ?? null })} />
+  return <GameSheet encounter={loaded} seed={loaded.seed} initialAuto={initialAuto} onResult={(over) => getSupabase().then((supabase) => finishTicket(supabase, ticket, over.winner, over.turns)).then((r: any) => { if (r?.rewards) { refreshBag(); refreshShards() } return r?.rewards ?? null })} />
 }
