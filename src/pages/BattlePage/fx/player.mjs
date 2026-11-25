@@ -16,11 +16,15 @@ export function createPlayer(input, { reduced = false, timeScale = 1 } = {}) {
   const scaled = timeScale >= 4 ? input.filter((b) => b.kind !== 'cast') : input
   const beats = (reduced ? reducedBeats(scaled) : scaled).slice().sort((a, b) => a.at - b.at)
   const total = totalDuration(beats)
-  const rate = Math.max(0.25, timeScale)
+  let rate = Math.max(0.25, timeScale)
   let clock = 0
   let freeze = 0
   let idx = 0
   return {
+    setTimeScale(next) {
+      const v = Number(next)
+      rate = Math.max(0.25, Number.isFinite(v) && v > 0 ? v : 1)
+    },
     update(dt) {
       const started = []
       let left = Math.max(0, dt) * rate

@@ -86,3 +86,15 @@ test('screen effects are deterministic and fade away', () => {
   assert.equal(flashAlpha(0.2, 0.2), 0)
   assert.ok(flashAlpha(0.1, 0.2) < 1 && flashAlpha(0.1, 0.2) > 0)
 })
+
+test('setTimeScale changes playback speed mid-turn and clamps invalid values', () => {
+  const p = createPlayer([{ at: 0, dur: 2, kind: 'impact', uid: 'a' }], { reduced: false, timeScale: 1 })
+  p.update(0.1)
+  assert.ok(Math.abs(p.time() - 0.1) < 1e-6)
+  p.setTimeScale(4)
+  p.update(0.1)
+  assert.ok(Math.abs(p.time() - 0.5) < 1e-6)
+  p.setTimeScale(0)
+  p.update(0.2)
+  assert.ok(p.time() > 0.5)
+})

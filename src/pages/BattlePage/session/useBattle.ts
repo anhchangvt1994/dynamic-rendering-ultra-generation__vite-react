@@ -14,7 +14,8 @@ type Snapshot = any
 const clone = <T,>(x: T): T => structuredClone(x)
 
 /** Engine state is authoritative. `display` advances beat-by-beat and snaps to the final state on skip. */
-export function useBattle(setup: any, seed: number, speciesName: (id: number) => string = (id) => `#${id}`) {
+export function useBattle(setup: any, seed: number, speciesName: (id: number) => string = (id) => `#${id}`, opts: { timeScale?: 1 | 2 | 4 } = {}) {
+  const timeScaleRef = useRef<number>(opts.timeScale ?? 1)
   const session = useMemo(() => createSession(setup, seed), [setup, seed])
   const level = useMemo(() => aiLevel(setup?.ai), [setup])
   const ai = useRef<ReturnType<typeof createAiClient> | null>(null)
@@ -78,7 +79,10 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
     const sideOf = (uid: string) => session.state.sides.findIndex((s: any) => s.team.some((m: any) => m.uid === uid))
     queued.current = logEntries(events, { nameOf, sideOf, turn: session.turn })
     player.current?.skip()
-    player.current = createPlayer(timeline, { reduced: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches })
+    player.current = createPlayer(timeline, {
+      reduced: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
+      timeScale: timeScaleRef.current,
+    })
     const next = { before, after: clone(session.state), display: snapshotOf(before) }
     latest.current = next
     setView(next)
@@ -98,6 +102,12 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
     }
     return pending.current.answer
   }, [session, seed, level])
+  useEffect(() => {
+    const nextRate = opts.timeScale ?? 1
+    timeScaleRef.current = nextRate
+    player.current?.setTimeScale?.(nextRate)
+  }, [opts.timeScale])
+
   useEffect(() => {
     if (phase === 'choose' && ai.current && !session.result()) void aiFor(session.turn)
   }, [phase, aiFor, session])
