@@ -1,6 +1,7 @@
 /**
- * The room's three.js scene: one quad, one shader (shader.ts). The only
- * module that imports three, so three stays in this lazy chunk.
+ * The room's three.js scene: one quad, one shader (shader.ts), on its own
+ * context (the room) or through one shared context (the battle field). The
+ * only module that imports three, so three stays in this lazy chunk.
  */
 import {
   CanvasTexture,
@@ -41,6 +42,8 @@ export type MarkLayer = {
 }
 
 export type Scene3 = {
+  /** where the context's lost and restored events arrive */
+  glCanvas: HTMLCanvasElement
   setFrame(i: number): void
   setMood(mood: string | undefined): void
   setFlip(back: boolean): void
@@ -71,21 +74,10 @@ const texture = (image: TexImageSource | HTMLCanvasElement) => {
 const vec3s = (a: Float32Array) =>
   [0, 1, 2].map((i) => new Vector3(a[i * 3], a[i * 3 + 1], a[i * 3 + 2]))
 
-/** The scene on `canvas`; throws when WebGL is not there. */
-export function startScene(
-  canvas: HTMLCanvasElement,
-  rig: Rig,
-  uniforms: Uniforms,
-  layer: MarkLayer | null
-): Scene3 {
-  const renderer = new WebGLRenderer({
-    canvas,
-    alpha: true,
-    premultipliedAlpha: true,
-    antialias: false,
-    powerPreference: 'low-power',
-  })
-  renderer.setClearColor(0x000000, 0)
+type Quad = ReturnType<typeof makeQuad>
+
+/** The rig's quad and shader, with no renderer: either scene below draws it. */
+function makeQuad(rig: Rig, uniforms: Uniforms, layer: MarkLayer | null) {
   const { json } = rig
   const sheets = rig.sheets.map((b) => texture(b))
   const eye = texture(rig.eye)
@@ -140,20 +132,20 @@ export function startScene(
   const camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
   const u = material.uniforms
   return {
-    setFrame: (i) => {
+    scene,
+    camera,
+    setFrame: (i: number) => {
       u.uFrame.value = Math.max(0, Math.min(json.frames - 1, i))
       if (marks && layer?.frame(u.uFrame.value)) marks.needsUpdate = true
     },
-    setMood: (mood) => {
+    setMood: (mood: string | undefined) => {
       u.uMood.value = MOODS[mood ?? ''] ?? 0
     },
-    setFlip: (back) => {
+    setFlip: (back: boolean) => {
       u.uFlip.value = back ? 1 : 0
     },
-    setSize: (width, height, ratio) => {
-      renderer.setPixelRatio(ratio)
-      renderer.setSize(width, height, false)
-      // the frame contained in the box, as an <img> would be
+    /** the frame contained in a width × height box, as an <img> would be */
+    fit: (width: number, height: number) => {
       const box = width / height
       const frame = json.frame.w / json.frame.h
       u.uFit.value.set(
@@ -161,15 +153,148 @@ export function startScene(
         frame > box ? box / frame : 1
       )
     },
-    render: () => renderer.render(scene, camera),
-    dispose: (keepContext = false) => {
+    dispose: () => {
       geometry.dispose()
       material.dispose()
       sheets.forEach((t) => t.dispose())
       eye.dispose()
       marks?.dispose()
+    },
+  }
+}
+
+const quadScene = (quad: Quad) => ({
+  setFrame: quad.setFrame,
+  setMood: quad.setMood,
+  setFlip: quad.setFlip,
+})
+
+/** The scene on `canvas`; throws when WebGL is not there. */
+export function startScene(
+  canvas: HTMLCanvasElement,
+  rig: Rig,
+  uniforms: Uniforms,
+  layer: MarkLayer | null
+): Scene3 {
+  const renderer = new WebGLRenderer({
+    canvas,
+    alpha: true,
+    premultipliedAlpha: true,
+    antialias: false,
+    powerPreference: 'low-power',
+  })
+  renderer.setClearColor(0x000000, 0)
+  const quad = makeQuad(rig, uniforms, layer)
+  return {
+    ...quadScene(quad),
+    glCanvas: canvas,
+    setSize: (width, height, ratio) => {
+      renderer.setPixelRatio(ratio)
+      renderer.setSize(width, height, false)
+      quad.fit(width, height)
+    },
+    render: () => renderer.render(quad.scene, quad.camera),
+    dispose: (keepContext = false) => {
+      quad.dispose()
       renderer.dispose()
       if (!keepContext) renderer.forceContextLoss()
+    },
+  }
+}
+
+/**
+ * One WebGL context for many pictures (the battle field holds up to six of
+ * the player's Pokémon, and browsers allow only a handful of contexts): each
+ * scene renders into the corner of this offscreen canvas and copies it to its
+ * own 2D canvas. It lives while a scene uses it, plus a moment, so a scene
+ * rebuilt after a lost context finds the same one.
+ */
+type Shared = {
+  renderer: WebGLRenderer
+  canvas: HTMLCanvasElement
+  users: number
+  timer: number
+}
+let shared: Shared | null = null
+const RELEASE_MS = 1000
+
+function acquireShared(): Shared {
+  if (shared) {
+    window.clearTimeout(shared.timer)
+    shared.users++
+    return shared
+  }
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 1
+  const renderer = new WebGLRenderer({
+    canvas,
+    alpha: true,
+    premultipliedAlpha: true,
+    antialias: false,
+    // copied out after each render: the buffer must still hold it
+    preserveDrawingBuffer: true,
+    powerPreference: 'low-power',
+  })
+  renderer.setClearColor(0x000000, 0)
+  renderer.setPixelRatio(1)
+  shared = { renderer, canvas, users: 1, timer: 0 }
+  return shared
+}
+
+function releaseShared(s: Shared) {
+  if (--s.users > 0) return
+  s.timer = window.setTimeout(() => {
+    if (shared !== s || s.users > 0) return
+    shared = null
+    const lost = s.renderer.getContext().isContextLost()
+    s.renderer.dispose()
+    if (!lost) s.renderer.forceContextLoss()
+  }, RELEASE_MS)
+}
+
+/** The scene drawn into `target`'s 2D context through the shared renderer; throws when WebGL or 2D is not there. */
+export function startSharedScene(
+  target: HTMLCanvasElement,
+  rig: Rig,
+  uniforms: Uniforms,
+  layer: MarkLayer | null
+): Scene3 {
+  const ctx = target.getContext('2d')
+  if (!ctx) throw new Error('no 2d context')
+  const s = acquireShared()
+  let quad: Quad
+  try {
+    quad = makeQuad(rig, uniforms, layer)
+  } catch (e) {
+    releaseShared(s)
+    throw e
+  }
+  let released = false
+  return {
+    ...quadScene(quad),
+    glCanvas: s.canvas,
+    setSize: (width, height, ratio) => {
+      target.width = Math.max(1, Math.round(width * ratio))
+      target.height = Math.max(1, Math.round(height * ratio))
+      quad.fit(width, height)
+    },
+    render: () => {
+      const { width: w, height: h } = target
+      const gl = s.renderer
+      // grow only: resizing the drawing buffer for every picture would be slow
+      if (s.canvas.width < w || s.canvas.height < h)
+        gl.setSize(Math.max(s.canvas.width, w), Math.max(s.canvas.height, h), false)
+      gl.setViewport(0, 0, w, h)
+      gl.render(quad.scene, quad.camera)
+      ctx.clearRect(0, 0, w, h)
+      // the viewport sits at the buffer's bottom-left; a canvas image counts rows from the top
+      ctx.drawImage(s.canvas, 0, s.canvas.height - h, w, h, 0, 0, w, h)
+    },
+    dispose: () => {
+      if (released) return
+      released = true
+      quad.dispose()
+      releaseShared(s)
     },
   }
 }

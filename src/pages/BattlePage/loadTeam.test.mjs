@@ -37,3 +37,11 @@ test('a failed build fetch names the Pokémon, not its id', async () => {
   const ok = await fetchBuilds(['u1'], new Map([['u1', { speciesId: 25 }]]), async (id) => ({ id }), (id) => `#${id}`)
   assert.deepEqual([...ok.keys()], ['u1'])
 })
+
+test('each carried Pokémon keeps its own look (palette, marks) for the field to draw', () => {
+  const look = { v: 3, palette: 'ember', shift: [[10, 0, 0]], marks: { kind: 'spots', count: 4, seed: 7 } }
+  const people = new Map([['u1', { speciesId: 25, appearance: look }], ['u2', { speciesId: 6 }]])
+  const team = membersToCombatants(['u1', 'u2'], people, baseBuilds)
+  assert.deepEqual(team[0].build.appearance, look)
+  assert.equal(team[1].build.appearance, null)
+})

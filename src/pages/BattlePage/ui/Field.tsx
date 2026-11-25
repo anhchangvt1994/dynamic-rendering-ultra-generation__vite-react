@@ -1,16 +1,21 @@
 import { occupants } from './fieldView.mjs'
-import { memo, type CSSProperties, type ReactNode } from 'react'
+import { memo, useMemo, type CSSProperties, type ReactNode } from 'react'
 import { cellChain } from '../sprites.mjs'
 import Fitted from './Fitted'
+import { lookOf } from './battleLook.mjs'
 import { displayTrackOf, phoneRowOf, phoneTrackOf, slotOf } from './fieldView.mjs'
 import CellBars, { cellSummary } from './CellBars'
 import { fieldEffects } from './fieldView.mjs'
 import FxStage from './FxStage'
 
-const Mon = memo(function Mon({ uid, species, side, name, down, stepMotion }: { uid: string; species: number; side: 0 | 1; name: string; down: boolean; stepMotion?: { dx: number; dy: number; active: boolean } }) {
+const Mon = memo(function Mon({ uid, species, side, name, down, stepMotion, look }: { uid: string; species: number; side: 0 | 1; name: string; down: boolean; stepMotion?: { dx: number; dy: number; active: boolean }; look: ReturnType<typeof lookOf> }) {
+  // a new turn hands over an equal look as a new object: only a new look is new
+  const lookKey = look ? JSON.stringify(look.appearance) : ''
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const own = useMemo(() => (look ? { appearance: look.appearance, speciesId: species } : null), [lookKey, species])
   return (
     <div className="bt-mon" data-uid={uid} data-down={down} data-side={side} data-stepping={stepMotion?.active} style={stepMotion ? { '--step-x': `${stepMotion.active ? stepMotion.dx : 0}px`, '--step-y': `${stepMotion.active ? stepMotion.dy : 0}px` } as CSSProperties : undefined}>
-      <Fitted chain={cellChain(species)} alt={name} fill={0.92} anchor="feet" flip={side === 0} fallback={name} />
+      <Fitted chain={cellChain(species)} alt={name} fill={look?.fill ?? 0.92} anchor="feet" flip={side === 0} fallback={name} look={own} />
     </div>
   )
 })
@@ -115,7 +120,7 @@ export default function Field({ state, display, cells, selected, targeted, order
           <i className="bt-wx" aria-hidden="true" />
           <span className="bt-fx" aria-hidden="true"><b /><b /><b /></span>
           {pv && <CellBars p={pv} stacked={stacked} />}
-          {c && <Mon uid={uid} species={c.species} side={side as 0 | 1} name={nameOf(c.species, c)} down={display.fainted[uid]} stepMotion={stepMotion[uid]} /> }
+          {c && <Mon uid={uid} species={c.species} side={side as 0 | 1} name={nameOf(c.species, c)} down={display.fainted[uid]} stepMotion={stepMotion[uid]} look={lookOf(c)} /> }
         </button>
       )
     }

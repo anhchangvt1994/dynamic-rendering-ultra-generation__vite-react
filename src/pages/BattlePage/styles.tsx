@@ -640,7 +640,8 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
       transition-duration: 0.42s;
     }
     .bt-fit-img,
-    .bt-fit-fb {
+    .bt-fit-fb,
+    .bt-fit-body {
       position: absolute;
       inset: 0;
       width: 100%;
@@ -649,8 +650,37 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
       transform-origin: 50% 50%;
       filter: drop-shadow(0 3px 0 rgba(59, 42, 82, 0.35));
     }
-    .bt-fit-img[data-ready='false'] {
+    .bt-fit-img[data-ready='false'],
+    .bt-fit-body[data-ready='false'] {
       opacity: 0;
+    }
+    /* one of the player's own: its palette and marks, drawn over the sprite (which stays as its box) */
+    .bt-fit-body {
+      display: block;
+      .bt-fit-img {
+        filter: none;
+      }
+      .bt-fit-canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        transition: opacity 0.25s ease;
+      }
+      &[data-canvas='true'] {
+        .bt-fit-img {
+          opacity: 0;
+        }
+        .bt-fit-canvas {
+          opacity: 1;
+        }
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .bt-fit-body .bt-fit-canvas {
+        transition: none;
+      }
     }
     .bt-fit-fb {
       display: grid;

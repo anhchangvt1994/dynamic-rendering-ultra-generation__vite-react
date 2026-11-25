@@ -21,6 +21,9 @@ type Props = {
    * come back); 'off' when it gives up
    */
   onReady: (state: CanvasState) => void
+  /** through the one context the battle field shares (many pictures), not one of its own */
+  shared?: boolean
+  className?: string
 }
 
 const MARKS_PX = 1024
@@ -180,6 +183,8 @@ export default function RoomCanvas({
   back,
   animated,
   onReady,
+  shared = false,
+  className = 'rm-canvas',
 }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
   const scene = useRef<Scene3 | null>(null)
@@ -206,6 +211,8 @@ export default function RoomCanvas({
     let restored = false
     let rig: Rig | null = null
     let marks: MarkLayer | null = null
+    // where lost / restored arrive: this canvas, or the shared one
+    let events: HTMLCanvasElement | null = null
     const still = window.matchMedia('(prefers-reduced-motion: reduce)')
 
     const size = () => {
@@ -262,7 +269,7 @@ export default function RoomCanvas({
 
     const build = async () => {
       if (!rig) return false
-      const { startScene } = await import('./gl')
+      const { startScene, startSharedScene } = await import('./gl')
       if (abort.signal.aborted) return false
       try {
         const colours = paletteUniforms(
@@ -270,7 +277,12 @@ export default function RoomCanvas({
           rig.json.clusters
         )
         marks = marksFor(rig, appearanceRef.current, colours.glow)
-        scene.current = startScene(canvas, rig, colours, marks)
+        scene.current = (shared ? startSharedScene : startScene)(
+          canvas,
+          rig,
+          colours,
+          marks
+        )
       } catch {
         return false
       }
@@ -322,8 +334,9 @@ export default function RoomCanvas({
           return
         }
         ready.current('on')
-        canvas.addEventListener('webglcontextlost', lost)
-        canvas.addEventListener('webglcontextrestored', back_)
+        events = scene.current?.glCanvas ?? canvas
+        events.addEventListener('webglcontextlost', lost)
+        events.addEventListener('webglcontextrestored', back_)
         document.addEventListener('visibilitychange', onVisibility)
         still.addEventListener('change', wake)
         observer.observe(canvas)
@@ -339,17 +352,17 @@ export default function RoomCanvas({
       sleep()
       observer.disconnect()
       resized.disconnect()
-      canvas.removeEventListener('webglcontextlost', lost)
-      canvas.removeEventListener('webglcontextrestored', back_)
+      events?.removeEventListener('webglcontextlost', lost)
+      events?.removeEventListener('webglcontextrestored', back_)
       document.removeEventListener('visibilitychange', onVisibility)
       still.removeEventListener('change', wake)
       scene.current?.dispose()
       scene.current = null
     }
     // a new species or a new look starts over
-  }, [speciesId, look_, animated])
+  }, [speciesId, look_, animated, shared])
 
   useEffect(() => paint.current(), [mood, back])
 
-  return <canvas ref={ref} className="rm-canvas" aria-hidden="true" />
+  return <canvas ref={ref} className={className} aria-hidden="true" />
 }

@@ -2,7 +2,7 @@ import { combatantFromBuild } from './engine/teamAdapter.mjs'
 
 /**
  * The carried team (positional ids, null = empty slot) as combatants for side 0. `people` maps an individual id to
- * { speciesId, nickname? }, `builds` to its pokemon_build() result. Missing entries fail visibly instead of silently shrinking the team.
+ * { speciesId, nickname?, appearance? }, `builds` to its pokemon_build() result. Missing entries fail visibly instead of silently shrinking the team.
  */
 export function membersToCombatants(members, people, builds, speciesName = (id) => `#${id}`) {
   const out = []
@@ -13,7 +13,7 @@ export function membersToCombatants(members, people, builds, speciesName = (id) 
     if (!who) throw new Error('Có Pokémon trong đội hình không còn trong tài khoản. Tải lại đội hình rồi thử lại.')
     const label = who.nickname ?? speciesName(who.speciesId)
     if (!build) throw new Error(`Không tải được build của ${label}.`)
-    out.push(combatantFromBuild({ ...build, nickname: who.nickname ?? null }, who.speciesId, { uid: id, side: 0, label }))
+    out.push(combatantFromBuild({ ...build, nickname: who.nickname ?? null, appearance: who.appearance ?? null }, who.speciesId, { uid: id, side: 0, label }))
   }
   return out
 }
@@ -47,7 +47,7 @@ export async function loadPlayerTeam() {
   const ids = (team?.members ?? []).filter(Boolean)
   if (!ids.length) return []
   const individuals = await fetchIndividuals('server', null)
-  const people = new Map(individuals.map((i) => [i.id, { speciesId: i.speciesId, nickname: i.nickname }]))
+  const people = new Map(individuals.map((i) => [i.id, { speciesId: i.speciesId, nickname: i.nickname, appearance: i.appearance ?? null }]))
   const { default: catalog } = await import('pages/QuizPage/shards/catalog.json')
   const { pokemonLabel } = await import('components/pokemon-page/format.mjs')
   const names = new Map(catalog.species.map((sp) => [sp.id, pokemonLabel(sp.name)]))
