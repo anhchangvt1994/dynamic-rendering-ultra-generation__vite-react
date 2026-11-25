@@ -14,6 +14,7 @@ import {
 } from './format.mjs'
 import { useBuild } from './useBuild'
 import { useLearnset } from './useLearnset'
+import { ivTpCost, VITAMIN_IDS, VITAMIN_STAT, vitaminGain } from './training.mjs'
 
 const AWAKEN_AT = 450
 const GENDER = { male: '♂ Đực', female: '♀ Cái', none: 'Vô tính' }
@@ -40,6 +41,7 @@ export default function BuildPanel({ item, affection, api }: Props) {
     setMove,
     applyItem,
     awaken,
+    trainIv,
   } = api
 
   const { bag } = useBagStore()
@@ -89,10 +91,17 @@ export default function BuildPanel({ item, affection, api }: Props) {
 
   const effect = natureEffect(build.nature)
   const owned = bag ?? {}
+  const tp = build.trainingPoints ?? 0
   const toNext =
     build.expNext === null
       ? 1
       : (build.exp - build.expFloor) / (build.expNext - build.expFloor)
+  const vitaminReason = (id: string) => {
+    const statIdx = (VITAMIN_STAT as Record<string, number>)[id]
+    if (!(owned[id] > 0)) return 'Không có trong túi'
+    if (build.iv[statIdx] >= 31) return 'IV đã tối đa'
+    return null
+  }
   const itemReason = (id: (typeof USABLE)[number]) => {
     if (!(owned[id] > 0)) return 'Không có trong túi'
     if (id === 'rare-candy' && build.capped) return 'Đã chạm trần cấp'
@@ -142,8 +151,16 @@ export default function BuildPanel({ item, affection, api }: Props) {
           <i />
         </div>
 
+        <div className="bp-tp-row">
+          <span>Điểm huấn luyện (TP)</span>
+          <b>{tp} TP</b>
+        </div>
+
         <ul className="bp-stats" aria-label="Chỉ số">
-          {build.stats.map((value, i) => (
+          {build.stats.map((value, i) => {
+            const cost = ivTpCost(build.iv[i])
+            const canTrain = !busy && cost !== null && tp >= cost
+            return (
             <li key={i} data-up={fx && fx.stats[i] > 0 ? '' : undefined}>
               <span className="bp-name">
                 {statLabel(i)}
@@ -177,6 +194,23 @@ export default function BuildPanel({ item, affection, api }: Props) {
                     <i />
                   </span>
                   <small>{build.iv[i]}</small>
+                  {cost !== null ? (
+                    <button
+                      type="button"
+                      className="bp-iv-btn"
+                      aria-disabled={!canTrain || undefined}
+                      title={
+                        tp < cost
+                          ? `Cần ${cost} TP (hiện có ${tp} TP)`
+                          : `Dùng ${cost} TP tăng +1 IV ${statLabel(i)}`
+                      }
+                      onClick={() => canTrain && trainIv(i)}
+                    >
+                      +1 ({cost})
+                    </button>
+                  ) : (
+                    <span className="bp-iv-max">MAX</span>
+                  )}
                 </span>
                 <span
                   className="bp-m"
@@ -197,7 +231,8 @@ export default function BuildPanel({ item, affection, api }: Props) {
                 </span>
               </span>
             </li>
-          ))}
+            )
+          })}
         </ul>
 
         <ul className="bp-chips" aria-label="Đặc điểm">
@@ -242,6 +277,37 @@ export default function BuildPanel({ item, affection, api }: Props) {
                       : 'Chạm để chọn'}
                   </small>
                 </button>
+              </li>
+            )
+          })}
+        </ul>
+
+        <h3 className="bp-h">
+          Thuốc bổ (tăng IV) <small>+2 dưới 20 · +1 từ 20</small>
+        </h3>
+        <ul className="bp-items bp-vits">
+          {VITAMIN_IDS.map((id) => {
+            const statIdx = (VITAMIN_STAT as Record<string, number>)[id]
+            const reason = vitaminReason(id)
+            const gain = vitaminGain(build.iv[statIdx])
+            return (
+              <li key={id}>
+                <span>
+                  <b>{itemName(id)}</b>{' '}
+                  <small>
+                    {statLabel(statIdx)} · ×{owned[id] ?? 0}
+                  </small>
+                </span>
+                <button
+                  type="button"
+                  className="rm-btn rm-primary"
+                  aria-disabled={busy || !!reason || undefined}
+                  title={reason ?? `Tăng +${gain} IV ${statLabel(statIdx)}`}
+                  onClick={() => !busy && !reason && applyItem(id)}
+                >
+                  {gain > 0 ? `+${gain} IV` : 'MAX'}
+                </button>
+                {reason && <small className="bp-why">{reason}</small>}
               </li>
             )
           })}

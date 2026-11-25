@@ -42,6 +42,7 @@ import { spriteFor } from './sprite.mjs'
 import EvolveSatellite from '../evolution/EvolveSatellite'
 import { useEvolution } from '../evolution/useEvolution'
 import { useBuild } from '../build/useBuild'
+import { ROOM_TRAIN, roomTrainBlocked } from '../build/training.mjs'
 import { dockGesture, sheetDragClose } from './dockGesture.mjs'
 import { RoomStyle } from './styles'
 import { useReducedMotion } from './useMedia'
@@ -243,10 +244,21 @@ export default function Room({
   const dishCount = counts
     ? Object.values(counts).reduce((sum, n) => sum + Math.max(0, n), 0)
     : undefined
+  const TRAIN_WHY: Record<string, string> = {
+    train_daily_limit: `Hôm nay đã tập đủ ${ROOM_TRAIN.dailyLimit} buổi`,
+    too_hungry: 'Đói quá — hãy cho ăn trước khi tập',
+    too_dirty: 'Cần tắm rửa trước khi tập',
+    too_tired: 'Cần vuốt ve cho vui hơn trước khi tập',
+  }
+  const trainedToday = buildApi.build?.trainedToday ?? 0
+  const trainLimit = buildApi.build?.trainDailyLimit ?? ROOM_TRAIN.dailyLimit
+  const trainBlockCode = needs ? roomTrainBlocked(needs, trainedToday) : null
+  const [trainMsg, setTrainMsg] = useState<string | null>(null)
   const blocked = state
     ? {
         feed: blockedReason(state, 'feed', now, dishCount),
         bathe: blockedReason(state, 'bathe', now),
+        train: buildApi.status !== 'ready' ? 'Đăng nhập để tập luyện' : trainBlockCode ? TRAIN_WHY[trainBlockCode] : null,
       }
     : null
 
@@ -616,8 +628,21 @@ export default function Room({
           individualId={individual.id}
           blocked={blocked}
           urgent={urgent}
-          busy={care.busy}
+          busy={care.busy || buildApi.busy}
+          trainLabel={`Tập (${Math.max(0, trainLimit - trainedToday)}/${trainLimit})`}
           onFeed={() => setFeeding(true)}
+          onTrain={async () => {
+            setTrainMsg(null)
+            const receipt = await buildApi.roomTrain()
+            if (receipt?.care) {
+              care.syncCare(receipt.care)
+              setTrainMsg(`+${receipt.gain?.tp ?? ROOM_TRAIN.gain.tp} TP · +${receipt.gain?.exp ?? ROOM_TRAIN.gain.exp} EXP`)
+              if (!reduced) {
+                const [frames, duration] = REACTION.pet
+                actor.current?.animate?.(frames, { duration, easing: 'cubic-bezier(.3,.7,.4,1)' })
+              }
+            }
+          }}
           onPlay={() => {
             const why = needs ? playDisabledReason(needs) : null
             setPlayHint(why)
@@ -627,7 +652,7 @@ export default function Room({
           onPet={() => run('pet')}
         />
         <p className="rm-alert" role="alert">
-          {feeding ? '' : care.actionError || playHint}
+          {feeding ? '' : care.actionError || buildApi.actionError || playHint || trainMsg}
         </p>
       </div>
 
@@ -638,6 +663,7 @@ export default function Room({
           onClose={() => {
             setPlaying(false)
             care.retry()
+            buildApi.retry()
           }}
         />
       )}

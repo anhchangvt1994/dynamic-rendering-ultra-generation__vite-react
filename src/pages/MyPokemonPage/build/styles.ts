@@ -339,4 +339,44 @@ export const buildStyle = css`
     margin-top: 6px;
     text-align: center;
   }
+  .bp-tp-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 8px 0 6px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: rgba(59, 130, 246, 0.12);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .bp-tp-row b {
+    font-size: 14px;
+    font-weight: 900;
+    color: #1d4ed8;
+  }
+  .bp-iv-btn {
+    margin-left: 6px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1.5px solid currentColor;
+    background: #fef08a;
+    color: #2b1d45;
+    font-size: 11px;
+    font-weight: 800;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .bp-iv-btn[aria-disabled='true'] {
+    opacity: 0.42;
+    background: transparent;
+    cursor: default;
+  }
+  .bp-iv-max {
+    margin-left: 6px;
+    font-size: 10px;
+    font-weight: 900;
+    color: #15803d;
+  }
 `

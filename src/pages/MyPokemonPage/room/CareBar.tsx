@@ -1,7 +1,7 @@
 import { myPokemonPath } from '../paths.mjs'
 
-type Blocked = { feed: string | null; bathe: string | null }
-type Action = 'feed' | 'bathe' | 'pet' | 'play'
+type Blocked = { feed: string | null; bathe: string | null; train?: string | null }
+type Action = 'feed' | 'bathe' | 'pet' | 'play' | 'train'
 
 type Props = {
   individualId: string
@@ -10,24 +10,28 @@ type Props = {
   /** what its needs ask for now: that button calls out */
   urgent: Partial<Record<Action, boolean>>
   busy: boolean
+  trainLabel?: string
   onFeed: () => void
   onPlay: () => void
   onBathe: () => void
   onPet: () => void
+  onTrain?: () => void
 }
 
 const LABEL = { feed: 'Cho ăn', bathe: 'Tắm' }
 
-/** Feed, bathe, pet, cook: what can't be done now says why, under the bar. */
+/** Feed, bathe, pet, train, play, cook: what can't be done now says why, under the bar. */
 export default function CareBar({
   individualId,
   blocked,
   urgent,
   busy,
+  trainLabel = 'Tập',
   onFeed,
   onPlay,
   onBathe,
   onPet,
+  onTrain,
 }: Props) {
   const off = (reason: string | null | undefined) =>
     !blocked || busy || !!reason || undefined
@@ -50,6 +54,7 @@ export default function CareBar({
       data-urgent={(urgent[action] && !off(reason)) || undefined}
       aria-disabled={off(reason)}
       aria-describedby={action === 'pet' ? undefined : 'rm-reasons'}
+      title={reason ?? undefined}
       onClick={() => !off(reason) && run()}
     >
       <span aria-hidden="true">{emoji}</span>
@@ -62,6 +67,7 @@ export default function CareBar({
         {act('feed', '🍲', 'Cho ăn', blocked?.feed, onFeed)}
         {act('bathe', '🫧', 'Tắm', blocked?.bathe, onBathe)}
         {act('pet', '🤚', 'Vuốt ve', null, onPet)}
+        {onTrain && act('train', '🏋', trainLabel, blocked?.train, onTrain)}
         {act('play', '🎮', 'Chơi', null, onPlay)}
         <LinkCustom
           className="rm-act"
