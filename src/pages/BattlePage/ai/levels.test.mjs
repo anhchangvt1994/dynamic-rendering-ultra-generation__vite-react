@@ -9,6 +9,9 @@ test('levels: gym 400/600, league 700/900 with a 2 s worker deadline, the rest a
   assert.deepEqual([aiLevel('gym').evals, aiLevel('gym').budgetMs], [400, 600])
   for (const k of ['elite4', 'champion']) assert.deepEqual([aiLevel(k).evals, aiLevel(k).budgetMs, aiLevel(k).deadlineMs], [700, 900, 2000])
   for (const k of ['npc', 'pokemon', undefined]) assert.deepEqual([aiLevel(k).evals, aiLevel(k).budgetMs, aiLevel(k).deadlineMs, aiLevel(k).strong], [150, 300, 1200, false])
+  // leaders and the league look one turn past their reply and weigh the likely reply, not only the worst one
+  for (const k of ['gym', 'kahuna', 'elite4', 'champion']) assert.deepEqual([aiLevel(k).rollout, aiLevel(k).blend], [1, 0.4])
+  for (const k of ['npc', 'pokemon']) assert.deepEqual([aiLevel(k).rollout ?? 0, aiLevel(k).blend ?? 0], [0, 0])
 })
 
 test('the league AI beats the default AI on the same teams, and the gym AI is in between', () => {
@@ -39,5 +42,5 @@ test('the league AI beats the default AI on the same teams, and the gym AI is in
   const league = run(aiLevel('elite4'))
   console.log(`league AI won ${league.wins}/${league.decided}, mean HP edge ${league.edge.toFixed(3)}`)
   // wins alone are noisy (many games end undecided); the HP left at the end must also lean its way
-  assert.ok(league.decided >= 30 && league.wins / league.decided >= 0.45 && league.edge > -0.035, `won ${league.wins}/${league.decided}, edge ${league.edge}`)
+  assert.ok(league.decided >= 30 && league.wins / league.decided >= 0.58 && league.edge > 0.08, `won ${league.wins}/${league.decided}, edge ${league.edge}`)
 })

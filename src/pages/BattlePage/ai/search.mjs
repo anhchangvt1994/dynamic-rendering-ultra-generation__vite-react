@@ -47,8 +47,8 @@ const topJoint = (state, side, k, cap) => {
  * the foe's best replies (depth 2) or its habitual reply (depth 1), over a few random seeds.
  * Stops after `evals` simulations or `budgetMs`, whichever comes first, and always returns a legal command set.
  */
-export function chooseCommands(state, side, { depth = 2, evals = 150, budgetMs = 150, seed = 1, samples = 2, dodgeRate = 1, maxDodgeStreak = Infinity, strong = false, breadth = 1 } = {}) {
-  return mixUp(state, side, searchCommands(state, side, { depth, evals, budgetMs, seed, samples, strong, breadth }), seed, dodgeRate, maxDodgeStreak)
+export function chooseCommands(state, side, { depth = 2, evals = 150, budgetMs = 150, seed = 1, samples = 2, dodgeRate = 1, maxDodgeStreak = Infinity, strong = false, breadth = 1, blend = 0, rollout = 0 } = {}) {
+  return mixUp(state, side, searchCommands(state, side, { depth, evals, budgetMs, seed, samples, strong, breadth, blend, rollout }), seed, dodgeRate, maxDodgeStreak)
 }
 
 /**
@@ -88,7 +88,7 @@ function evaluateStrong(state, side) {
   return 50 * (share(me) - share(foe)) + 22 * left + type + Math.max(-6, Math.min(6, boosts)) - 50 * (sick(me) - sick(foe))
 }
 
-function searchCommands(state, side, { depth, evals, budgetMs, seed, samples, strong, breadth }) {
+function searchCommands(state, side, { depth, evals, budgetMs, seed, samples, strong, breadth, blend = 0, rollout = 0 }) {
   const mine = activeOf(state, side)
   const double = mine.length > 1
   // the habitual joint command always leads, so there is a candidate even when every ranked combo clashes
@@ -109,6 +109,8 @@ function searchCommands(state, side, { depth, evals, budgetMs, seed, samples, st
   for (const cand of candidates) {
     const foes = depth >= 2 ? replies : replies.slice(0, 1)
     let worst = Infinity
+    let sum = 0
+    let seen = 0
     for (const reply of foes) {
       if (best && out()) break
       let total = 0
@@ -116,15 +118,20 @@ function searchCommands(state, side, { depth, evals, budgetMs, seed, samples, st
       for (let k = 0; k < samples; k++) {
         const s = simulate(state, [...cand.cmds, ...reply.cmds], seed * 7919 + k * 104729 + 17)
         spent.n++
+        if (s && rollout) playOn(s, rollout)
         if (s) {
           total += evaluate(s, side, strong)
           n++
         }
       }
-      if (n) worst = Math.min(worst, total / n)
+      if (n) {
+        worst = Math.min(worst, total / n)
+        sum += total / n
+        seen++
+      }
     }
     if (worst === Infinity) continue
-    const value = worst + (nextFloat(rng) - 0.5) * 0.01
+    const value = (1 - blend) * worst + blend * (sum / seen) + (nextFloat(rng) - 0.5) * 0.01
     if (value > bestValue) {
       bestValue = value
       best = cand
@@ -132,6 +139,17 @@ function searchCommands(state, side, { depth, evals, budgetMs, seed, samples, st
     if (out()) break
   }
   return (best ?? { cmds: fallback }).cmds
+}
+
+/** A few more turns with both sides' habitual commands, so a plan's payoff after this turn counts too. */
+function playOn(s, turns) {
+  try {
+    for (let i = 0; i < turns && !s.over; i++) {
+      stepMut(s, s.phase === 'replace' ? replacementCommands(s) : [...commandsForSide(s, 0), ...commandsForSide(s, 1)])
+    }
+  } catch {
+    /* an impossible line just stops here */
+  }
 }
 
 export { bestReplacement, replacementCommands }
