@@ -42,3 +42,10 @@ test('GameSheet runs deterministic Auto turns/replacements, cleans up timers, pa
   assert.match(gs, /Đã tạm dừng Auto/)
   assert.match(gs, /AutoSetupModal/)
 })
+
+test('AutoSetupModal focus/Escape effect runs once on mount (uses ref for onClose) and traps Tab', () => {
+  const src = read('./AutoSetupModal.tsx')
+  assert.match(src, /onCloseRef/)
+  assert.match(src, /\}, \[\]\)/)
+  assert.match(src, /e\.key === 'Tab'/)
+})

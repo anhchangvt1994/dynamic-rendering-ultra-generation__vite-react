@@ -166,7 +166,7 @@ function resolveUse(state, c, action, foe, legal) {
   return null
 }
 
-function pickOptimalStep(state, c, use, legal, claimedCells) {
+function pickOptimalStep(state, c, use, legal, blockedCells) {
   const m = MOVES[use.move]
   const self = !m || m.cls === 'status' || isSelfTarget(m)
   const previews = cellPreviews(state, c.uid, { move: use.move, target: use.target })
@@ -174,7 +174,7 @@ function pickOptimalStep(state, c, use, legal, claimedCells) {
   let bestScore = -Infinity
   for (const cell of previews.values()) {
     const dest = cellKey(c, cell.path)
-    if (claimedCells.has(dest)) continue
+    if (cell.allyHere || blockedCells.has(dest)) continue
     if (!cell.affordable) continue
     if (!legal.stepUsesFor(cell.path).some((u) => u.move === use.move && u.target === use.target)) continue
     const take = cell.take?.max ?? 0
@@ -195,7 +195,7 @@ function pickOptimalStep(state, c, use, legal, claimedCells) {
   return bestPath
 }
 
-function pickStep(state, c, stepChoice, moveMode, use, legal, claimedCells) {
+function pickStep(state, c, stepChoice, moveMode, use, legal, blockedCells) {
   const mode = stepChoice === 'default' ? moveMode : stepChoice
   if (mode === 'stay') return 'stay'
   if (STEP_TO_DIR[mode]) {
@@ -203,12 +203,12 @@ function pickStep(state, c, stepChoice, moveMode, use, legal, claimedCells) {
     const dest = cellKey(c, [dir])
     if (
       legal.moves.includes(dir)
-      && !claimedCells.has(dest)
+      && !blockedCells.has(dest)
       && legal.stepUsesFor([dir]).some((u) => u.move === use.move && u.target === use.target)
     ) return dir
     return 'stay'
   }
-  return pickOptimalStep(state, c, use, legal, claimedCells)
+  return pickOptimalStep(state, c, use, legal, blockedCells)
 }
 
 /**
@@ -218,6 +218,7 @@ function pickStep(state, c, stepChoice, moveMode, use, legal, claimedCells) {
 export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}) {
   const cfg = config ?? defaultAutoConfig()
   const team = state.sides[0]?.team ?? []
+  const activeIds = state.sides[0]?.active ?? []
   const foes = activeOf(state, 1).filter((f) => !f.fainted)
   const nextTurn = (state.turn ?? 0) + 1
   const lastSwitched = ctx?.lastSwitched ?? {}
@@ -225,7 +226,7 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
   // Order active allies by Speed descending so the faster Pokémon gets first claim on optimal tiles (S1 parity).
   const active = activeOf(state, 0)
     .filter((c) => !c.fainted)
-    .map((c) => ({ c, slot: team.findIndex((m) => m.uid === c.uid) + 1 }))
+    .map((c) => ({ c, slot: team.findIndex((m) => m.uid === c.uid) + 1, activeSlot: activeIds.indexOf(c.uid) }))
     .sort((a, b) => ((b.c.stats?.spe ?? 0) - (a.c.stats?.spe ?? 0)) || (a.slot - b.slot))
 
   const claimedCells = new Set()
@@ -233,14 +234,17 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
   const commands = []
   const trace = []
 
-  for (const { c, slot } of active) {
+  for (const { c, slot, activeSlot } of active) {
     const script = resolveScript(cfg, c.uid, slot)
     const legal = legalCommands(state, c.uid)
+    // Exclude cells already claimed by an earlier-decided ally AND cells currently occupied by any other living ally.
+    const blockedCells = new Set(claimedCells)
+    for (const other of active) if (other.c.uid !== c.uid) blockedCells.add(cellKey(other.c, 'stay'))
 
     // Fixed move (charging, locked, recharge): only movement is free to pick.
     if (legal.fixed && legal.uses.length > 0) {
       const use = legal.uses[0]
-      const move = pickStep(state, c, 'default', script.moveMode, use, legal, claimedCells)
+      const move = pickStep(state, c, 'default', script.moveMode, use, legal, blockedCells)
       claimedCells.add(cellKey(c, move))
       commands.push({ uid: c.uid, move, use })
       trace.push({ uid: c.uid, ruleId: null, matched: false, fallback: 'fixed' })
@@ -261,7 +265,7 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
       if (!(rule.when ?? []).every((cond) => conditionMatches(cond, state, c, foe, foes.length))) continue
 
       if (rule.action.kind === 'switch') {
-        if (lastSwitched[slot] === state.turn) continue // anti-ping-pong: skip consecutive manual-rule switches
+        if (lastSwitched[activeSlot] === state.turn) continue // anti-ping-pong across active slot (blocks incoming mon too)
         const avail = legal.switches.filter((u) => !takenReserves.includes(u))
         if (!avail.length) continue
         const pick = rule.action.mode === 'next'
@@ -276,7 +280,7 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
 
       const use = resolveUse(state, c, rule.action, foe, legal)
       if (!use) continue
-      const move = pickStep(state, c, rule.step ?? 'default', script.moveMode, use, legal, claimedCells)
+      const move = pickStep(state, c, rule.step ?? 'default', script.moveMode, use, legal, blockedCells)
       claimedCells.add(cellKey(c, move))
       decided = { cmd: { uid: c.uid, move, use }, ruleId: rule.id }
       break
@@ -292,7 +296,7 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
     const ranked = rankCommands(state, c.uid)
     const chosen = script.moveMode === 'stay'
       ? (ranked.find((r) => r.cmd.move === 'stay' && !r.cmd.switch)?.cmd ?? { uid: c.uid, move: 'stay', use: legal.uses[0] })
-      : (ranked.find((r) => !r.cmd.switch && !claimedCells.has(finalCell(c, r.cmd.move)))?.cmd ?? { uid: c.uid, move: 'stay', use: legal.uses[0] })
+      : (ranked.find((r) => !r.cmd.switch && !blockedCells.has(finalCell(c, r.cmd.move)))?.cmd ?? { uid: c.uid, move: 'stay', use: legal.uses[0] })
     claimedCells.add(cellKey(c, chosen.move))
     commands.push(chosen)
     trace.push({ uid: c.uid, ruleId: null, matched: false, fallback: script.moveMode })

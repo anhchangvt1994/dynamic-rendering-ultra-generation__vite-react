@@ -130,7 +130,8 @@ const sanitizeScript = (s, withActive = false) => {
   return withActive ? { ...base, active: Boolean(s?.active) } : base
 }
 
-const byteLen = (obj) => new TextEncoder().encode(JSON.stringify(obj)).length
+// Match Postgres jsonb::text formatting (spaces after : and ,) so anything passing client sanitization passes SQL octet_length <= 16384.
+const byteLen = (obj) => new TextEncoder().encode(JSON.stringify(obj).replace(/([,:])/g, '$1 ')).length
 
 /** Normalize and enforce all caps (<=60 Pokémon, 1..6 slots, <=12 rules, <=2 conditions, <=16KB). */
 export function sanitizeAutoConfig(input) {

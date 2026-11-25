@@ -144,8 +144,8 @@ test('2v2 allies never claim the same destination cell and switch anti-loop prev
   const c2 = first.commands.find((c) => c.uid === 'a2')
   assert.equal(c1.switch, 'a3')
   assert.equal(c2.use.move, 'surf')
-  // Second consecutive turn with lastSwitched recorded skips switch rule -> attacks instead
-  const second = decideAutoCommands(s, cfg, { lastSwitched: { 1: s.turn } })
+  // Second consecutive turn with lastSwitched recorded on activeSlot 0 skips switch rule -> attacks instead
+  const second = decideAutoCommands(s, cfg, { lastSwitched: { 0: s.turn } })
   const c1b = second.commands.find((c) => c.uid === 'a1')
   assert.equal(c1b.switch, undefined)
   assert.ok(c1b.use?.move)
@@ -221,4 +221,50 @@ test('decideAutoReplacement supports best (type-advantaged) and order (team inde
   const two = decideAutoReplacement(s, [{ slot: 0 }, { slot: 1 }], { ...defaultAutoConfig(), replace: 'best' })
   assert.equal(two.length, 2)
   assert.equal(new Set(two).size, 2, 'no duplicate replacements')
+})
+
+test('switch anti-loop blocks ping-pong across real stepMut turns even for the incoming Pokémon', () => {
+  const s = makeState({
+    a: { moves: [mv('flamethrower')] },
+    extraA: [{ species: 3, types: ['grass'], moves: [mv('energy-ball')] }],
+    b: { species: 9, types: ['water'], moves: [mv('tackle')] },
+  })
+  const rule = [{ id: 'sw', enabled: true, turn: { kind: 'always' }, when: [], action: { kind: 'switch', mode: 'best' }, step: 'stay' }]
+  const cfg = sanitizeAutoConfig({ v: 1, byPokemon: { a1: { moveMode: 'stay', rules: rule }, a2: { moveMode: 'stay', rules: rule } } })
+  const lastSwitched = {}
+  const turn1 = decideAutoCommands(s, cfg, { lastSwitched })
+  assert.equal(turn1.commands[0].switch, 'a2')
+  // Record active slot 0 switched on turn s.turn + 1 (same as GameSheet)
+  lastSwitched[0] = s.turn + 1
+  stepMut(s, [...turn1.commands, { uid: 'b1', move: 'stay' }])
+  assert.equal(s.turn, 1)
+  assert.equal(s.sides[0].active[0], 'a2')
+  // On turn 2, incoming a2 must NOT immediately switch back to a1
+  const turn2 = decideAutoCommands(s, cfg, { lastSwitched })
+  assert.equal(turn2.commands[0].switch, undefined)
+  assert.equal(turn2.commands[0].use.move, 'energy-ball')
+})
+
+test('2v2 faster ally never steps onto a cell currently occupied by its slower ally (0 blocked events)', () => {
+  const s = makeState({
+    mode: '2v2',
+    a: { stats: { ...STATS, spe: 180 }, moves: [mv('flamethrower')] },
+    extraA: [{ stats: { ...STATS, spe: 60 }, moves: [mv('flamethrower')] }],
+    extraB: [{}],
+  })
+  // Put a1 at lane 0 col 1 and a2 at lane 1 col 1; a1 tries to step laneDown into a2's current cell
+  s.sides[0].team[0].pos = { side: 0, lane: 0, col: 1 }
+  s.sides[0].team[1].pos = { side: 0, lane: 1, col: 1 }
+  const cfg = sanitizeAutoConfig({
+    v: 1,
+    byPokemon: {
+      a1: { moveMode: 'stay', rules: [{ id: 'd', enabled: true, turn: { kind: 'always' }, when: [], action: { kind: 'role', role: 'strongest' }, step: 'laneDown' }] },
+      a2: { moveMode: 'stay', rules: [{ id: 's', enabled: true, turn: { kind: 'always' }, when: [], action: { kind: 'role', role: 'strongest' }, step: 'stay' }] },
+    },
+  })
+  const res = decideAutoCommands(s, cfg)
+  const c1 = res.commands.find((c) => c.uid === 'a1')
+  assert.equal(c1.move, 'stay', 'a1 must not step onto a2 current cell')
+  const events = stepMut(structuredClone(s), [...res.commands, { uid: 'b1', move: 'stay' }, { uid: 'b2', move: 'stay' }])
+  assert.equal(events.filter((e) => e.t === 'blocked').length, 0)
 })

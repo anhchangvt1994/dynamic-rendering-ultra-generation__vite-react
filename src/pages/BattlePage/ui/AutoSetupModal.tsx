@@ -199,18 +199,29 @@ export default function AutoSetupModal({
   const [pickedUid, setPickedUid] = useState<string>(() => team[0]?.uid ?? '')
   const [pickedSlot, setPickedSlot] = useState<number>(1)
   const boxRef = useRef<HTMLDivElement>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   useEffect(() => {
     if (!pickedUid && team[0]?.uid) setPickedUid(team[0].uid)
   }, [team, pickedUid])
 
   useEffect(() => {
+    const el = boxRef.current
     const prev = document.activeElement as HTMLElement | null
-    boxRef.current?.querySelector<HTMLElement>('.am-x')?.focus()
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    el?.querySelector<HTMLElement>('.am-x')?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return onCloseRef.current()
+      if (e.key === 'Tab' && el) {
+        const focusables = [...el.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled)')]
+        if (!focusables.length) return
+        if (e.shiftKey && document.activeElement === focusables[0]) { e.preventDefault(); focusables[focusables.length - 1].focus() }
+        else if (!e.shiftKey && document.activeElement === focusables[focusables.length - 1]) { e.preventDefault(); focusables[0].focus() }
+      }
+    }
     document.addEventListener('keydown', onKey)
     return () => { document.removeEventListener('keydown', onKey); prev?.focus?.() }
-  }, [onClose])
+  }, [])
 
   const activeMon = team.find((m) => m.uid === pickedUid) ?? team[0] ?? null
   const currentScript = tab === 'pokemon'

@@ -88,3 +88,23 @@ test('all 3 presets exist and sanitize cleanly', () => {
     assert.equal(clean.byPokemon.a.rules.length, s.rules.length, p.id)
   }
 })
+
+test('sanitized payload fits inside Postgres 16384-byte jsonb::text expansion (spaces after : and ,)', () => {
+  const huge = {
+    v: 1,
+    byPokemon: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [
+      `uuid-${String(i).padStart(8, '0')}`,
+      {
+        moveMode: 'optimal',
+        rules: Array.from({ length: 12 }, (__, j) => ({
+          id: `r${j}`, enabled: true, turn: { kind: 'every', n: 2, offset: 1 },
+          when: [{ kind: 'selfHpLt', pct: 40 }, { kind: 'foeStatus', has: false, status: 'brn' }],
+          action: { kind: 'move', moveId: 'flamethrower', target: 'auto' }, step: 'optimal',
+        })),
+      },
+    ])),
+  }
+  const clean = sanitizeAutoConfig(huge)
+  const pgSimulated = JSON.stringify(clean).replace(/([,:])/g, '$1 ')
+  assert.ok(Buffer.byteLength(pgSimulated, 'utf8') <= 16384, `pg text len=${Buffer.byteLength(pgSimulated, 'utf8')}`)
+})

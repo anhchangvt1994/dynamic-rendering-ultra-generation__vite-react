@@ -247,11 +247,12 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
     const delay = reduced ? 200 : speed === 4 ? 60 : speed === 2 ? 160 : 320
     const id = window.setTimeout(() => {
       const { commands: autoCmds } = decideAutoCommands(b.state, autoConfig, { lastSwitched: lastSwitchedRef.current })
-      const team = b.state.sides[0]?.team ?? []
+      const activeIds = b.state.sides[0]?.active ?? []
       for (const cmd of autoCmds) {
         if ('switch' in cmd && cmd.switch) {
-          const slot = team.findIndex((m: any) => m.uid === cmd.uid) + 1
-          if (slot > 0) lastSwitchedRef.current[slot] = b.state.turn
+          const activeSlot = activeIds.indexOf(cmd.uid)
+          // stepMut increments state.turn by 1 during this turn, so next turn sees state.turn === b.state.turn + 1
+          if (activeSlot >= 0) lastSwitchedRef.current[activeSlot] = b.state.turn + 1
         }
       }
       setSkipping(false)
