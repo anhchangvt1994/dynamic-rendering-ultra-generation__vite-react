@@ -1530,6 +1530,28 @@ export const RoomStyle = styled.div`
     gap: 4px;
     flex: none;
   }
+  .rm-train-pick {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .rm-train-opt {
+    display: grid;
+    gap: 2px;
+    padding: 6px 4px;
+    border-radius: 12px;
+    border: 2px solid var(--a1, #ff7a1e);
+    background: #fffdf5;
+    color: #1f1730;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    min-height: 44px;
+  }
+  .rm-train-opt b { font-weight: 900; }
+  .rm-train-opt small { opacity: 0.7; font-size: 11px; }
+  .rm-train-opt:disabled { opacity: 0.5; cursor: default; }
   .rm-actions {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));

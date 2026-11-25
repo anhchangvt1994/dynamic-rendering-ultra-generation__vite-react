@@ -14,7 +14,7 @@ import {
 } from './format.mjs'
 import { useBuild } from './useBuild'
 import { useLearnset } from './useLearnset'
-import { ivTpCost, VITAMIN_IDS, VITAMIN_STAT, vitaminGain } from './training.mjs'
+import { EV_MAX_STAT, EV_MAX_TOTAL, EV_TP, evGrantAllowed, VITAMIN_EV, VITAMIN_IDS, VITAMIN_STAT } from './training.mjs'
 
 const AWAKEN_AT = 450
 const GENDER = { male: '♂ Đực', female: '♀ Cái', none: 'Vô tính' }
@@ -41,7 +41,7 @@ export default function BuildPanel({ item, affection, api }: Props) {
     setMove,
     applyItem,
     awaken,
-    trainIv,
+    trainEv,
   } = api
 
   const { bag } = useBagStore()
@@ -96,11 +96,13 @@ export default function BuildPanel({ item, affection, api }: Props) {
     build.expNext === null
       ? 1
       : (build.exp - build.expFloor) / (build.expNext - build.expFloor)
+  const evTotal = build.ev.reduce((n, v) => n + v, 0)
+  const evFullReason = (i: number) =>
+    build.ev[i] >= EV_MAX_STAT ? `EV ${statLabel(i)} đã tối đa` : evTotal >= EV_MAX_TOTAL ? `Tổng EV đã đạt ${EV_MAX_TOTAL}` : null
   const vitaminReason = (id: string) => {
     const statIdx = (VITAMIN_STAT as Record<string, number>)[id]
     if (!(owned[id] > 0)) return 'Không có trong túi'
-    if (build.iv[statIdx] >= 31) return 'IV đã tối đa'
-    return null
+    return evFullReason(statIdx)
   }
   const itemReason = (id: (typeof USABLE)[number]) => {
     if (!(owned[id] > 0)) return 'Không có trong túi'
@@ -152,14 +154,18 @@ export default function BuildPanel({ item, affection, api }: Props) {
         </div>
 
         <div className="bp-tp-row">
-          <span>Điểm huấn luyện (TP)</span>
-          <b>{tp} TP</b>
+          <span>
+            Điểm huấn luyện <b>{tp} TP</b>
+          </span>
+          <span>
+            Tổng EV <b>{evTotal}/{EV_MAX_TOTAL}</b>
+          </span>
         </div>
 
         <ul className="bp-stats" aria-label="Chỉ số">
           {build.stats.map((value, i) => {
-            const cost = ivTpCost(build.iv[i])
-            const canTrain = !busy && cost !== null && tp >= cost
+            const full = evFullReason(i)
+            const canTrain = !busy && !full && tp >= EV_TP.tp
             return (
             <li key={i} data-up={fx && fx.stats[i] > 0 ? '' : undefined}>
               <span className="bp-name">
@@ -194,24 +200,6 @@ export default function BuildPanel({ item, affection, api }: Props) {
                     <i />
                   </span>
                   <small>{build.iv[i]}</small>
-                  {cost !== null ? (
-                    <button
-                      type="button"
-                      className="bp-iv-btn"
-                      aria-disabled={!canTrain || undefined}
-                      aria-label={`Tăng +1 IV ${statLabel(i)} (${cost} TP)`}
-                      title={
-                        tp < cost
-                          ? `Cần ${cost} TP (hiện có ${tp} TP)`
-                          : `Dùng ${cost} TP tăng +1 IV ${statLabel(i)}`
-                      }
-                      onClick={() => canTrain && trainIv(i)}
-                    >
-                      +1 ({cost})
-                    </button>
-                  ) : (
-                    <span className="bp-iv-max">MAX</span>
-                  )}
                 </span>
                 <span
                   className="bp-m"
@@ -226,6 +214,20 @@ export default function BuildPanel({ item, affection, api }: Props) {
                     <i />
                   </span>
                   <small>{build.ev[i]}</small>
+                  {full ? (
+                    <span className="bp-iv-max">MAX</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="bp-iv-btn"
+                      aria-disabled={!canTrain || undefined}
+                      aria-label={`Tăng +${EV_TP.ev} EV ${statLabel(i)} (${EV_TP.tp} TP)`}
+                      title={tp < EV_TP.tp ? `Cần ${EV_TP.tp} TP (hiện có ${tp} TP)` : `Dùng ${EV_TP.tp} TP tăng +${EV_TP.ev} EV ${statLabel(i)}`}
+                      onClick={() => canTrain && trainEv(i)}
+                    >
+                      +{EV_TP.ev} ({EV_TP.tp})
+                    </button>
+                  )}
                   {fx && fx.ev[i] > 0 && (
                     <em className="bp-delta">+{fx.ev[i]}</em>
                   )}
@@ -284,13 +286,13 @@ export default function BuildPanel({ item, affection, api }: Props) {
         </ul>
 
         <h3 className="bp-h">
-          Thuốc bổ (tăng IV) <small>+2 dưới 20 · +1 từ 20</small>
+          Thuốc bổ (tăng EV) <small>+{VITAMIN_EV} EV mỗi viên</small>
         </h3>
         <ul className="bp-items bp-vits">
           {VITAMIN_IDS.map((id) => {
             const statIdx = (VITAMIN_STAT as Record<string, number>)[id]
             const reason = vitaminReason(id)
-            const gain = vitaminGain(build.iv[statIdx])
+            const gain = evGrantAllowed(build.ev, statIdx, VITAMIN_EV)
             return (
               <li key={id}>
                 <span>
@@ -303,10 +305,10 @@ export default function BuildPanel({ item, affection, api }: Props) {
                   type="button"
                   className="rm-btn rm-primary"
                   aria-disabled={busy || !!reason || undefined}
-                  title={reason ?? `Tăng +${gain} IV ${statLabel(statIdx)}`}
+                  title={reason ?? `Tăng +${gain} EV ${statLabel(statIdx)}`}
                   onClick={() => !busy && !reason && applyItem(id)}
                 >
-                  {gain > 0 ? `+${gain} IV` : 'MAX'}
+                  {gain > 0 ? `+${gain} EV` : 'MAX'}
                 </button>
                 {reason && <small className="bp-why">{reason}</small>}
               </li>

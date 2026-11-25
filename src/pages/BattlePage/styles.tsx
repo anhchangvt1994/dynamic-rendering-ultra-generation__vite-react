@@ -5822,6 +5822,13 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
     color: #2b1d45;
     font-weight: 900;
   }
+  .bt-gr-ev {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #c7d2fe;
+    color: #1e1b4b;
+    font-weight: 900;
+  }
   .bt-gr-lv {
     font-style: normal;
     padding: 1px 6px;

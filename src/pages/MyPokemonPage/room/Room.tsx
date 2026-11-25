@@ -43,6 +43,8 @@ import EvolveSatellite from '../evolution/EvolveSatellite'
 import { useEvolution } from '../evolution/useEvolution'
 import { useBuild } from '../build/useBuild'
 import { ROOM_TRAIN, roomTrainBlocked } from '../build/training.mjs'
+
+const STAT_NAMES = ['HP', 'Công', 'Thủ', 'Công ĐB', 'Thủ ĐB', 'Tốc độ']
 import { dockGesture, sheetDragClose } from './dockGesture.mjs'
 import { RoomStyle } from './styles'
 import { useReducedMotion } from './useMedia'
@@ -254,11 +256,17 @@ export default function Room({
   const trainLimit = buildApi.build?.trainDailyLimit ?? ROOM_TRAIN.dailyLimit
   const trainBlockCode = needs ? roomTrainBlocked(needs, trainedToday) : null
   const [trainMsg, setTrainMsg] = useState<string | null>(null)
+  const [pickingStat, setPickingStat] = useState(false)
+  useEffect(() => {
+    if (!trainMsg) return
+    const t = window.setTimeout(() => setTrainMsg(null), 3500)
+    return () => window.clearTimeout(t)
+  }, [trainMsg])
   const blocked = state
     ? {
         feed: blockedReason(state, 'feed', now, dishCount),
         bathe: blockedReason(state, 'bathe', now),
-        train: buildApi.status !== 'ready' ? 'Đăng nhập để tập luyện' : trainBlockCode ? TRAIN_WHY[trainBlockCode] : null,
+        train: buildApi.status === 'unavailable' ? 'Đăng nhập để tập luyện' : buildApi.status !== 'ready' ? 'Đang tải chỉ số…' : trainBlockCode ? TRAIN_WHY[trainBlockCode] : null,
       }
     : null
 
@@ -631,17 +639,9 @@ export default function Room({
           busy={care.busy || buildApi.busy}
           trainLabel={`Tập (${Math.max(0, trainLimit - trainedToday)}/${trainLimit})`}
           onFeed={() => setFeeding(true)}
-          onTrain={async () => {
+          onTrain={() => {
             setTrainMsg(null)
-            const receipt = await buildApi.roomTrain()
-            if (receipt?.care) {
-              care.syncCare(receipt.care)
-              setTrainMsg(`+${receipt.gain?.tp ?? ROOM_TRAIN.gain.tp} TP · +${receipt.gain?.exp ?? ROOM_TRAIN.gain.exp} EXP`)
-              if (!reduced) {
-                const [frames, duration] = REACTION.pet
-                actor.current?.animate?.(frames, { duration, easing: 'cubic-bezier(.3,.7,.4,1)' })
-              }
-            }
+            setPickingStat((v) => !v)
           }}
           onPlay={() => {
             const why = needs ? playDisabledReason(needs) : null
@@ -651,6 +651,38 @@ export default function Room({
           onBathe={() => run('bathe')}
           onPet={() => run('pet')}
         />
+        {pickingStat && (
+          <div className="rm-train-pick" role="radiogroup" aria-label="Chọn chỉ số EV để tập">
+            {STAT_NAMES.map((label, i) => {
+              const ev = buildApi.build?.ev?.[i] ?? 0
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  role="radio"
+                  aria-checked={false}
+                  className="rm-train-opt"
+                  disabled={care.busy || buildApi.busy}
+                  onClick={async () => {
+                    setPickingStat(false)
+                    const receipt = await buildApi.roomTrain(i)
+                    if (!receipt?.care) return
+                    care.syncCare(receipt.care)
+                    const g = receipt.gain ?? ROOM_TRAIN.gain
+                    setTrainMsg(`${g.ev > 0 ? `+${g.ev} EV ${label}` : 'EV đã đầy'} · +${g.tp} TP · +${g.exp} EXP`)
+                    if (!reduced) {
+                      const [frames, duration] = REACTION.pet
+                      actor.current?.animate?.(frames, { duration, easing: 'cubic-bezier(.3,.7,.4,1)' })
+                    }
+                  }}
+                >
+                  <b>{label}</b>
+                  <small>{ev}/252</small>
+                </button>
+              )
+            })}
+          </div>
+        )}
         <p className="rm-alert" role="alert">
           {feeding ? '' : care.actionError || buildApi.actionError || playHint || trainMsg}
         </p>

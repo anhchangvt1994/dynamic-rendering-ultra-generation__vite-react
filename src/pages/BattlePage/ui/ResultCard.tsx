@@ -5,7 +5,8 @@ import { badgeLabel, titleOf } from '../rewards.mjs'
 import { avatarChain } from '../sprites.mjs'
 import { resultView } from './resultView.mjs'
 
-type GrowthMember = { id: string; species: number; nickname?: string | null; exp: number; tp: number; levelBefore: number; levelAfter: number }
+type GrowthMember = { id: string; species: number; nickname?: string | null; exp: number; tp: number; ev?: number; evStat?: number; levelBefore: number; levelAfter: number }
+const EV_STAT = ['HP', 'Công', 'Thủ', 'Công ĐB', 'Thủ ĐB', 'Tốc độ']
 type Rewards = {
   state: 'waiting' | 'ready' | 'failed'
   data?: {
@@ -33,6 +34,7 @@ function Growth({ rewards, won, nameOf }: { rewards: Rewards; won: boolean; name
             <span className="bt-gr-name">{m.nickname || nameOf(m.species)}</span>
             <b className="bt-gr-exp">+{m.exp} EXP</b>
             {m.tp > 0 && <b className="bt-gr-tp">+{m.tp} TP</b>}
+            {(m.ev ?? 0) > 0 && <b className="bt-gr-ev">+{m.ev} EV {EV_STAT[m.evStat ?? 0]}</b>}
             {m.levelAfter > m.levelBefore && (
               <em className="bt-gr-lv">Lv {m.levelBefore} → {m.levelAfter}</em>
             )}

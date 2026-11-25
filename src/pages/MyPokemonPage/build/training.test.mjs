@@ -59,7 +59,7 @@ test('battleEvFor yields per-tier EV on wins and 0 on loss/draw', () => {
   assert.equal(battleEvFor('champion', { won: false }), 0)
 })
 
-test('BuildPanel renders TP balance, per-stat +1 IV (TP) button and 6 vitamins section; Room exposes roomTrain', async () => {
+test('BuildPanel renders TP + EV total, per-stat +4 EV (20 TP) button and 6 vitamins (+10 EV); Room has an EV stat picker', async () => {
   const { readFileSync } = await import('node:fs')
   const bp = readFileSync(new URL('./BuildPanel.tsx', import.meta.url), 'utf8')
   const room = readFileSync(new URL('../room/Room.tsx', import.meta.url), 'utf8')

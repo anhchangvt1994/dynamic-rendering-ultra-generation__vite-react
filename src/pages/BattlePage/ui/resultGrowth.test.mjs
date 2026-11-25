@@ -16,6 +16,7 @@ test('ResultCard renders EXP, TP, level-up, and 10% loss note for both wins and 
   assert.match(rc, /10% EXP/)
   assert.match(rc, /levelAfter > m\.levelBefore/)
   assert.match(rc, /<Growth\b/)
+  assert.match(rc, /bt-gr-ev/)
 })
 
 test('MiniGameHost displays +TP alongside +exp when buddy wins', () => {
