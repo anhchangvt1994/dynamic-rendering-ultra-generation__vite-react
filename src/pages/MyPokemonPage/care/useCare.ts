@@ -152,6 +152,15 @@ export function useCare(individual: Individual | null) {
     [individual, key, mode]
   )
 
+  const syncCare = useCallback(
+    (nextCare: CareState) => {
+      if (!nextCare) return
+      setLoaded({ key, state: nextCare, error: null })
+      setNow(new Date())
+    },
+    [key]
+  )
+
   const mine = loaded.key === key
   return {
     state: mine ? loaded.state : null,
@@ -162,5 +171,6 @@ export function useCare(individual: Individual | null) {
     actionError,
     actionCode,
     act,
+    syncCare,
   }
 }

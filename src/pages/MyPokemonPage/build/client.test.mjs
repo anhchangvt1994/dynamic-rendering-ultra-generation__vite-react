@@ -53,3 +53,19 @@ test('server errors map to Vietnamese codes; guests are refused', async () => {
   }
   await assert.rejects(fetchBuild(net, 'i'), { code: 'network' })
 })
+
+test('trainIv and roomTrain send expected RPC args and map training error codes', async () => {
+  const mod = await import('./client.mjs')
+  const supabase = fake({ data: { trainingPoints: 40 }, error: null })
+  const deps = { mode: 'server', supabase }
+  await mod.trainIv(deps, 'op3', 'i1', 2)
+  await mod.roomTrain(deps, 'op4', 'i1')
+  assert.deepEqual(supabase.calls, [
+    ['pokemon_train_iv', { p_operation: 'op3', p_individual: 'i1', p_stat: 2 }],
+    ['pokemon_room_train', { p_operation: 'op4', p_individual: 'i1' }],
+  ])
+  for (const code of ['not_enough_tp', 'train_daily_limit', 'too_hungry', 'too_dirty', 'too_tired']) {
+    const errDeps = { mode: 'server', supabase: fake({ data: null, error: { message: code } }) }
+    await assert.rejects(mod.roomTrain(errDeps, 'op', 'i1'), (e) => e.code === code && e.message.length > 4)
+  }
+})

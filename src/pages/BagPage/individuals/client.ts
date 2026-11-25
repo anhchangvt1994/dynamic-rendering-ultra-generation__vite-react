@@ -70,6 +70,9 @@ export type Build = {
   bonusStars: number
   awakened: boolean
   itemUses: number
+  trainingPoints?: number
+  trainedToday?: number
+  trainDailyLimit?: number
   iv: number[]
   ev: number[]
   stats: number[]

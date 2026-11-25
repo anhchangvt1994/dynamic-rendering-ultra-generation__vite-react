@@ -14,7 +14,9 @@ import {
   awaken as sendAwaken,
   BUILD_ERRORS,
   fetchBuild,
+  roomTrain as sendRoomTrain,
   setMove as sendMove,
+  trainIv as sendTrainIv,
   useItem as sendItem,
 } from './client.mjs'
 
@@ -141,6 +143,39 @@ export function useBuild(individualId: string | null, version = 0) {
     () => run('awaken', (d, id) => sendAwaken(d, id, individualId)),
     [run, individualId]
   )
+  const trainIv = useCallback(
+    (stat: number) =>
+      run(`train_iv:${stat}`, (d, id) => sendTrainIv(d, id, individualId, stat)),
+    [run, individualId]
+  )
+  const roomTrain = useCallback(async () => {
+    if (!individualId || inFlight.current) return null
+    const tag = `${key}:room_train`
+    if (pending.current?.what !== tag)
+      pending.current = { id: randomId(), what: tag }
+    const { id } = pending.current
+    const mine = epoch.current.next()
+    inFlight.current = true
+    setBusy(true)
+    setActionError(null)
+    try {
+      const receipt = await sendRoomTrain(await deps(), id, individualId)
+      pending.current = null
+      if (epoch.current.isCurrent(mine) && receipt?.build) {
+        setLoaded({ key, build: receipt.build, error: null })
+        bumpEvolution()
+      }
+      return receipt as { care: any; build: Build; gain: { tp: number; exp: number } }
+    } catch (error: any) {
+      if (error?.code !== 'network') pending.current = null
+      if (epoch.current.isCurrent(mine))
+        setActionError(error?.message ?? BUILD_ERRORS.network)
+      return null
+    } finally {
+      inFlight.current = false
+      setBusy(false)
+    }
+  }, [deps, individualId, key])
 
   const mine = loaded.key === key
   const status: BuildStatus =
@@ -163,5 +198,7 @@ export function useBuild(individualId: string | null, version = 0) {
     setMove,
     applyItem,
     awaken,
+    trainIv,
+    roomTrain,
   }
 }
