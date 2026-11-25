@@ -45,8 +45,8 @@ function FieldFx({ state }: { state: any }) {
   return (
     <ul className="bt-fieldfx" aria-label="Hiệu ứng sân">
       {list.map((f: any) => (
-        <li key={`${f.id}:${f.side ?? ''}`} data-side={f.side ?? undefined} title={`${f.label}${f.side != null ? (f.side === 0 ? ' (phe ta)' : ' (đối thủ)') : ''} · ${f.turns < 0 ? 'cố định' : `còn ${f.turns} lượt`}`} aria-label={`${f.label}${f.side != null ? (f.side === 0 ? ', phe ta' : ', đối thủ') : ''}, ${f.turns < 0 ? 'cố định' : `còn ${f.turns} lượt`}`}>
-          <span aria-hidden="true">{f.icon}</span><b aria-hidden="true">{f.turns < 0 ? '∞' : f.turns}</b>
+        <li key={`${f.id}:${f.side ?? ''}`} data-side={f.side ?? undefined} data-last={f.turns === 1} style={f.turns > 0 ? ({ '--turns': Math.min(1, f.turns / 5) } as CSSProperties) : undefined} title={`${f.label}${f.side != null ? (f.side === 0 ? ' (phe ta)' : ' (đối thủ)') : ''} · ${f.turns < 0 ? 'cố định' : `còn ${f.turns} lượt`}`} aria-label={`${f.label}${f.side != null ? (f.side === 0 ? ', phe ta' : ', đối thủ') : ''}, ${f.turns < 0 ? 'cố định' : `còn ${f.turns} lượt`}`}>
+          <svg className="bt-fx-ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" /></svg><span aria-hidden="true">{f.icon}</span><b aria-hidden="true">{f.turns < 0 ? '∞' : f.turns}</b>
         </li>
       ))}
     </ul>

@@ -1,5 +1,6 @@
 import { STAT_STYLE } from './stats.mjs'
 import { VOLATILE_TRACKED } from '../engine/watch.mjs'
+import { ambientFor } from '../arena/ambient.mjs'
 
 const BODY_KIND = { brn: 'burn', frz: 'freeze', par: 'paralysis', psn: 'poison', tox: 'toxic', slp: 'sleep' }
 const PRIORITY = ['frz', 'slp', 'par', 'brn', 'tox', 'psn', 'confusion']
@@ -34,6 +35,13 @@ export const PERSISTENT_DEF = {
   confusion: def('spiral', '#c084fc', { prim: 'glyph', radius: 26 }),
   flinch: def('star', '#fde047', { prim: 'glyph', radius: 24 }),
   trap: def('chain', '#d9a446', { prim: 'glyph', radius: 36 }),
+  // Binding moves: each wraps the target in its own element
+  wrap: def('chain', '#e2b86a', { prim: 'glyph', radius: 38 }),
+  firespin: def('flame', '#ff7a1e', { gravity: -120, radius: 40 }),
+  whirlpool: def('droplet', '#3aa8ff', { gravity: 40, radius: 40 }),
+  sandtomb: def('dust', '#c9a05a', { gravity: 20, radius: 40 }),
+  infestation: def('spark', '#9fd33a', { gravity: 10, radius: 40 }),
+  magmastorm: def('ember', '#d92b12', { gravity: -140, radius: 42 }),
   leechseed: def('leaf', '#53c75c', { layer: 'under', prim: 'glyph', radius: 34 }),
   taunt: def('spark', '#ef4444', { prim: 'glyph', radius: 22 }),
   encore: def('star', '#f472b6', { prim: 'glyph', radius: 22 }),
@@ -81,9 +89,10 @@ export function persistentState(display, field = {}) {
   const activeUids = (display?.active ?? [[], []]).flat()
   for (const uid of activeUids) {
     if (display?.fainted?.[uid]) continue
+    const vol = display.volatiles?.[uid] ?? {}
     const raw = [
       ...Object.keys(display.statuses?.[uid] ?? {}),
-      ...Object.entries(display.volatiles?.[uid] ?? {}).filter(([, v]) => Boolean(v)).map(([k]) => VOLATILE_TRACKED[k] ?? k),
+      ...Object.entries(vol).filter(([k, v]) => Boolean(v) && k !== 'trapBy').map(([k]) => (k === 'trap' && PERSISTENT_DEF[vol.trapBy] ? vol.trapBy : VOLATILE_TRACKED[k] ?? k)),
     ].filter((id) => PERSISTENT_DEF[id])
     const statuses = [...new Set(raw)].sort((a, b) => prio(a) - prio(b)).slice(0, 2)
     const allStats = Object.entries(display.boosts?.[uid] ?? {})
@@ -99,7 +108,7 @@ export function persistentState(display, field = {}) {
   for (const k of ['gravity', 'magicRoom', 'wonderRoom']) if (field?.[k] > 0) fList.push({ id: k })
   field?.screens?.forEach((bag, side) => { for (const [k, n] of Object.entries(bag ?? {})) if (n > 0 && PERSISTENT_DEF[k]) fList.push({ id: k, side }) })
   field?.tailwind?.forEach((n, side) => { if (n > 0) fList.push({ id: 'tailwind', side }) })
-  field?.hazards?.forEach((bag, side) => { for (const [k, n] of Object.entries(bag ?? {})) if (n > 0 && PERSISTENT_DEF[k]) fList.push({ id: k, side }) })
+  field?.hazards?.forEach((bag, side) => { for (const [k, n] of Object.entries(bag ?? {})) if (n > 0 && PERSISTENT_DEF[k]) fList.push({ id: k, side, layers: n }) })
   return { mons, field: fList }
 }
 
@@ -118,7 +127,7 @@ export function transitions(beats) {
 }
 
 /** Build wall-clock loop jobs + beat-clock transition bursts. Low quality or reduced-motion collapses loops to static icon glyphs. */
-export function persistentJobs(state, trans = [], { quality = 'high', reduced = false, locate = (_p) => ({ x: 320, y: 180 }), positions = {} } = {}) {
+export function persistentJobs(state, trans = [], { quality = 'high', reduced = false, arena = null, locate = (_p) => ({ x: 320, y: 180 }), positions = {} } = {}) {
   const jobs = []
   const staticMode = reduced || quality === 'low'
   const pt = (uid) => locate(positions[uid] ?? null) ?? { x: 320, y: 180, w: 68, h: 68 }
@@ -163,9 +172,22 @@ export function persistentJobs(state, trans = [], { quality = 'high', reduced = 
     const x0 = Math.min(...xs) - cw / 2, x1 = Math.max(...xs) + cw / 2, y0 = Math.min(...ys) - cw / 2, y1 = Math.max(...ys) + cw / 2
     return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 }
   }
+  if (!staticMode) for (const a of ambientFor(arena)) jobs.push({ ...a, params: { ...a.params, at: center, from: center, to: center } })
+  const HAZARD_PIECES = { stealthrock: (n) => [['stone-chips', '#9f8764', 0.7]], spikes: (n) => Array.from({ length: n }, (_, i) => ['shard', '#cbd5e1', 0.35 + i * 0.0]), toxicspikes: (n) => Array.from({ length: n }, () => ['bubble-p', '#a855f7', 0.36]), stickyweb: () => [['web', '#e5e7eb', 0.9]] }
   for (const f of state.field ?? []) {
     const d = PERSISTENT_DEF[f.id]
     if (!d) continue
+    if (HAZARD_PIECES[f.id] && f.side != null && cells.length) {
+      // hazards lie on every tile of the side they hurt; more layers show more pieces
+      const mine = cells.slice(f.side * 9, f.side * 9 + 9)
+      mine.forEach((c, i) => {
+        const cw = c.w ?? 68
+        HAZARD_PIECES[f.id](f.layers ?? 1).forEach(([frame, color, k], j) => {
+          jobs.push({ layer: 'under', primitive: 'glyph', t0: 0, t1: Infinity, clock: 'wall', params: { hazard: f.id, frame, color, at: { x: c.x + (j - ((f.layers ?? 1) - 1) / 2) * cw * 0.26, y: c.y + cw * 0.2 }, radius: cw * k * 0.5, spin: 0, rings: 1, flat: true, static: true, alpha: 0.85, seed: i } })
+        })
+      })
+      continue
+    }
     if (!staticMode && f.id === 'grassy' && cells.length) {
       // every tile sprouts its own swaying tuft with flowers and fireflies
       cells.forEach((c, i) => {

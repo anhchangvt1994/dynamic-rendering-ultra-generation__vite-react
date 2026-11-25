@@ -25,6 +25,7 @@ export function applyBeatToSnapshot(input, beat) {
   }
   if (beat.kind === 'boost' && c) c.boosts[beat.stat] = Math.max(-6, Math.min(6, c.boosts[beat.stat] + beat.stages))
   if (beat.kind === 'status' && c && ['brn', 'par', 'psn', 'tox', 'slp', 'frz'].includes(beat.status)) c.statuses[beat.status] = 9
+  if (beat.kind === 'status' && c && beat.status === 'confusion') c.volatile.confusion = 3
   if (beat.kind === 'cure' && c) {
     delete c.statuses[beat.status]
     if (beat.status === 'confusion') delete c.volatile.confusion
@@ -71,6 +72,7 @@ export function displayModelOf(snapshot) {
     fainted: by((c) => c.fainted),
     statuses: by((c) => ({ ...c.statuses })),
     boosts: by((c) => ({ ...c.boosts })),
+    volatiles: by((c) => ({ ...c.volatile })),
     pos: by((c) => ({ lane: c.pos.lane, col: c.pos.col })),
     active: snapshot.active.map((a) => [...a]),
     weather: snapshot.weather,

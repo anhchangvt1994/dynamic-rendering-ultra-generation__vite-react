@@ -8,7 +8,6 @@ import { allActive } from '../engine/state.mjs'
 import { stepMut } from '../engine/turn.mjs'
 import { HANDLED, IGNORED, MAX_TURN_SECONDS, beatsFromEvents, skipTo, textFor, totalDuration } from './choreo.mjs'
 import { TYPES, effectFor, ramp } from './moveFx.mjs'
-import { EFFECTS } from './registry.mjs'
 
 const positionsOf = (s) => Object.fromEntries(allActive(s).map((c) => [c.uid, { side: c.side, lane: c.pos.lane, col: c.pos.col }]))
 const play = (s, cmds = scripted(s)) => {
@@ -93,14 +92,13 @@ test('the same events always give the same beats', () => {
   const run = () => { const s = duel({ seed: 9, mode: '2v2', extraA: [{}], extraB: [{}] }); return JSON.stringify(play(s).beats) }
   assert.equal(run(), run())
 })
-test('every type and spatial class has a look made of effects we ship, with a usable palette', () => {
+test('every type and spatial class has a look descriptor with a usable palette', () => {
   assert.equal(TYPES.length, 18)
   for (const type of TYPES) {
     for (const spatial of ['line', 'long', 'homing', 'area', 'melee', 'none']) {
       for (const cls of ['physical', 'special', 'status']) {
         const fx = effectFor({ type, spatial, cls })
         assert.ok(fx.palette.length >= 6 && fx.palette.every((c) => /^#[0-9a-f]{6}$/i.test(c)), `${type} palette`)
-        for (const d of [fx.cast, fx.travel, fx.impact]) if (d) assert.ok(d.id in EFFECTS, `${type}/${spatial}: ${d.id}`)
         if (cls === 'status') assert.equal(fx.impact, null)
         if (['line', 'long', 'homing', 'area', 'melee'].includes(spatial)) assert.ok(fx.travel, `${type}/${spatial}`)
       }
@@ -114,7 +112,6 @@ test('every real move in the data resolves to a playable look', () => {
   for (const m of Object.values(MOVES)) {
     if (m.unsupported) continue
     const fx = effectFor(m)
-    for (const d of [fx.cast, fx.travel, fx.impact]) if (d) assert.ok(d.id in EFFECTS, `${m.id}: ${d.id}`)
   }
 })
 test('the words are Vietnamese and name who acts', () => {

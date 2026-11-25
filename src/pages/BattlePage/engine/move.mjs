@@ -431,7 +431,7 @@ function useMoveInner(state, user, moveId, targetUid, events, opts) {
     if (d > 0) landed.add(t.uid)
     hitAny = true
     if (d > 0) secondaries(state, user, move, t, events)
-    if (d > 0 && move.effect.volatile === 'partiallytrapped' && !t.fainted && !t.volatile.trap) t.volatile.trap = 5 + nextInt(state.rng, 2)
+    if (d > 0 && move.effect.volatile === 'partiallytrapped' && !t.fainted && !t.volatile.trap) { t.volatile.trap = 5 + nextInt(state.rng, 2); t.volatile.trapBy = move.id.replace(/-/g, '') }
   }
 
   if (hitAny && move.cls !== 'status') {

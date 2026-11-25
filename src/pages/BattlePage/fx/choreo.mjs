@@ -1,6 +1,6 @@
 import { MOVES } from '../data/battle-data.mjs'
 import { STRUGGLE } from '../engine/move.mjs'
-import { BOOST_FX, effectFor, HEAL_FX, ramp, STATUS_FX } from './moveFx.mjs'
+import { effectFor, ramp } from './moveFx.mjs'
 import { actOf } from './acts.mjs'
 import { sourceLabel } from './sourceLabel.mjs'
 
@@ -227,13 +227,13 @@ export function beatsFromEvents(events, ctx = {}) {
         break
       case 'heal':
         if (cur) cur.shown = true
-        push({ at: t, dur: T.status, kind: 'heal', uid: e.uid, fx: { id: HEAL_FX, dur: 0.9, anchor: 'self' }, hp: { uid: e.uid, delta: e.amount }, source: e.source ?? null, cell: at(e.uid) })
+        push({ at: t, dur: T.status, kind: 'heal', uid: e.uid, fx: { id: 'heal', dur: 0.9, anchor: 'self' }, hp: { uid: e.uid, delta: e.amount }, source: e.source ?? null, cell: at(e.uid) })
         say(e)
         t += T.status
         break
       case 'status':
         if (cur) cur.shown = true
-        push({ at: t, dur: T.status, kind: 'status', uid: e.uid, status: e.status, fx: { id: STATUS_FX[e.status], dur: 1.1, anchor: 'self' }, palette: null, cell: at(e.uid) })
+        push({ at: t, dur: T.status, kind: 'status', uid: e.uid, status: e.status, fx: { id: e.status, dur: 1.1, anchor: 'self' }, palette: null, cell: at(e.uid) })
         say(e)
         t += T.status
         break
@@ -245,7 +245,7 @@ export function beatsFromEvents(events, ctx = {}) {
       case 'boost':
         if (cur) cur.shown = true
         travel(e.uid)
-        push({ at: t, dur: T.status, kind: 'boost', uid: e.uid, stat: e.stat, stages: e.stages, factor: e.factor ?? null, source: e.source ?? null, fx: { id: e.stages > 0 ? BOOST_FX.up : BOOST_FX.down, dur: 0.9, anchor: 'self' }, cell: at(e.uid) })
+        push({ at: t, dur: T.status, kind: 'boost', uid: e.uid, stat: e.stat, stages: e.stages, factor: e.factor ?? null, source: e.source ?? null, fx: { id: e.stages > 0 ? 'boostUp' : 'boostDown', dur: 0.9, anchor: 'self' }, cell: at(e.uid) })
         say(e)
         t += T.status
         break
@@ -256,7 +256,7 @@ export function beatsFromEvents(events, ctx = {}) {
           push({ at: t, dur: T.text, kind: 'text', text: `${mv?.name ?? e.name.slice(3)} có hiệu lực!` })
           push({ at: t, dur: T.status, kind: 'aura', uid: e.uid, aura: 'effect', cell: at(e.uid) })
         } else if (VOLATILE_AURA[e.name]) push({ at: t, dur: T.status, kind: 'aura', uid: e.uid, aura: VOLATILE_AURA[e.name], cell: at(e.uid) })
-        else push({ at: t, dur: T.status, kind: 'status', uid: e.uid, status: e.name, fx: STATUS_FX[e.name] ? { id: STATUS_FX[e.name], dur: 1.1, anchor: 'self' } : null, cell: at(e.uid) })
+        else push({ at: t, dur: T.status, kind: 'status', uid: e.uid, status: e.name, fx: { id: e.name, dur: 1.1, anchor: 'self' }, cell: at(e.uid) })
         say(e)
         t += T.status
         break

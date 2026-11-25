@@ -20,7 +20,6 @@ import BattleLog from './BattleLog'
 import { maxCells } from '../engine/mobility.mjs'
 import Roster from './Roster'
 import Field from './Field'
-import FxCanvas from './FxCanvas'
 import BattlePopup from './BattlePopup'
 import MoveBanner from './MoveBanner'
 import { bannersOf } from '../fx/timeline.mjs'
@@ -237,12 +236,11 @@ export default function GameSheet({ encounter, seed, onResult }: { encounter: an
   }
 
   const persistJobs = useMemo(
-    () => persistentJobs(persistentState(display, view.field), transitions(b.beats), { quality: 'high', reduced, locate, positions }),
-    [display, view.field, b.beats, reduced, locate, positions]
+    () => persistentJobs(persistentState(display, view.field), transitions(b.beats), { quality: 'high', reduced, locate, positions, arena }),
+    [display, view.field, b.beats, reduced, locate, positions, arena]
   )
   return (
     <BattleStyle ref={rootRef} data-weather={display.weather ?? ''} data-terrain={display.terrain ?? ''} style={{ ['--sky1' as string]: arena.sky[0], ['--sky2' as string]: arena.sky[1], ['--tile-a' as string]: arena.tile[0], ['--tile-b' as string]: arena.tile[1], ['--tile-edge' as string]: arena.tile[2], ['--foe-a' as string]: arena.foeTile[0], ['--foe-b' as string]: arena.foeTile[1], ['--foe-edge' as string]: arena.foeTile[2] }}>
-      <FxCanvas className="bt-fx-canvas" beats={[]} positions={positions} locate={locate} arena={arena} reduced={reduced} weather={display.weather} playing={b.phase === 'playing'} ambientOnly />
       <Field state={view} display={{ ...display, active: view.sides.map((s: any) => s.active) }} cells={cells} selected={popup ? selected : null} targeted={choice.target} ordered={ordered} stepMotion={stepMotion} anims={anims} surface={arena.surface} onCell={(cell) => {
         if (b.phase !== 'choose') return
         if (cell.side === 0 && cell.uid && unit && popup && cell.uid === unit.uid) choosePath([])

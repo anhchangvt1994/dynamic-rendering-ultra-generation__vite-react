@@ -5710,6 +5710,13 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
   }
 
   /* S3: floating numbers overlay */
+  .bt-fieldfx li { position: relative; }
+  .bt-fieldfx .bt-fx-ring { position: absolute; inset: -3px; width: calc(100% + 6px); height: calc(100% + 6px); transform: rotate(-90deg); pointer-events: none; }
+  .bt-fieldfx .bt-fx-ring circle { fill: none; stroke: #fbbf24; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 100.5; stroke-dashoffset: calc(100.5 * (1 - var(--turns, 1))); }
+  .bt-fieldfx li:not([style*='--turns']) .bt-fx-ring { display: none; }
+  .bt-fieldfx li[data-last='true'] { animation: bt-fx-last 0.9s ease-in-out infinite; }
+  @keyframes bt-fx-last { 50% { transform: scale(1.14); filter: drop-shadow(0 0 6px #fbbf24); } }
+  @media (prefers-reduced-motion: reduce) { .bt-fieldfx li[data-last='true'] { animation: none; outline: 2px solid #fbbf24; } }
   .bt-fnums {
     position: absolute;
     inset: 0;

@@ -6,7 +6,6 @@ import { displayTrackOf, phoneRowOf, phoneTrackOf } from './fieldView.mjs'
 const css = readFileSync(new URL('../styles.tsx', import.meta.url), 'utf8')
 const field = readFileSync(new URL('./Field.tsx', import.meta.url), 'utf8')
 const sheet = readFileSync(new URL('./GameSheet.tsx', import.meta.url), 'utf8')
-const fx = readFileSync(new URL('./FxCanvas.tsx', import.meta.url), 'utf8')
 
 test('desktop allocates side gutters, both courts, and a center net track', () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5].map(displayTrackOf), [1, 2, 3, 5, 6, 7])
@@ -80,4 +79,11 @@ test('the log only follows new entries while the reader is at the bottom', () =>
 })
 test('with the order panel open, tapping a living ally opens its orders instead of walking into it', () => {
   assert.match(sheet, /cell\.uid !== unit\.uid[^\n]*openFor\(cell\.uid\)/)
+})
+
+test('the field-effect strip shows a turn ring and pulses on the last turn', () => {
+  assert.match(field, /className="bt-fx-ring"/)
+  assert.match(field, /data-last=\{f\.turns === 1/)
+  assert.match(css, /\.bt-fieldfx li\[data-last='true'\][^{]*\{[^}]*animation/s)
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.bt-fieldfx li\[data-last='true'\]/)
 })

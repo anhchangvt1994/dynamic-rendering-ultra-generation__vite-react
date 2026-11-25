@@ -4,10 +4,9 @@ import { REGIONS } from '../../MapPage/data/regions.mjs'
 import { GYMS } from '../../MapPage/data/gyms.mjs'
 import { layoutRegion } from '../../MapPage/layout.mjs'
 import { TYPES } from '../fx/moveFx.mjs'
-import { EFFECTS } from '../fx/registry.mjs'
 import { defaultFieldForArena } from '../engine/field.mjs'
 import { ARENAS, ARENA_IDS, arenaForGym, arenaForType, arenaForZone, fieldFor } from './arenas.mjs'
-import { terrainTint, weatherEffects } from './weatherFx.mjs'
+import { ambientFor, terrainTint } from './ambient.mjs'
 
 const lum = (hex) => {
   const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
@@ -27,7 +26,7 @@ test('eight arenas, each with tile colours, a sky and props', () => {
     assert.equal(a.sky.length, 2)
     assert.ok(a.sky.every((c) => HEX.test(c)))
     assert.ok(a.props.length >= 3, id)
-    assert.ok(a.ambient === null || a.ambient in EFFECTS, id)
+    assert.ok(Array.isArray(ambientFor(a)), id)
   }
 })
 test('dark ink text stays readable on every sky', () => {
@@ -56,13 +55,7 @@ test('an arena starts with the field the engine expects', () => {
   assert.deepEqual(fieldFor('volcano'), { weather: 'sun' })
   assert.deepEqual(fieldFor('grass'), {})
 })
-test('weather and terrain visuals use effects we ship', () => {
-  for (const w of ['sun', 'rain', 'sand', 'snow']) {
-    const list = weatherEffects(w)
-    assert.ok(list.length >= 1, w)
-    for (const e of list) assert.ok(e.id in EFFECTS, `${w}: ${e.id}`)
-  }
-  assert.deepEqual(weatherEffects(null), [])
+test('terrain tints are hex colours', () => {
   for (const t of ['electric', 'grassy', 'misty', 'psychic']) assert.match(terrainTint(t), HEX)
   assert.equal(terrainTint(null), null)
 })

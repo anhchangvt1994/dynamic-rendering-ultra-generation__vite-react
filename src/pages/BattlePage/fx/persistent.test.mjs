@@ -118,3 +118,45 @@ test('burn, freeze, paralysis and poison/toxic loop as body-hugging shaders boun
   const reduced = persistentJobs(st, [], { locate, reduced: true })
   assert.ok(reduced.every((j) => j.primitive !== 'body'))
 })
+
+test('Wrap, Fire Spin, Whirlpool, Sand Tomb, Infestation, Magma Storm each have their own binding look', () => {
+  const ids = ['wrap', 'firespin', 'whirlpool', 'sandtomb', 'infestation', 'magmastorm']
+  const looks = new Set()
+  for (const id of ids) {
+    assert.ok(PERSISTENT_DEF[id], id)
+    looks.add(`${PERSISTENT_DEF[id].frame}|${PERSISTENT_DEF[id].color}`)
+    const st = persistentState({ active: [['a'], []], fainted: {}, statuses: {}, volatiles: { a: { trap: 4, trapBy: id } }, boosts: {}, pos: {} })
+    assert.deepEqual(st.mons.a.statuses, ['trap:' + id].map((x) => x.replace('trap:', '')), id)
+  }
+  assert.equal(looks.size, ids.length, 'all six looks are distinct')
+  const generic = persistentState({ active: [['a'], []], fainted: {}, statuses: {}, volatiles: { a: { trap: 3 } }, boosts: {}, pos: {} })
+  assert.deepEqual(generic.mons.a.statuses, ['trap'])
+})
+
+test('Stealth Rock, Spikes ×1–3, Toxic Spikes ×1–2, Sticky Web lie on the foe tiles and vanish when cleared', () => {
+  const cellLocate = (p) => (p ? { x: 60 + (p.side ?? 0) * 300 + (p.col ?? 0) * 70, y: 80 + (p.lane ?? 0) * 70, w: 68, h: 68 } : null)
+  const field = (hazards) => persistentState({ active: [[], []], fainted: {}, statuses: {}, boosts: {} }, { screens: [{}, {}], tailwind: [0, 0], hazards })
+  const jobsOf = (hazards) => persistentJobs(field(hazards), [], { locate: cellLocate }).filter((j) => j.params.hazard)
+  const rock = jobsOf([{}, { stealthrock: 1 }])
+  assert.equal(rock.length, 9)
+  assert.ok(rock.every((j) => j.params.at.x > 300 && j.layer === 'under'), 'on the foe side only')
+  assert.ok(jobsOf([{}, { spikes: 3 }]).length > jobsOf([{}, { spikes: 1 }]).length, 'more layers show more spikes')
+  assert.ok(jobsOf([{}, { toxicspikes: 2 }]).length > jobsOf([{}, { toxicspikes: 1 }]).length)
+  assert.equal(jobsOf([{}, { stickyweb: 1 }]).length, 9)
+  assert.equal(jobsOf([{}, {}]).length, 0, 'cleared hazards vanish')
+  assert.ok(jobsOf([{ spikes: 1 }, {}]).every((j) => j.params.at.x < 300), 'own-side hazards sit on our tiles')
+})
+
+test('arena ambience becomes low-intensity jobs and weather stays stronger', async () => {
+  const { ambientFor } = await import('../arena/ambient.mjs')
+  const { ARENAS } = await import('../arena/arenas.mjs')
+  for (const a of Object.values(ARENAS)) {
+    const list = ambientFor(a)
+    assert.ok(Array.isArray(list))
+    assert.ok(list.every((j) => j.primitive && j.params.alpha <= 0.5 && j.params.count <= 10), a.name)
+  }
+  assert.deepEqual(ambientFor(ARENAS.gym), [])
+  const jobs = persistentJobs({ mons: {}, field: [] }, [], { locate, arena: ARENAS.snow })
+  assert.ok(jobs.some((j) => j.params.ambient))
+  assert.ok(persistentJobs({ mons: {}, field: [] }, [], { locate, arena: ARENAS.snow, reduced: true }).every((j) => !j.params.ambient))
+})

@@ -99,7 +99,7 @@ export default function FxLab() {
   const [ready, setReady] = useState(0)
   useEffect(() => { const id = requestAnimationFrame(() => setReady((n) => n + 1)); return () => cancelAnimationFrame(id) }, [])
   const persistJobs = useMemo(
-    () => persistentJobs(persistentState(display, run.state.field), transitions(beats), { quality, reduced, locate, positions }),
+    () => persistentJobs(persistentState(display, run.state.field), transitions(beats), { quality, reduced, locate, positions, arena }),
     [display, run.state.field, beats, quality, reduced, locate, positions, ready]
   )
   const cells = useMemo(() => cellsOf(run.before, 0, { selected: null }), [run.before])
