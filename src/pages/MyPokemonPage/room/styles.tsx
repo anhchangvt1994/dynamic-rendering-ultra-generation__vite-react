@@ -1532,7 +1532,7 @@ export const RoomStyle = styled.div`
   }
   .rm-actions {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     padding-bottom: 4px;
   }
@@ -2260,7 +2260,8 @@ export const RoomStyle = styled.div`
       padding-top: 18px;
     }
     .rm-actions {
-      gap: 14px;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
     }
     .rm-act {
       display: flex;

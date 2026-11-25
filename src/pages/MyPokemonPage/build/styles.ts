@@ -67,7 +67,7 @@ export const buildStyle = css`
   .bp-m {
     position: relative;
     display: grid;
-    grid-template-columns: 1.7em minmax(0, 1fr) 2.4ch;
+    grid-template-columns: 1.7em minmax(0, 1fr) 2.4ch auto;
     align-items: center;
     gap: 5px;
     font-size: 10px;
@@ -345,38 +345,40 @@ export const buildStyle = css`
     justify-content: space-between;
     gap: 8px;
     margin: 8px 0 6px;
-    padding: 6px 10px;
+    padding: 7px 11px;
     border-radius: 10px;
-    background: rgba(59, 130, 246, 0.12);
+    background: rgba(253, 224, 71, 0.14);
+    border: 1px solid rgba(253, 224, 71, 0.35);
     font-size: 13px;
     font-weight: 700;
   }
   .bp-tp-row b {
     font-size: 14px;
     font-weight: 900;
-    color: #1d4ed8;
+    color: #fde047;
   }
   .bp-iv-btn {
-    margin-left: 6px;
     padding: 2px 7px;
     border-radius: 999px;
-    border: 1.5px solid currentColor;
-    background: #fef08a;
-    color: #2b1d45;
-    font-size: 11px;
-    font-weight: 800;
+    border: 1.5px solid #fde047;
+    background: #fde047;
+    color: #1f1730;
+    font-size: 10px;
+    font-weight: 900;
     cursor: pointer;
     white-space: nowrap;
   }
   .bp-iv-btn[aria-disabled='true'] {
-    opacity: 0.42;
-    background: transparent;
+    opacity: 0.55;
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.35);
+    color: rgba(255, 255, 255, 0.8);
     cursor: default;
   }
   .bp-iv-max {
-    margin-left: 6px;
     font-size: 10px;
     font-weight: 900;
-    color: #15803d;
+    color: #4ade80;
+    white-space: nowrap;
   }
 `

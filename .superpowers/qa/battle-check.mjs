@@ -178,6 +178,12 @@ if (process.env.AUTOCHECK) {
         const finished = await p.waitForSelector('.bt-result', { timeout: 35000 }).then(() => true, () => false)
         const cls = await p.evaluate(() => window.__cls)
         check(`${w}x${h}: Auto x4 completes battle to ResultCard`, finished, `cls=${cls.toFixed(4)}`)
+        if (finished) {
+          await p.waitForSelector('.bt-growth', { timeout: 10000 }).catch(() => {})
+          const gr = await p.evaluate(() => ({ text: document.querySelector('.bt-growth')?.textContent?.trim() ?? '', items: document.querySelectorAll('.bt-growth li').length }))
+          check(`${w}x${h}: ResultCard shows battle EXP/TP growth`, gr.items > 0 && /\+\d+ EXP/.test(gr.text), JSON.stringify(gr).slice(0, 120))
+          await p.screenshot({ path: `${D}/result-growth-${w}.png` })
+        }
         const src = await p.evaluate(() => window.__clsSrc.slice(0, 5)); check(`${w}x${h}: CLS < 0.01`, cls < 0.01, `${cls.toFixed(4)} ${JSON.stringify(src)}`)
       }
       await p.close()
