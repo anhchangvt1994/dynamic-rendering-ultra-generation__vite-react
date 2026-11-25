@@ -97,6 +97,8 @@ export default function FxLab() {
 
   const clock = useCallback(() => timeRef.current, [])
   const [ready, setReady] = useState(0)
+  const [stats, setStats] = useState<any>(null)
+  const browse = params.get('browse') === '1'
   useEffect(() => { const id = requestAnimationFrame(() => setReady((n) => n + 1)); return () => cancelAnimationFrame(id) }, [])
   const persistJobs = useMemo(
     () => persistentJobs(persistentState(display, run.state.field), transitions(beats), { quality, reduced, locate, positions, arena }),
@@ -122,7 +124,7 @@ export default function FxLab() {
         surface={arena.surface}
         onCell={() => {}}
         nameOf={(sp) => (sp === 6 ? 'Charizard' : sp === 9 ? 'Blastoise' : sp === 131 ? 'Lapras' : `#${sp}`)}
-        fx={{ beats, clock, reduced, playing: true, arena, locate, positions, persistentJobs: persistJobs, quality, timeScale: speed }}
+        fx={{ beats, clock, reduced, playing: true, arena, locate, positions, persistentJobs: persistJobs, quality, timeScale: speed, onStats: setStats }}
       />
       {!hideUi && (
         <div style={{ position: 'fixed', left: 8, right: 8, bottom: 8, zIndex: 50, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', padding: 8, borderRadius: 12, background: 'rgba(15,23,42,.88)', color: '#f8fafc', font: '600 12px/1.2 system-ui,sans-serif' }}>
@@ -132,7 +134,7 @@ export default function FxLab() {
           {kind === 'move' && (
             <select value={id} onChange={(e) => set({ id: e.target.value })}>
               <optgroup label="Gate S-tier">{GATE_MOVES.map((m) => <option key={m} value={m}>{MOVES[m]?.name ?? m}</option>)}</optgroup>
-              <optgroup label="All moves">{Object.keys(MOVES).slice(0, 80).map((m) => <option key={m} value={m}>{MOVES[m]?.name ?? m}</option>)}</optgroup>
+              <optgroup label="All moves">{Object.keys(MOVES).filter((m) => !browse || MOVES[m]?.type === MOVES[id]?.type).slice(0, browse ? 200 : 80).map((m) => <option key={m} value={m}>{MOVES[m]?.name ?? m}</option>)}</optgroup>
             </select>
           )}
           {kind === 'status' && <select value={id} onChange={(e) => set({ id: e.target.value })}>{STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}</select>}
@@ -141,6 +143,9 @@ export default function FxLab() {
           <button type="button" onClick={() => setPlaying((p) => !p)}>{playing ? 'Pause' : 'Play'}</button>
           <input type="range" min={0} max={duration} step={0.016} value={time} onChange={(e) => { setPlaying(false); setTime(Number(e.target.value)) }} style={{ flex: 1, minWidth: 90 }} />
           <span>{time.toFixed(2)}s / {duration.toFixed(2)}s</span>
+          <select value={side} onChange={(e) => set({ side: e.target.value })} title="Phía tung chiêu"><option value="0">phe ta</option><option value="1">đối thủ</option></select>
+          <label><input type="checkbox" checked={browse} onChange={(e) => set({ browse: e.target.checked ? '1' : '' })} /> duyệt theo hệ</label>
+          {stats && <span title="Hiệu năng">{stats.ms.toFixed(1)}ms · {stats.level} · {stats.calls} calls · {stats.geometries}g/{stats.textures}t</span>}
           <select value={quality} onChange={(e) => set({ quality: e.target.value })}><option value="high">high</option><option value="medium">medium</option><option value="low">low</option></select>
         </div>
       )}

@@ -5245,6 +5245,7 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .bt-fieldfx li[data-last='true'] { animation: none; outline: 2px solid #fbbf24; }
     .bt-cb-deal::after,
     .bt-cb-take::after {
       transition: none;
@@ -5716,7 +5717,7 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
   .bt-fieldfx li:not([style*='--turns']) .bt-fx-ring { display: none; }
   .bt-fieldfx li[data-last='true'] { animation: bt-fx-last 0.9s ease-in-out infinite; }
   @keyframes bt-fx-last { 50% { transform: scale(1.14); filter: drop-shadow(0 0 6px #fbbf24); } }
-  @media (prefers-reduced-motion: reduce) { .bt-fieldfx li[data-last='true'] { animation: none; outline: 2px solid #fbbf24; } }
+  .bt-fx-css { position: absolute; inset: 0; z-index: 22; pointer-events: none; opacity: 0; }
   .bt-fnums {
     position: absolute;
     inset: 0;
