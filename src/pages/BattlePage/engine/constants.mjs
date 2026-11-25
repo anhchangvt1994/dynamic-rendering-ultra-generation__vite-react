@@ -34,3 +34,9 @@ export const SPREAD = 3072 // 0.75
 // the AI's answer to straight shots: it sidesteps only some of the time, and never more than this many turns in a row
 export const AI_DODGE_RATE = 0.15
 export const AI_MAX_DODGE_STREAK = 2
+
+// Sidestepping a straight shot (line/long): allowed 1 turn in a row (2nd+ consecutive sidestep cannot dodge);
+// on a valid sidestep, accuracy drops to 70% and any hit that still grazes deals a random 0..25% of full damage.
+export const DODGE_STREAK_LIMIT = 1
+export const DODGE_GRAZE_ACC = 0.7
+export const DODGE_GRAZE_MAX_PCT = 25

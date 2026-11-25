@@ -1,3 +1,4 @@
+import { DODGE_GRAZE_ACC, DODGE_GRAZE_MAX_PCT, DODGE_STREAK_LIMIT } from '../engine/constants.mjs'
 import { MOVES } from '../data/battle-data.mjs'
 import { computeDamage, typeEffectiveness } from '../engine/damage.mjs'
 import { moveEffectiveness } from '../engine/conditions.mjs'
@@ -57,10 +58,14 @@ function threat(state, me, dir) {
     for (const u of legalCommands(state, foe.uid).uses) {
       const move = getMove(u.move)
       if (!move || move.cls === 'status') continue
-      if (lateral && (move.spatial === 'line' || move.spatial === 'long') && actsBefore(state, me, foe, movePriority(state, foe, move))) continue
-      const sp = spatialFactors(move, foe, moved, { aim: me.pos })
-      if (sp.outOfReach || sp.dodged) continue
-      worst = Math.max(worst, expectedDamage(state, foe, move, moved, sp))
+      const line = move.spatial === 'line' || move.spatial === 'long'
+      const canDodge = (state.streak?.[me.uid] ?? 0) < DODGE_STREAK_LIMIT
+      const sidestep = lateral && line && canDodge && actsBefore(state, me, foe, movePriority(state, foe, move))
+      const sp = spatialFactors(move, foe, moved, { aim: sidestep ? me.pos : moved.pos })
+      if (sp.outOfReach) continue
+      const full = expectedDamage(state, foe, move, moved, { ...sp, dodged: false })
+      // a 1st sidestep only grazes: 70% accuracy x 0..25% (avg 12.5%) damage
+      worst = Math.max(worst, sidestep ? full * DODGE_GRAZE_ACC * (DODGE_GRAZE_MAX_PCT / 200) : full)
     }
   }
   return worst

@@ -22,7 +22,7 @@ export const ROOM_TRAIN = {
   dailyLimit: 3,
   minNeeds: { hunger: 40, clean: 35, fun: 35 },
   cost: { hunger: 22, clean: 18, fun: 12 },
-  gain: { tp: 40, exp: 15 },
+  gain: { tp: 40, exp: 5 },
 }
 
 export function roomTrainBlocked(needs, trainedToday = 0) {
@@ -37,26 +37,26 @@ export function roomTrainBlocked(needs, trainedToday = 0) {
 export const MINIGAME_TP = [25, 45, 75]
 export const BATTLE_LOSE_EXP_RATIO = 0.1
 
-/** Mirror of SQL battle_grant_growth(p_user, p_ticket, p_won). */
+/** Mirror of SQL battle_grant_growth(p_user, p_ticket, p_won), scaled to pokemon_level_exp (raw / 250). */
 export function battleGrowthFor(kind, avgLevel, { won = true, strength = 0 } = {}) {
   const L = Math.max(1, Math.round(Number(avgLevel) || 1))
   const S = Math.max(0, Math.min(1, Number(strength) || 0))
-  let winExp = 50
+  let winExp = 5
   let winTp = 30
   if (kind === 'pokemon') {
-    winExp = Math.max(30, Math.round((0.25 + 0.3 * S) * L * L))
+    winExp = Math.max(3, Math.round((0.0015 + 0.002 * S) * L * L))
     winTp = 15 + Math.round(25 * S)
   } else if (kind === 'npc') {
-    winExp = Math.max(50, Math.round(0.5 * L * L))
+    winExp = Math.max(5, Math.round(0.0025 * L * L))
     winTp = 30
   } else if (kind === 'gym' || kind === 'kahuna') {
-    winExp = Math.max(100, Math.round(0.95 * L * L))
+    winExp = Math.max(10, Math.round(0.005 * L * L))
     winTp = 60
   } else if (kind === 'elite4') {
-    winExp = Math.max(160, Math.round(1.5 * L * L))
+    winExp = Math.max(16, Math.round(0.0085 * L * L))
     winTp = 100
   } else if (kind === 'champion') {
-    winExp = Math.max(240, Math.round(2.2 * L * L))
+    winExp = Math.max(24, Math.round(0.012 * L * L))
     winTp = 150
   }
   if (won) return { exp: winExp, tp: winTp }

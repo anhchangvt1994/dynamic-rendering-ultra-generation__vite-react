@@ -84,6 +84,7 @@ test('an emptied aimed lane misses as dodged and nobody takes pierce damage', ()
   const { s, b2 } = lined({ a: { stats: { spa: 600, spe: 10 } }, b: { stats: { spe: 300, spd: 50 } } })
   b2.pos = { lane: 2, col: 1 }
   const ev = stepMut(s, [{ uid: 'a', use: { move: 'water-gun', target: 'b' } }, { uid: 'a2' }, { uid: 'b', move: 'left' }, { uid: 'b2' }])
-  assert.ok(has(ev, 'miss', { uid: 'a', reason: 'dodged' }))
+  const grazed = ev.find((e) => e.t === 'damage' && e.uid === 'b')
+  assert.ok(has(ev, 'miss', { uid: 'a', reason: 'dodged' }) || grazed?.grazed === true)
   assert.ok(!ev.some((e) => e.t === 'damage' && e.reason === 'pierce'))
 })

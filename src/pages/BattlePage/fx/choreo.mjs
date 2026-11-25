@@ -206,6 +206,7 @@ export function beatsFromEvents(events, ctx = {}) {
         })
         t += T.impact
         if (crit) push({ at: t - T.impact, dur: T.text, kind: 'text', text: 'Chí mạng!' })
+        if (e.grazed) push({ at: t - T.impact, dur: T.text, kind: 'text', text: 'Né sượt!' })
         const eff = effectivenessText(e.effectiveness)
         if (eff) push({ at: t - T.impact, dur: T.text, kind: 'text', text: eff })
         break

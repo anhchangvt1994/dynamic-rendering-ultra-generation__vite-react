@@ -223,7 +223,7 @@ begin
 
   update public.pokemon_growth
     set training_points = training_points + 40,
-        bonus_exp = bonus_exp + 15,
+        bonus_exp = bonus_exp + 5,
         trained_day = v_today,
         trained_today = v_used + 1
     where individual_id = p_individual;
@@ -233,7 +233,7 @@ begin
     'individualId', p_individual,
     'care', public.pokemon_care_json(v_care),
     'build', public.pokemon_build(p_individual),
-    'gain', jsonb_build_object('tp', 40, 'exp', 15)
+    'gain', jsonb_build_object('tp', 40, 'exp', 5)
   );
   insert into public.pokemon_build_ops (user_id, operation_id, individual_id, kind, item, stat, result)
     values (v_user, p_operation, p_individual, 'room_train', null, null, v_result);
@@ -348,23 +348,24 @@ begin
     v_s := 0.5 * v_r + 0.5 * coalesce((v_meta ->> 'powerLevel')::numeric, 0) / 9;
   end if;
 
+  -- Scaled to pokemon_level_exp (raw / 250): ~1 level at level L costs ~0.012 * L^2 EXP.
   if v_kind = 'pokemon' then
-    v_win_exp := greatest(30, round((0.25 + 0.30 * v_s) * v_L * v_L)::integer);
+    v_win_exp := greatest(3, round((0.0015 + 0.0020 * v_s) * v_L * v_L)::integer);
     v_win_tp := 15 + round(25 * v_s)::integer;
   elsif v_kind = 'npc' then
-    v_win_exp := greatest(50, round(0.50 * v_L * v_L)::integer);
+    v_win_exp := greatest(5, round(0.0025 * v_L * v_L)::integer);
     v_win_tp := 30;
   elsif v_kind in ('gym', 'kahuna') then
-    v_win_exp := greatest(100, round(0.95 * v_L * v_L)::integer);
+    v_win_exp := greatest(10, round(0.0050 * v_L * v_L)::integer);
     v_win_tp := 60;
   elsif v_kind = 'elite4' then
-    v_win_exp := greatest(160, round(1.50 * v_L * v_L)::integer);
+    v_win_exp := greatest(16, round(0.0085 * v_L * v_L)::integer);
     v_win_tp := 100;
   elsif v_kind = 'champion' then
-    v_win_exp := greatest(240, round(2.20 * v_L * v_L)::integer);
+    v_win_exp := greatest(24, round(0.0120 * v_L * v_L)::integer);
     v_win_tp := 150;
   else
-    v_win_exp := greatest(50, round(0.50 * v_L * v_L)::integer);
+    v_win_exp := greatest(5, round(0.0025 * v_L * v_L)::integer);
     v_win_tp := 30;
   end if;
 

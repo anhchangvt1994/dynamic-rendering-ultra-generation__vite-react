@@ -110,7 +110,8 @@ test('with a dodge rate the AI does not dodge a straight shot every single turn:
     if (ev.some((e) => e.t === 'damage' && e.uid === 'b' && !e.cause)) hits++
   }
   assert.ok(sidesteps / N < 0.7, `sidestepped ${sidesteps}/${N}`)
-  assert.ok(sidesteps / N > 0.2, `still dodges sometimes: ${sidesteps}/${N}`)
+  // a 1st sidestep now only grazes (70% acc x 0..25% dmg) and spam is blocked, so the AI sidesteps less often by design
+  assert.ok(sidesteps / N > 0.05, `still dodges sometimes: ${sidesteps}/${N}`)
   assert.ok(hits / N > 0.25, `the straight shot connected ${hits}/${N}`)
 })
 

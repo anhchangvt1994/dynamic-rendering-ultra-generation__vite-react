@@ -1,6 +1,6 @@
 import { MOVES } from '../data/battle-data.mjs'
 import { critStage, hitChance, rollCrit, rollHit } from './accuracy.mjs'
-import { energyCost, SPREAD } from './constants.mjs'
+import { DODGE_GRAZE_ACC, DODGE_GRAZE_MAX_PCT, DODGE_STREAK_LIMIT, energyCost, SPREAD } from './constants.mjs'
 import { computeDamage, typeEffectiveness } from './damage.mjs'
 import { moveEffectiveness } from './conditions.mjs'
 import { blockReason, hasStatus } from './statuses.mjs'
@@ -71,7 +71,15 @@ function pickTargets(state, user, move, targetUid) {
   if (move.spatial === 'line' || move.spatial === 'long') {
     const aimLane = aimOf(wanted).lane
     const hit = lineTarget(state, user, aimLane)
-    return { list: hit ? [{ c: hit, aim: { lane: aimLane, col: hit.pos.col } }] : [], lane: aimLane, wanted }
+    if (hit) return { list: [{ c: hit, aim: { lane: aimLane, col: hit.pos.col } }], lane: aimLane, wanted }
+    // Aimed lane emptied because `wanted` sidestepped before this shot:
+    // 2nd+ consecutive sidestep (spam) cannot dodge at all; 1st sidestep enters reduced-accuracy / 0..25% graze check.
+    if (!wanted.fainted && wanted.pos.lane !== aimLane) {
+      const spam = (state.streak?.[wanted.uid] ?? 0) > DODGE_STREAK_LIMIT
+      if (spam) return { list: [{ c: wanted, aim: wanted.pos }], lane: wanted.pos.lane, wanted }
+      return { list: [{ c: wanted, aim: { lane: aimLane, col: wanted.pos.col }, sidestepped: true }], lane: aimLane, wanted }
+    }
+    return { list: [], lane: aimLane, wanted }
   }
   return { list: [{ c: wanted, aim: aimOf(wanted) }] }
 }
@@ -124,12 +132,14 @@ export function calcDamage(state, user, move, t, sp, { crit, rand, spread = fals
   })
 }
 
-function damagingHit(state, user, move, t, sp, spread, events) {
+function damagingHit(state, user, move, t, sp, spread, events, grazePct = null) {
   const eff = moveEffectiveness(state, move, t)
   let dealt = 0
   const rule = SPECIAL[move.id]
   const ctx = { state, user, target: t, move, events, hit: 0, dealt: 0 }
   const hits = rule?.hits ? rule.hits(ctx) : hitsFor(state, move)
+  const grazed = grazePct !== null
+  const scaleGraze = (amt) => (grazed ? Math.max(1, Math.floor((amt * grazePct) / 100)) : amt)
   for (let i = 0; i < hits && !t.fainted; i++) {
     ctx.hit = i
     let d = 0
@@ -137,18 +147,18 @@ function damagingHit(state, user, move, t, sp, spread, events) {
     if (user.volatile.helped) m = { ...m, power: Math.floor(m.power * 1.5) }
     if (user.volatile.charged && m.type === 'electric') m = { ...m, power: m.power * 2 }
     const fixed = rule?.fixed ? rule.fixed(ctx) : move.fixed
-    if (move.ohko) d = damageTo(state, t, t.hp, events, { by: user.uid, effectiveness: eff, ohko: true })
-    else if (fixed != null) d = damageTo(state, t, fixed === 'level' ? user.level : Math.max(1, fixed), events, { by: user.uid, effectiveness: eff, cls: move.cls })
+    if (move.ohko) d = damageTo(state, t, grazed ? scaleGraze(t.hp) : t.hp, events, { by: user.uid, effectiveness: eff, ohko: !grazed, ...(grazed ? { grazed: true } : {}) })
+    else if (fixed != null) d = damageTo(state, t, scaleGraze(fixed === 'level' ? user.level : Math.max(1, fixed)), events, { by: user.uid, effectiveness: eff, cls: move.cls, ...(grazed ? { grazed: true } : {}) })
     else {
       const lucky = sideBag(state, 'luckychant')[t.side] > 0
-      const crit = !lucky && (move.willCrit || user.volatile.laser || rollCrit(state.rng, critStage(move, user, state)))
+      const crit = !grazed && !lucky && (move.willCrit || user.volatile.laser || rollCrit(state.rng, critStage(move, user, state)))
       delete user.volatile.laser
       const rand = nextInt(state.rng, 16)
-      const amount = calcDamage(state, user, m, t, sp, { crit, rand, spread })
-      // a straight shot carries on through the Pokémon behind, judged on the front's defence before it is hit
-      const through = move.spatial === 'line' || move.spatial === 'long' ? behindInLane(state, t) : []
+      const amount = scaleGraze(calcDamage(state, user, m, t, sp, { crit, rand, spread }))
+      // a straight shot carries on through the Pokémon behind (not when grazing a sidestepper)
+      const through = !grazed && (move.spatial === 'line' || move.spatial === 'long') ? behindInLane(state, t) : []
       const share = through.length ? pierceFactor(state, user, m, t, crit) : 0
-      d = damageTo(state, t, amount, events, { by: user.uid, crit, effectiveness: eff, cls: move.cls })
+      d = damageTo(state, t, amount, events, { by: user.uid, crit, effectiveness: eff, cls: move.cls, ...(grazed ? { grazed: true } : {}) })
       if (share > 0) for (const back of through) {
         const effBack = moveEffectiveness(state, m, back)
         if (back.fainted || effBack === 0) continue
@@ -337,7 +347,7 @@ function useMoveInner(state, user, moveId, targetUid, events, opts) {
   let hitAny = false
   const landed = new Set()
   if (special?.pre) special.pre({ state, user, target: list[0]?.c, move, events })
-  for (const { c: t, aim } of list) {
+  for (const { c: t, aim, sidestepped } of list) {
     if (t.fainted) continue
     if (move.cls === 'status') {
       if (!self && t.volatile.protect && move.flags.includes('protect')) {
@@ -408,11 +418,21 @@ function useMoveInner(state, user, moveId, targetUid, events, opts) {
     }
     let pHit = true
     const sp = spatialFactors(move, user, t, { aim })
-    if (sp.dodged) {
-      miss(events, user, t, 'dodged')
-      continue
-    }
-    if (move.ohko) {
+    const dodging = Boolean(sidestepped || sp.dodged) && (state.streak?.[t.uid] ?? 0) <= DODGE_STREAK_LIMIT
+    let grazePct = null
+    if (dodging) {
+      // Sidestepping lowers accuracy; if the reduced-accuracy shot still connects, damage is random 0..25% (0% = clean dodge).
+      const reducedAcc = Math.round(sp.acc * DODGE_GRAZE_ACC)
+      if (!rollHit(state.rng, (pHit = hitChance(move, user, t, reducedAcc, state)))) {
+        miss(events, user, t, 'dodged')
+        continue
+      }
+      grazePct = nextInt(state.rng, DODGE_GRAZE_MAX_PCT + 1)
+      if (grazePct === 0) {
+        miss(events, user, t, 'dodged')
+        continue
+      }
+    } else if (move.ohko) {
       if (user.level < t.level) {
         miss(events, user, t, 'ohko')
         continue
@@ -426,7 +446,7 @@ function useMoveInner(state, user, moveId, targetUid, events, opts) {
       continue
     }
     special?.beforeHit?.({ state, user, target: t, move, events })
-    const d = damagingHit(state, user, move, t, sp, Boolean(spread) && SPREAD !== 4096, events)
+    const d = damagingHit(state, user, move, t, sp, Boolean(spread) && SPREAD !== 4096, events, grazePct)
     dealt += d
     if (d > 0) landed.add(t.uid)
     hitAny = true

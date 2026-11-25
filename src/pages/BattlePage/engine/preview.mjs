@@ -1,6 +1,6 @@
 import { MOVES } from '../data/battle-data.mjs'
 import { hitChance } from './accuracy.mjs'
-import { energyCost } from './constants.mjs'
+import { DODGE_GRAZE_MAX_PCT, DODGE_STREAK_LIMIT, energyCost } from './constants.mjs'
 import { GATE } from './gate.mjs'
 import { pathCost, speedTier } from './mobility.mjs'
 import { hasStatus } from './statuses.mjs'
@@ -168,6 +168,7 @@ export function incoming(state, uid, path = 'stay') {
   const after = cellAfter(c, path)
   const moved = { ...c, pos: after }
   // the shot flies down the lane we stand in now; anyone left in it (an ally) still takes it
+  const canDodge = (state.streak?.[c.uid] ?? 0) < DODGE_STREAK_LIMIT
   const lanesLeft = after.lane !== c.pos.lane && !activeOf(state, c.side).some((m) => m.uid !== uid && m.pos.lane === c.pos.lane)
   const threats = []
   let actsFirst = true
@@ -178,23 +179,25 @@ export function incoming(state, uid, path = 'stay') {
       if (!m || m.unsupported || m.cls === 'status') continue
       const line = m.spatial === 'line' || m.spatial === 'long'
       const first = actsBefore(state, c, foe, movePriority(state, foe, m))
+      let grazed = false
       if (line) {
         threats.push({ foe: foe.uid, move: m.id, lane: c.pos.lane })
         if (!first) actsFirst = false
-        if (lanesLeft && first) continue
+        if (lanesLeft && first && canDodge) grazed = true
       }
       const sp = spatialFactors(m, foe, line && first ? moved : c, { aim: c.pos, from: foe.pos })
       if (sp.outOfReach || m.ohko || moveEffectiveness(state, m, c) === 0) continue
       // a straight shot stops at the first Pokémon in the lane: standing behind an ally, only the pierce share gets through
       const lane = line && first ? after.lane : c.pos.lane
-      const front = line ? activeOf(state, c.side).filter((x) => x.uid !== uid && !x.fainted && x.pos.lane === lane && x.pos.col < (line && first ? after.col : c.pos.col)).sort((x, y) => x.pos.col - y.pos.col)[0] ?? null : null
+      const front = !grazed && line ? activeOf(state, c.side).filter((x) => x.uid !== uid && !x.fainted && x.pos.lane === lane && x.pos.col < (line && first ? after.col : c.pos.col)).sort((x, y) => x.pos.col - y.pos.col)[0] ?? null : null
       let max = m.fixed != null ? (m.fixed === 'level' ? foe.level : m.fixed) : calcDamage(state, foe, m, moved, sp, { crit: false, rand: 0 }) * (m.multihit?.[1] ?? 1)
-      if (front) max = m.fixed != null ? 0 : Math.floor(max * pierceFactor(state, foe, m, front, false))
+      if (grazed) max = Math.floor((max * DODGE_GRAZE_MAX_PCT) / 100)
+      else if (front) max = m.fixed != null ? 0 : Math.floor(max * pierceFactor(state, foe, m, front, false))
       if (max > worst.max || (!worst.move && max === 0 && front)) worst = { foe: foe.uid, move: m.id, max, shield: front?.uid ?? null }
     }
   }
   worst.max = Math.min(c.hp, worst.max)
-  return { threats, dodged: threats.length > 0 && lanesLeft && actsFirst, actsFirst, worst, stuck: stuckChance(c) }
+  return { threats, dodged: threats.length > 0 && lanesLeft && actsFirst && canDodge, actsFirst, worst, stuck: stuckChance(c) }
 }
 
 /** Lanes of `side` that an opposing straight shot could be aimed at (for the red hatching on the field). */

@@ -36,9 +36,9 @@ test('spatial classes roughly match the research counts', () => {
   const c = {}
   for (const m of Object.values(MOVES)) c[m.spatial] = (c[m.spatial] ?? 0) + 1
   assert.ok(c.area >= 40 && c.area <= 80, `area ${c.area}`)
-  assert.ok(c.homing >= 8 && c.homing <= 30, `homing ${c.homing}`)
+  assert.ok(c.homing >= 90 && c.homing <= 140, `homing ${c.homing}`)
   assert.ok(c.melee >= 150 && c.melee <= 280, `melee ${c.melee}`)
-  assert.ok(c.line + c.long >= 140 && c.line + c.long <= 260, `line ${c.line + c.long}`)
+  assert.ok(c.line + c.long >= 80 && c.line + c.long <= 140, `line ${c.line + c.long}`)
 })
 test('type chart', () => {
   assert.equal(TYPES.length, 18)

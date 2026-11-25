@@ -69,7 +69,7 @@ export function logEntries(events, { nameOf, sideOf, turn: lastTurn = 0 }) {
         const who = e.by && !residual ? e.by : e.uid
         const x = entry(i, e, who)
         const text = e.reason === 'pierce' ? `↳ ${nameOf(e.uid)} (xuyên qua ${nameOf(e.shield)})` : e.by ? nameOf(e.uid) : 'Mất máu'
-        x.lines.push({ icon: e.reason === 'pierce' ? '🎯' : '⚔️', text: `${text}${e.crit ? ' · chí mạng' : ''}${e.effectiveness > 1 ? ' · hiệu quả' : e.effectiveness > 0 && e.effectiveness < 1 ? ' · kém hiệu quả' : ''}`, value: `−${e.amount}`, tone: 'dmg', source: e.by ? undefined : sourceLabel(e.source) })
+        x.lines.push({ icon: e.reason === 'pierce' ? '🎯' : '⚔️', text: `${text}${e.grazed ? ' · né sượt' : ''}${e.crit ? ' · chí mạng' : ''}${e.effectiveness > 1 ? ' · hiệu quả' : e.effectiveness > 0 && e.effectiveness < 1 ? ' · kém hiệu quả' : ''}`, value: `−${e.amount}`, tone: 'dmg', source: e.by ? undefined : sourceLabel(e.source) })
         break
       }
       case 'heal': { const x = entry(i, e, residual ? e.uid : (byAct.get(acts[i])?.uid ?? e.uid)); x.lines.push({ icon: '💚', text: x.uid !== e.uid ? `${nameOf(e.uid)} hồi phục` : 'Hồi phục', value: `+${e.amount}`, tone: 'heal', source: sourceLabel(e.source) }); break }

@@ -160,7 +160,7 @@ function spatialTweak([cast, path, impact], move) {
   if (!move || move.cls === 'status') return [cast, 'none', impact]
   // spatial class keeps the motion honest: a melee move always rushes, a homing one always curves, an area one always lands from above or around
   if (move.spatial === 'melee' && !['rush'].includes(path)) return [cast, 'rush', impact]
-  if (move.spatial === 'homing' && !['arc', 'boomerang', 'orbs', 'swarm', 'comet', 'ribbon'].includes(path)) return [cast, 'arc', impact]
+  if (move.spatial === 'homing' && ['rush', 'rain', 'none'].includes(path)) return [cast, 'arc', impact]
   if (move.spatial === 'area' && !['rain', 'wave', 'spiral', 'swarm', 'shards', 'helix', 'ribbon'].includes(path)) return [cast, 'rain', impact]
   if ((move.spatial === 'line' || move.spatial === 'long') && ['rush', 'rain'].includes(path)) return [cast, 'beam', impact]
   return [cast, path, impact]

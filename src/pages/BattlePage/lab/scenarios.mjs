@@ -72,10 +72,11 @@ export function scenario(kind, id, { mode = '1v1', outcome = 'hit', side = 0 } =
       const events = stepMut(s, cmds)
       return { before, state: s, events }
     }
-    if (outcome === 'miss') {
+    if (outcome === 'miss' || outcome === 'dodge') {
+      const want = outcome === 'miss' ? 'accuracy' : 'dodged'
       for (let seed = 1; seed <= 80; seed++) {
         const res = run(seed)
-        if (res.events.some((e) => e.t === 'miss' && e.reason === 'accuracy')) return res
+        if (res.events.some((e) => e.t === 'miss' && e.reason === want)) return res
       }
     }
     return run(7)

@@ -122,16 +122,16 @@ begin
   update public.battle_tickets set claimed_at = now() - interval '20 seconds' where id = v_ticket;
   v_res := public.battle_finish(v_ticket, 'player', 4);
   v_exp_win := (v_res->'rewards'->'growth'->>'exp')::int;
-  if v_exp_win < 50 or (v_res->'rewards'->'growth'->>'tp')::int <> 30 or jsonb_array_length(v_res->'rewards'->'growth'->'team') <> 1 then
+  if v_exp_win < 5 or v_exp_win > 25 or (v_res->'rewards'->'growth'->>'tp')::int <> 30 or jsonb_array_length(v_res->'rewards'->'growth'->'team') <> 1 then
     raise exception 'battle win growth wrong: %', v_res->'rewards'->'growth';
   end if;
   -- Idempotent replay must return identical rewards without double-granting
   v_res2 := public.battle_finish(v_ticket, 'player', 4);
   if v_res2 <> v_res then raise exception 'battle_finish replay mismatch'; end if;
 
-  -- Restore team for loss ticket at same level: gets 10% EXP and 0 TP
+  -- Restore team at Lv 50 (500 EXP for medium-slow) -> NPC win ~6 EXP, loss 10% = 1 EXP (no massive level jump!)
   update public.trainer_profiles set team = array[v_ind]::uuid[] where user_id = v_uid;
-  update public.pokemon_growth set bonus_exp = 0 where individual_id = v_ind;
+  update public.pokemon_growth set bonus_exp = 500 where individual_id = v_ind;
   v_ticket_lose := gen_random_uuid();
   insert into public.battle_tickets (id, user_id, kind, target, region, slot, seed, status)
     values (v_ticket_lose, v_uid, 'npc', 'npc-test-2', 'kanto', public.battle_slot(), 124, 'open');
@@ -139,8 +139,8 @@ begin
   update public.battle_tickets set claimed_at = now() - interval '20 seconds' where id = v_ticket_lose;
   v_res := public.battle_finish(v_ticket_lose, 'foe', 3);
   v_exp_lose := (v_res->'rewards'->'growth'->>'exp')::int;
-  if v_exp_lose <> greatest(1, round(0.10 * 50)::int) or (v_res->'rewards'->'growth'->>'tp')::int <> 0 then
-    raise exception 'battle lose growth wrong: % (expected 5 exp, 0 tp)', v_res->'rewards'->'growth';
+  if v_exp_lose <> 1 or (v_res->'rewards'->'growth'->>'tp')::int <> 0 then
+    raise exception 'battle lose growth wrong: % (expected 1 exp, 0 tp)', v_res->'rewards'->'growth';
   end if;
 
   -- 5. minigame_settle: skill game win grants +45 TP, loss grants 0 TP, lucky-spin grants 0 TP
