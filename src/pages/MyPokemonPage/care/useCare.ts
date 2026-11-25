@@ -155,7 +155,12 @@ export function useCare(individual: Individual | null) {
   const syncCare = useCallback(
     (nextCare: CareState) => {
       if (!nextCare) return
-      setLoaded({ key, state: nextCare, error: null })
+      const needs = {
+        hunger: Number(nextCare.needs?.hunger ?? 0),
+        clean: Number(nextCare.needs?.clean ?? 0),
+        fun: Number(nextCare.needs?.fun ?? 0),
+      }
+      setLoaded({ key, state: { ...nextCare, needs }, error: null })
       setNow(new Date())
     },
     [key]

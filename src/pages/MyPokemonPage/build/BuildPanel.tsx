@@ -199,6 +199,7 @@ export default function BuildPanel({ item, affection, api }: Props) {
                       type="button"
                       className="bp-iv-btn"
                       aria-disabled={!canTrain || undefined}
+                      aria-label={`Tăng +1 IV ${statLabel(i)} (${cost} TP)`}
                       title={
                         tp < cost
                           ? `Cần ${cost} TP (hiện có ${tp} TP)`

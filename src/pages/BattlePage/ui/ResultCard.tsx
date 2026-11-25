@@ -21,7 +21,7 @@ function Growth({ rewards, won, nameOf }: { rewards: Rewards; won: boolean; name
   const g = rewards?.state === 'ready' ? rewards.data?.growth : null
   if (!g?.team?.length) return null
   return (
-    <div className="bt-growth" aria-label="Kinh nghiệm và điểm huấn luyện">
+    <section className="bt-growth" aria-label="Kinh nghiệm và điểm huấn luyện">
       <h3>
         Kinh nghiệm đội hình{' '}
         {!won && <small>Nhận 10% EXP kinh nghiệm chiến đấu</small>}
@@ -39,7 +39,7 @@ function Growth({ rewards, won, nameOf }: { rewards: Rewards; won: boolean; name
           </li>
         ))}
       </ul>
-    </div>
+    </section>
   )
 }
 

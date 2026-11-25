@@ -6,6 +6,10 @@ alter table public.pokemon_growth
   add column if not exists trained_day date,
   add column if not exists trained_today smallint not null default 0 check (trained_today >= 0);
 
+-- Snapshot the player's carried team at battle_claim so mid-battle team swaps cannot redirect EXP/TP.
+alter table public.battle_tickets
+  add column if not exists team uuid[];
+
 -- 1. pokemon_build: include trainingPoints, trainedToday, trainDailyLimit (preserving pokemon_moves_of)
 create or replace function public.pokemon_build(p_individual uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -237,11 +241,43 @@ begin
 end;
 $$;
 
--- 5. Battle EXP + TP helper and updated battle_finish (100% EXP + TP on win, 10% EXP + 0 TP on loss/draw; idempotent replay)
+-- 5. Snapshot team on battle_claim, grant Battle EXP + TP to that snapshotted team, and guard every outcome against too_fast
+create or replace function public.battle_claim(p_ticket uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_user uuid := (select auth.uid());
+  v_t public.battle_tickets;
+  v_team uuid[];
+  v_active_slot integer;
+begin
+  if v_user is null then raise exception 'not_signed_in' using errcode = 'P0001'; end if;
+  select * into v_t from public.battle_tickets where id = p_ticket and user_id = v_user for update;
+  if v_t.id is null then raise exception 'missing' using errcode = 'P0001'; end if;
+  if v_t.status <> 'open' then raise exception 'used' using errcode = 'P0001'; end if;
+  if v_t.created_at < now() - interval '1 day' then
+    update public.battle_tickets set status = 'expired', finished_at = now() where id = v_t.id;
+    raise exception 'used' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.battle_defeated where user_id = v_user and key = public.battle_key(v_t.kind, v_t.target, v_t.region, v_t.slot)) then
+    raise exception 'defeated' using errcode = 'P0001';
+  end if;
+  select team, active_team into v_team, v_active_slot from public.trainer_profiles where user_id = v_user;
+  if v_team is null or coalesce(array_length(v_team, 1), 0) = 0 then
+    select array_remove(members, null) into v_team
+      from public.trainer_teams
+      where user_id = v_user and slot = coalesce(v_active_slot, 1)
+      limit 1;
+  end if;
+  update public.battle_tickets set status = 'playing', claimed_at = now(), team = v_team where id = v_t.id;
+  return jsonb_build_object('kind', v_t.kind, 'id', v_t.target, 'region', v_t.region, 'zone', v_t.zone, 'slot', v_t.slot, 'seed', v_t.seed);
+end;
+$$;
+
 create or replace function public.battle_grant_growth(p_user uuid, p_ticket public.battle_tickets, p_won boolean)
 returns jsonb language plpgsql volatile set search_path = '' as $$
 declare
   v_team_ids uuid[];
+  v_active_slot integer;
   v_kind text := p_ticket.kind;
   v_gym jsonb;
   v_meta jsonb;
@@ -266,12 +302,16 @@ declare
   v_L integer;
   v_rows jsonb := '[]'::jsonb;
 begin
-  select team into v_team_ids from public.trainer_profiles where user_id = p_user;
+  -- Prefer the team snapshotted at battle_claim; only fall back for legacy tickets claimed before this migration.
+  v_team_ids := p_ticket.team;
   if v_team_ids is null or coalesce(array_length(v_team_ids, 1), 0) = 0 then
-    select array_remove(members, null) into v_team_ids
-      from public.trainer_teams
-      where user_id = p_user
-      order by slot asc limit 1;
+    select team, active_team into v_team_ids, v_active_slot from public.trainer_profiles where user_id = p_user;
+    if v_team_ids is null or coalesce(array_length(v_team_ids, 1), 0) = 0 then
+      select array_remove(members, null) into v_team_ids
+        from public.trainer_teams
+        where user_id = p_user and slot = coalesce(v_active_slot, 1)
+        limit 1;
+    end if;
   end if;
   if v_team_ids is null or coalesce(array_length(v_team_ids, 1), 0) = 0 then
     return jsonb_build_object('exp', 0, 'tp', 0, 'team', '[]'::jsonb);
@@ -392,8 +432,8 @@ begin
     return jsonb_build_object('status', v_t.status, 'rewards', v_rewards);
   end if;
   if v_t.status <> 'playing' then raise exception 'used' using errcode = 'P0001'; end if;
-  -- Allow x4 Auto battles (~0.25s/turn) while still rejecting instant forged wins
-  if p_winner = 'player' and v_t.claimed_at > now() - make_interval(secs => p_turns * 0.25) then
+  -- Guard EVERY outcome (including loss/draw, which now grants 10% EXP): at least 2s floor and 0.4s/turn (allows real x4 Auto, blocks instant farming loops).
+  if v_t.claimed_at > now() - make_interval(secs => greatest(2.0, p_turns * 0.4)) then
     raise exception 'too_fast' using errcode = 'P0001';
   end if;
   v_status := case p_winner when 'player' then 'won' when 'foe' then 'lost' else 'draw' end;
@@ -458,7 +498,8 @@ begin
           extract(epoch from v_round.deadline - coalesce((v_round.progress ->> 'doneAt')::timestamptz, now()))
         ));
         v_exp := round(v_base * (1 + (v_rules ->> 'SPEED_MAX')::numeric * v_left / (v_rules ->> 'DURATION_S')::numeric + v_combo))::int;
-        v_tp := (array[25, 45, 75])[least(3, greatest(1, v_d))];
+        -- Only skill mini-games grant TP (lucky-spin is a free prize wheel)
+        v_tp := case when v_round.game = 'lucky-spin' then 0 else (array[25, 45, 75])[least(3, greatest(1, v_d))] end;
       else
         v_exp := round((v_rules ->> 'LOSE_EXP_RATIO')::numeric * round(v_base))::int;
         v_tp := 0;
@@ -526,5 +567,6 @@ grant execute on function
   public.pokemon_use_item(uuid, uuid, text, smallint),
   public.pokemon_train_iv(uuid, uuid, smallint),
   public.pokemon_room_train(uuid, uuid),
+  public.battle_claim(uuid),
   public.battle_finish(uuid, text, integer)
   to authenticated;

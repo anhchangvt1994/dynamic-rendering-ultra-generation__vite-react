@@ -84,13 +84,17 @@ begin
   if (v_res->'build'->>'trainingPoints')::int <> 90 or (v_res->'build'->>'trainedToday')::int <> 1 then
     raise exception 'room_train 1 failed: %', v_res;
   end if;
-  if (v_res->'care'->>'hunger')::numeric <> 78 then raise exception 'room_train hunger expected 78 got %', v_res->'care'->>'hunger'; end if;
+  if coalesce((v_res->'care'->'needs'->>'hunger')::numeric, -1) <> 78 then
+    raise exception 'room_train hunger expected 78 got %', v_res->'care'->'needs'->>'hunger';
+  end if;
 
   update public.pokemon_care set hunger = 100, clean = 100, fun = 100, needs_at = now() where individual_id = v_ind;
   perform public.pokemon_room_train(gen_random_uuid(), v_ind);
   update public.pokemon_care set hunger = 45, clean = 40, fun = 36, needs_at = now() where individual_id = v_ind;
   v_res := public.pokemon_room_train(gen_random_uuid(), v_ind);
-  if (v_res->'care'->>'hunger')::numeric <> 25 or (v_res->'care'->>'clean')::numeric <> 25 or (v_res->'care'->>'fun')::numeric <> 25 then
+  if coalesce((v_res->'care'->'needs'->>'hunger')::numeric, -1) <> 25
+    or coalesce((v_res->'care'->'needs'->>'clean')::numeric, -1) <> 25
+    or coalesce((v_res->'care'->'needs'->>'fun')::numeric, -1) <> 25 then
     raise exception 'room_train floor 25 violated: %', v_res->'care';
   end if;
   update public.pokemon_care set hunger = 100, clean = 100, fun = 100, needs_at = now() where individual_id = v_ind;
@@ -101,31 +105,45 @@ begin
     if sqlerrm <> 'train_daily_limit' then raise; end if;
   end;
 
-  -- 4. battle_finish: win grants 100% EXP + TP; loss grants 10% EXP + 0 TP; replay is idempotent
+  -- 4. battle_claim snapshots team; instant loss is rejected (too_fast); switching team mid-battle does not redirect EXP
   v_ticket := gen_random_uuid();
-  insert into public.battle_tickets (id, user_id, kind, target, region, slot, seed, status, claimed_at)
-    values (v_ticket, v_uid, 'npc', 'npc-test', 'kanto', public.battle_slot(), 123, 'playing', now() - interval '20 seconds');
+  insert into public.battle_tickets (id, user_id, kind, target, region, slot, seed, status)
+    values (v_ticket, v_uid, 'npc', 'npc-test', 'kanto', public.battle_slot(), 123, 'open');
+  perform public.battle_claim(v_ticket);
+  -- Instant loss (< 2s) must fail with too_fast
+  begin
+    perform public.battle_finish(v_ticket, 'foe', 1);
+    raise exception 'instant loss should have failed with too_fast';
+  exception when others then
+    if sqlerrm <> 'too_fast' then raise; end if;
+  end;
+  -- Clear trainer_profiles.team mid-battle: EXP must still go to the snapshotted team from battle_claim
+  update public.trainer_profiles set team = '{}'::uuid[] where user_id = v_uid;
+  update public.battle_tickets set claimed_at = now() - interval '20 seconds' where id = v_ticket;
   v_res := public.battle_finish(v_ticket, 'player', 4);
   v_exp_win := (v_res->'rewards'->'growth'->>'exp')::int;
-  if v_exp_win < 50 or (v_res->'rewards'->'growth'->>'tp')::int <> 30 then
+  if v_exp_win < 50 or (v_res->'rewards'->'growth'->>'tp')::int <> 30 or jsonb_array_length(v_res->'rewards'->'growth'->'team') <> 1 then
     raise exception 'battle win growth wrong: %', v_res->'rewards'->'growth';
   end if;
   -- Idempotent replay must return identical rewards without double-granting
   v_res2 := public.battle_finish(v_ticket, 'player', 4);
   if v_res2 <> v_res then raise exception 'battle_finish replay mismatch'; end if;
 
-  -- Loss ticket at same team level gets 10% EXP and 0 TP
+  -- Restore team for loss ticket at same level: gets 10% EXP and 0 TP
+  update public.trainer_profiles set team = array[v_ind]::uuid[] where user_id = v_uid;
   update public.pokemon_growth set bonus_exp = 0 where individual_id = v_ind;
   v_ticket_lose := gen_random_uuid();
-  insert into public.battle_tickets (id, user_id, kind, target, region, slot, seed, status, claimed_at)
-    values (v_ticket_lose, v_uid, 'npc', 'npc-test-2', 'kanto', public.battle_slot(), 124, 'playing', now() - interval '20 seconds');
+  insert into public.battle_tickets (id, user_id, kind, target, region, slot, seed, status)
+    values (v_ticket_lose, v_uid, 'npc', 'npc-test-2', 'kanto', public.battle_slot(), 124, 'open');
+  perform public.battle_claim(v_ticket_lose);
+  update public.battle_tickets set claimed_at = now() - interval '20 seconds' where id = v_ticket_lose;
   v_res := public.battle_finish(v_ticket_lose, 'foe', 3);
   v_exp_lose := (v_res->'rewards'->'growth'->>'exp')::int;
   if v_exp_lose <> greatest(1, round(0.10 * 50)::int) or (v_res->'rewards'->'growth'->>'tp')::int <> 0 then
     raise exception 'battle lose growth wrong: % (expected 5 exp, 0 tp)', v_res->'rewards'->'growth';
   end if;
 
-  -- 5. minigame_settle: win at difficulty 2 grants +45 TP and emits receipt.tp = 45
+  -- 5. minigame_settle: skill game win grants +45 TP, loss grants 0 TP, lucky-spin grants 0 TP
   v_round := gen_random_uuid();
   insert into public.minigame_rounds (id, user_id, game, difficulty, seed, individual_id, status, deadline, layout, progress)
     values (v_round, v_uid, 'block-lab', 2, 1, v_ind, 'open', now() + interval '60 seconds', '{}'::jsonb, '{}'::jsonb);
@@ -137,6 +155,12 @@ begin
     values (v_round, v_uid, 'block-lab', 2, 2, v_ind, 'open', now() + interval '60 seconds', '{}'::jsonb, '{}'::jsonb);
   v_res := public.minigame_settle(v_round, 'lost');
   if (v_res->>'tp')::int <> 0 then raise exception 'minigame lose tp expected 0 got %', v_res->>'tp'; end if;
+
+  v_round := gen_random_uuid();
+  insert into public.minigame_rounds (id, user_id, game, difficulty, seed, individual_id, status, deadline, layout, progress)
+    values (v_round, v_uid, 'lucky-spin', 3, 3, v_ind, 'open', now() + interval '60 seconds', '{}'::jsonb, '{"spun":true,"rewards":{"items":[],"xp":5}}'::jsonb);
+  v_res := public.minigame_settle(v_round, 'won');
+  if (v_res->>'tp')::int <> 0 then raise exception 'lucky-spin should grant 0 tp got %', v_res->>'tp'; end if;
 end $$;
 
 select 'IV_TRAINING_SQL_OK';
