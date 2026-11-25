@@ -57,3 +57,16 @@ test('preloadRecipes loads only the hero recipes of the moves present', async ()
   assert.ok(loadedHeroes().length >= before)
   assert.ok(!loadedHeroes().includes('dragon-pulse') || before > 0, 'unrelated hero recipes are not loaded by this call')
 })
+
+test('fire moves never use a directional flame cone on cast or rotated downward on impact (heat-wave, overheat, fire-blast)', () => {
+  for (const id of ['heat-wave', 'overheat', 'fire-blast', 'flamethrower', 'eruption', 'flare-blitz']) {
+    const r = recipeFor(id)
+    for (const tr of r.tracks) {
+      if (tr.primitive !== 'vfx') continue
+      if (tr.phase === 'cast' || tr.phase === 'impact') {
+        assert.notEqual(tr.params.kind, 'flame', `${id} ${tr.phase} must not use directional flame`)
+      }
+    }
+    assert.ok(r.tracks.some((tr) => tr.phase === 'impact' && tr.primitive === 'vfx' && (tr.params.kind === 'inferno' || tr.params.kind === 'barrage')), id)
+  }
+})

@@ -4,7 +4,7 @@ import { createQuadPool, hexRgb, jobProgress, toWorld } from './common.mjs'
 export const VFX_KINDS = {
   tidal: 0, fissure: 1, psychic: 2, shadow: 3, barrage: 4, flame: 5, bolt: 6, frost: 7,
   grassy: 8, trickroom: 9, stat: 10, rain: 11, status: 12,
-  gust: 13, leaf: 14, venom: 15, rock: 16, slash: 17, sparkle: 18, dragon: 19,
+  gust: 13, leaf: 14, venom: 15, rock: 16, slash: 17, sparkle: 18, dragon: 19, inferno: 20,
 }
 
 const FRAG = `
@@ -54,22 +54,22 @@ const FRAG = `
   }
 
   vec4 kTidal(vec2 p, float prog, float seed, vec3 base, vec3 hot, vec3 ink) {
-    float front = mix(-0.7, 0.62, smoothstep(0.0, 0.85, prog));
+    float front = mix(-0.72, 0.56, smoothstep(0.0, 0.85, prog));
     float x = p.x - front;
-    float tail = smoothstep(-1.9, -0.6, x);
-    float crestH = 0.62 + 0.1 * sin(uTime * 3.0 + seed);
-    float rise = pow(smoothstep(-1.4, 0.0, x), 1.6);
-    float ytop = -0.35 + (0.25 + crestH * rise) * tail + 0.05 * sin(p.x * 9.0 - uTime * 6.0);
-    float lean = 0.32 * pow(clamp((p.y + 0.7) / (crestH + 0.3), 0.0, 1.0), 2.0);
+    float tail = smoothstep(-1.7, -0.5, x);
+    float crestH = 0.56 + 0.08 * sin(uTime * 3.0 + seed);
+    float rise = pow(smoothstep(-1.3, 0.0, x), 1.6);
+    float ytop = -0.32 + (0.22 + crestH * rise) * tail + 0.04 * sin(p.x * 9.0 - uTime * 6.0);
+    float lean = 0.28 * pow(clamp((p.y + 0.65) / (crestH + 0.3), 0.0, 1.0), 2.0);
     float dFront = (lean - x) * 3.0;
     float dTop = (ytop - p.y) * 3.0;
-    float dBottom = (p.y + 0.5 + 0.06 * fbm(vec2(p.x * 6.0, uTime))) * 3.0;
+    float dBottom = (p.y + 0.52 + 0.05 * fbm(vec2(p.x * 6.0, uTime))) * 3.0;
     float sd = min(min(dFront, dTop), dBottom);
     float inside = smoothstep(0.0, 0.22, sd);
     float depth = clamp((ytop - p.y) / (crestH + 0.4), 0.0, 1.0);
     vec2 fq = vec2(p.x * 3.0 - uTime * 1.6, p.y * 5.0 + p.x * 1.5);
     float ridge = 1.0 - abs(fbm(fq + fbm(fq * 1.3 + uTime * 0.5) * 1.5) * 2.0 - 1.0);
-    vec3 deep = vec3(0.02, 0.16, 0.4);
+    vec3 deep = vec3(0.02, 0.16, 0.42);
     vec3 shallow = mix(base, vec3(0.7, 0.95, 1.0), 0.5);
     vec3 col = mix(shallow, mix(base * 0.85, deep, smoothstep(0.2, 1.0, depth)), smoothstep(0.0, 0.5, depth));
     col += vec3(0.5, 0.8, 1.0) * pow(ridge, 6.0) * 0.5 * (1.0 - depth * 0.5);
@@ -77,27 +77,27 @@ const FRAG = `
     float foam = (1.0 - smoothstep(0.0, 0.2 + 0.15 * fbm(p * 7.0 + uTime * 2.0), edge)) + (1.0 - smoothstep(0.0, 0.12, dBottom / 3.0)) * 0.8;
     col = mix(col, vec3(0.96, 0.99, 1.0), clamp(foam, 0.0, 1.0));
     col += pow(max(0.0, ridge - 0.55), 3.0) * smoothstep(0.3, 0.8, sd) * 1.1;
-    col *= mix(0.55, 1.0, smoothstep(0.0, 0.4, sd));
-    vec4 o = vec4(col, inside * 0.96);
+    col *= mix(0.6, 1.0, smoothstep(0.0, 0.4, sd));
+    vec4 o = vec4(col, inside * 0.95);
     vec2 g = (p - vec2(front, 0.0)) * vec2(9.0, 7.0) + vec2(uTime * 3.0, -uTime * 2.0);
     vec2 cell = floor(g);
     vec2 jit = vec2(h21(cell + seed), h21(cell + seed + 3.0)) * 0.6 + 0.2;
     float drop = (1.0 - smoothstep(0.12, 0.22, length(fract(g) - jit))) * step(0.72, h21(cell + seed + 7.0));
-    float zone = (1.0 - smoothstep(0.0, 0.45, abs(x - 0.15))) * smoothstep(-0.1, 0.25, p.y - ytop + 0.3) * (1.0 - smoothstep(0.3, 0.75, p.y - ytop));
+    float zone = (1.0 - smoothstep(0.0, 0.42, abs(x - 0.12))) * smoothstep(-0.1, 0.25, p.y - ytop + 0.3) * (1.0 - smoothstep(0.28, 0.68, p.y - ytop));
     o = over(o, vec3(0.85, 0.97, 1.0), drop * zone);
-    o.a *= smoothstep(-1.0, -0.62, p.x);
+    o.a *= smoothstep(-1.0, -0.62, p.x) * smoothstep(1.0, 0.82, p.x);
     return o;
   }
 
   vec4 kFissure(vec2 p, float prog, float seed, vec3 base, vec3 hot, vec3 ink) {
-    vec2 q = p * vec2(1.0, 1.5);
+    vec2 q = p * vec2(1.0, 1.45);
     float r = length(q);
-    float R = mix(0.1, 1.2, smoothstep(0.0, 0.7, prog));
+    float R = mix(0.1, 0.88, smoothstep(0.0, 0.7, prog));
     float n1 = fbm(q * 3.2 + seed);
     float n2 = fbm(q * 5.5 + 7.0 + seed);
-    float w = 0.05 + (1.0 - smoothstep(0.0, 0.9, r)) * 0.05;
+    float w = 0.05 + (1.0 - smoothstep(0.0, 0.8, r)) * 0.05;
     float c = min(abs(n1 - 0.5), abs(n2 - 0.5) * 1.3);
-    float fade = (1.0 - smoothstep(R * 0.7, R, r)) * smoothstep(0.0, 0.06, r);
+    float fade = (1.0 - smoothstep(R * 0.68, R, r)) * smoothstep(0.0, 0.06, r);
     float crack = (1.0 - smoothstep(w * 0.4, w * 1.6, c)) * fade;
     float lava = (1.0 - smoothstep(0.0, w * 0.8, c)) * fade;
     float rim = (1.0 - smoothstep(w * 1.2, w * 3.2, c)) * fade;
@@ -105,7 +105,7 @@ const FRAG = `
     vec3 glowc = mix(vec3(1.0, 0.35, 0.04), vec3(1.0, 0.85, 0.4), lava * lava);
     col = mix(col, glowc, lava * (0.65 + 0.35 * sin(uTime * 5.0 + r * 8.0)));
     vec4 o = vec4(col, max(rim * 0.8, crack));
-    float dust = fbm(q * 3.5 + vec2(0.0, -uTime * 1.0)) * (1.0 - smoothstep(0.0, R, r)) * smoothstep(0.1, 0.5, prog) * (1.0 - smoothstep(0.7, 1.0, prog)) * 0.6;
+    float dust = fbm(q * 3.5 + vec2(0.0, -uTime * 1.0)) * (1.0 - smoothstep(0.0, R, r)) * smoothstep(0.1, 0.5, prog) * (1.0 - smoothstep(0.7, 1.0, prog)) * 0.55;
     return over(o, vec3(0.62, 0.5, 0.36), dust);
   }
 
@@ -113,75 +113,90 @@ const FRAG = `
     float r = length(p);
     float a = atan(p.y, p.x);
     float grow = smoothstep(0.0, 0.3, prog);
-    float core = exp(-r * r * 14.0) * grow * (0.8 + 0.2 * sin(uTime * 10.0));
+    float core = exp(-r * r * 16.0) * grow * (0.8 + 0.2 * sin(uTime * 10.0));
     float waves = 0.0;
     for (int i = 0; i < 3; i++) {
       float fi = float(i);
       float ph = fract(prog * 1.2 - fi * 0.3);
-      float wob = fbm(vec2(a * 2.5 + fi * 3.0 + seed, uTime * 1.5)) * 0.18;
-      waves += exp(-pow((r - ph * 0.95 - wob) * 16.0, 2.0)) * (1.0 - ph) * smoothstep(0.0, 0.08, ph);
+      float wob = fbm(vec2(a * 2.5 + fi * 3.0 + seed, uTime * 1.5)) * 0.14;
+      waves += exp(-pow((r - ph * 0.76 - wob) * 16.0, 2.0)) * (1.0 - ph) * smoothstep(0.0, 0.08, ph);
     }
     float sp = fbm(vec2(a * 1.5 + r * 5.0 - uTime * 3.0, r * 4.0));
-    float arms = smoothstep(0.55, 0.8, sp) * smoothstep(0.9, 0.2, r) * grow * 0.7;
+    float arms = smoothstep(0.55, 0.8, sp) * smoothstep(0.84, 0.18, r) * grow * 0.7;
     vec2 g = p * 8.0 + vec2(0.0, -uTime * 1.5);
     vec2 cell = floor(g);
-    float mote = (1.0 - smoothstep(0.04, 0.1, length(fract(g) - vec2(h21(cell + seed), h21(cell + 3.0 + seed)) * 0.6 - 0.2))) * step(0.8, h21(cell + 7.0)) * smoothstep(0.95, 0.3, r) * grow;
+    float mote = (1.0 - smoothstep(0.04, 0.1, length(fract(g) - vec2(h21(cell + seed), h21(cell + 3.0 + seed)) * 0.6 - 0.2))) * step(0.8, h21(cell + 7.0)) * smoothstep(0.86, 0.28, r) * grow;
     float t = clamp(core + waves * 0.8 + arms * 0.6 + mote, 0.0, 1.0);
     vec4 o = vec4(colorRamp(t, base), clamp(core * 1.2 + waves + arms + mote, 0.0, 1.0));
-    return behind(o, base * 0.35, smoothstep(0.9, 0.1, r) * 0.3 * grow);
+    return behind(o, base * 0.35, smoothstep(0.84, 0.1, r) * 0.28 * grow);
   }
 
   vec4 kShadow(vec2 p, float prog, float seed, vec3 base, vec3 hot, vec3 ink) {
     float grow = smoothstep(0.0, 0.3, prog);
     float r = length(p);
     vec2 w = vec2(cos(uTime * 0.8), sin(uTime * 0.7)) * 0.3;
-    float n = fbm(p * 3.0 + w + seed) + 0.5 * fbm(p * 6.0 - w);
-    float R = (0.55 + 0.18 * sin(uTime * 3.0)) * grow;
-    float d = R - r + (n - 0.65) * 0.55;
+    float n = fbm(p * 3.2 + w + seed) + 0.5 * fbm(p * 6.4 - w);
+    float R = (0.48 + 0.12 * sin(uTime * 3.0)) * grow;
+    float d = R - r + (n - 0.68) * 0.44;
     float body = smoothstep(-0.02, 0.12, d);
-    float wisp = smoothstep(-0.25, 0.0, d) * (1.0 - body) * 0.6;
-    float rim = smoothstep(0.0, 0.1, d) * (1.0 - smoothstep(0.1, 0.3, d));
+    float wisp = smoothstep(-0.22, 0.0, d) * (1.0 - body) * 0.55;
+    float rim = smoothstep(0.0, 0.1, d) * (1.0 - smoothstep(0.1, 0.28, d));
     vec3 col = mix(vec3(0.03, 0.0, 0.07), vec3(0.18, 0.03, 0.3), smoothstep(0.1, 0.5, n));
     col = mix(col, mix(base, vec3(1.0, 0.5, 0.95), 0.5), rim * 0.9);
-    vec2 e1 = (p - vec2(-0.17, 0.06) * grow) * vec2(1.0, 2.4);
-    vec2 e2 = (p - vec2(0.17, 0.06) * grow) * vec2(1.0, 2.4);
-    float eyes = max(1.0 - smoothstep(0.05, 0.11, length(e1)), 1.0 - smoothstep(0.05, 0.11, length(e2))) * smoothstep(0.1, 0.3, grow);
+    vec2 e1 = (p - vec2(-0.15, 0.05) * grow) * vec2(1.0, 2.4);
+    vec2 e2 = (p - vec2(0.15, 0.05) * grow) * vec2(1.0, 2.4);
+    float eyes = max(1.0 - smoothstep(0.04, 0.1, length(e1)), 1.0 - smoothstep(0.04, 0.1, length(e2))) * smoothstep(0.1, 0.3, grow);
     col = mix(col, vec3(1.0, 0.75, 1.0), eyes);
-    return vec4(col, max(max(body * 0.97, wisp), eyes));
+    float al = max(max(body * 0.97, wisp), eyes) * smoothstep(0.96, 0.76, r);
+    return vec4(col, al);
   }
 
   vec4 kBarrage(vec2 p, float prog, float seed, vec3 base, vec3 hot, vec3 ink) {
     float r = length(p);
     float a = atan(p.y, p.x);
     float t = prog;
-    float flash = exp(-r * r * (6.0 + t * 30.0)) * (1.0 - smoothstep(0.0, 0.5, t));
-    float R = mix(0.1, 0.95, 1.0 - pow(1.0 - t, 2.5));
+    float flash = exp(-r * r * (7.0 + t * 28.0)) * (1.0 - smoothstep(0.0, 0.5, t));
+    float R = mix(0.1, 0.82, 1.0 - pow(1.0 - t, 2.5));
     float ringN = fbm(vec2(a * 3.0 + seed, r * 4.0));
-    float ring = exp(-pow((r - R) * (14.0 + t * 6.0), 2.0)) * (1.0 - t) * (0.7 + 0.6 * ringN);
+    float ring = exp(-pow((r - R) * (15.0 + t * 6.0), 2.0)) * (1.0 - t) * (0.7 + 0.5 * ringN);
     float u = a / 6.2831853 * 18.0 + seed;
     float id = floor(u);
     float f = fract(u) - 0.5;
-    float len = (0.4 + 0.55 * h11(id + seed)) * smoothstep(0.0, 0.35, t);
-    float streak = (1.0 - smoothstep(0.0, 0.09 * max(0.0, 1.0 - r / max(len, 0.01)), abs(f))) * step(0.12, r) * step(r, len) * (1.0 - smoothstep(0.5, 1.0, t));
-    float cloud = fbm(p * 3.0 + seed) * smoothstep(R, R * 0.3, r) * (1.0 - t * 0.7) * smoothstep(0.0, 0.2, t);
+    float len = (0.34 + 0.44 * h11(id + seed)) * smoothstep(0.0, 0.35, t);
+    float streak = (1.0 - smoothstep(0.0, 0.08 * max(0.0, 1.0 - r / max(len, 0.01)), abs(f))) * step(0.12, r) * step(r, len) * (1.0 - smoothstep(0.5, 1.0, t));
+    float cloud = fbm(p * 3.2 + seed) * smoothstep(R, R * 0.25, r) * (1.0 - t * 0.7) * smoothstep(0.0, 0.2, t);
     float heat = clamp(flash * 1.2 + ring * 0.6 + streak * 0.8 + cloud * 0.3, 0.0, 1.0);
     vec4 o = vec4(colorRamp(heat, base), clamp(flash + ring + streak + cloud * 0.8, 0.0, 1.0));
-    return behind(o, base * 0.3, cloud * 0.5);
+    return behind(o, base * 0.3, cloud * 0.45);
   }
 
   vec4 kFlame(vec2 p, float prog, float seed, vec3 base, vec3 hot, vec3 ink) {
+    // Organic fire jet (Flamethrower / Heat Wave stream): billowing rounded fireball head, licking turbulent tongues, zero box clipping
     float x = p.x * 0.5 + 0.5;
-    float head = smoothstep(0.0, 0.7, prog) * 1.15;
-    float env = smoothstep(head, head - 0.25, x) * smoothstep(0.0, 0.06, x);
-    float width = mix(0.12, 0.8, pow(x, 0.8));
-    vec2 q = vec2(x * 4.0 - uTime * 4.5, p.y * 2.2 / max(width, 0.1));
-    float n = fbm(q + fbm(q * 1.7 + uTime * 0.7) * 1.3);
-    float core = 1.0 - abs(p.y) / width;
-    float dens = clamp(core * 1.4 + (n - 0.5) * 0.9, 0.0, 1.0) * env;
-    float temp = dens * (1.1 - x * 0.6);
-    float a = smoothstep(0.04, 0.3, dens);
-    float smoke = smoothstep(0.0, 0.2, clamp(core * 0.8 + (n - 0.5) * 1.2 + 0.35, 0.0, 1.0)) * env * (1.0 - a) * 0.5;
-    return behind(vec4(fireRamp(temp), a), vec3(0.12, 0.08, 0.07), smoke);
+    float head = smoothstep(0.0, 0.7, prog) * 0.86;
+    float tail = smoothstep(0.58, 0.98, prog) * 0.72;
+    float xEnv = smoothstep(head + 0.1, head - 0.18, x) * smoothstep(tail, tail + 0.14, x) * smoothstep(0.12, 0.22, x) * smoothstep(0.98, 0.76, x);
+    float width = mix(0.12, 0.46, pow(clamp(x / max(head, 0.08), 0.0, 1.0), 0.7)) * (1.0 - 0.35 * smoothstep(0.72, 0.96, x));
+    vec2 q = vec2(x * 5.2 - uTime * 6.5, p.y * 2.8) + seed * 0.3;
+    float n1 = fbm(q + fbm(q * 1.7 - vec2(uTime * 2.2, 0.0)) * 1.15);
+    float n2 = fbm(q * 2.4 - vec2(uTime * 4.0, 0.0));
+    float yWob = (n1 - 0.5) * 0.42 * x;
+    float jet = (1.0 - abs(p.y - yWob) / max(width, 0.05)) * xEnv;
+    // Rolling fireball head at the leading tip so the front is billowing fire, never a straight cut
+    vec2 headPos = vec2(head * 2.0 - 1.0, (n1 - 0.5) * 0.16);
+    float headDist = length((p - headPos) * vec2(1.3, 1.55));
+    float blossom = smoothstep(0.52, 0.05, headDist + (n2 - 0.5) * 0.25) * smoothstep(0.0, 0.15, prog) * (1.0 - smoothstep(0.78, 1.0, prog));
+    float dens = clamp(max(jet * 1.35 + (n1 - 0.45) * 0.85 * xEnv, blossom * 1.25), 0.0, 1.0);
+    float temp = clamp(dens * (0.95 - x * 0.32) + blossom * 0.18, 0.0, 1.0);
+    float a = smoothstep(0.08, 0.34, dens);
+    // Soft ember halo tightly hugging the flame (never fills the quad rectangle)
+    float halo = smoothstep(0.01, 0.14, dens) * (1.0 - a) * 0.42;
+    vec4 o = behind(vec4(fireRamp(temp), a), vec3(0.45, 0.08, 0.02), halo);
+    // Flying sparks around the stream
+    vec2 sg = vec2(x * 12.0 - uTime * 6.0, p.y * 8.0) + seed;
+    vec2 sc = floor(sg);
+    float sp = (1.0 - smoothstep(0.05, 0.14, length(fract(sg) - vec2(h21(sc), h21(sc + 3.0)) * 0.6 - 0.2))) * step(0.84, h21(sc + 7.0)) * xEnv * smoothstep(0.78, 0.25, abs(p.y));
+    return over(o, vec3(1.0, 0.88, 0.35), sp);
   }
 
   vec4 kBolt(vec2 p, float prog, float seed, vec3 base, vec3 hot, vec3 ink) {
@@ -209,12 +224,12 @@ const FRAG = `
     float grow = smoothstep(0.0, 0.45, prog);
     vec3 col = vec3(0.0);
     float al = 0.0;
-    float mist = fbm(p * vec2(2.5, 3.5) + vec2(uTime * 0.2, 0.0)) * smoothstep(0.1, -0.6, p.y) * smoothstep(1.0, 0.2, abs(p.x)) * 0.5 * grow;
+    float mist = fbm(p * vec2(2.5, 3.5) + vec2(uTime * 0.2, 0.0)) * smoothstep(0.1, -0.5, p.y) * smoothstep(-0.96, -0.65, p.y) * smoothstep(0.92, 0.25, abs(p.x)) * 0.5 * grow;
     for (int i = 0; i < 7; i++) {
       float fi = float(i);
-      float ang = 1.5708 + (fi - 3.0) * 0.3 + (h11(fi + seed) - 0.5) * 0.2;
-      float L = (0.5 + 0.55 * h11(fi * 3.0 + seed)) * grow * (1.0 - abs(fi - 3.0) * 0.1);
-      vec2 b0 = vec2((fi - 3.0) * 0.12, -0.7);
+      float ang = 1.5708 + (fi - 3.0) * 0.28 + (h11(fi + seed) - 0.5) * 0.18;
+      float L = (0.45 + 0.48 * h11(fi * 3.0 + seed)) * grow * (1.0 - abs(fi - 3.0) * 0.1);
+      vec2 b0 = vec2((fi - 3.0) * 0.11, -0.62);
       vec2 dir = vec2(cos(ang), sin(ang));
       vec2 nrm = vec2(-dir.y, dir.x);
       vec2 q = p - b0;
@@ -231,7 +246,7 @@ const FRAG = `
     }
     vec4 o = vec4(col, al);
     o = over(o, vec3(0.85, 0.96, 1.0), mist);
-    return behind(o, vec3(0.04, 0.2, 0.42), al * 0.0 + mist * 0.3);
+    return behind(o, vec3(0.04, 0.2, 0.42), mist * 0.28);
   }
 
   vec4 kGrassy(vec2 p, float prog, float seed, vec3 base, vec3 hot, vec3 ink) {
@@ -340,18 +355,22 @@ const FRAG = `
 
   vec4 kGust(vec2 p, float prog, float seed, vec3 base, vec3 hot, vec3 ink) {
     float x = p.x * 0.5 + 0.5;
-    float head = smoothstep(0.0, 0.8, prog) * 1.3;
-    float env = smoothstep(head, head - 0.3, x) * smoothstep(0.0, 0.1, x);
-    float d = 0.0; float core = 0.0;
+    float head = smoothstep(0.0, 0.72, prog) * 0.92;
+    float tail = smoothstep(0.55, 0.98, prog) * 0.76;
+    float env = smoothstep(head + 0.1, head - 0.22, x) * smoothstep(tail, tail + 0.18, x) * smoothstep(0.0, 0.12, x) * smoothstep(0.98, 0.76, x);
+    float streaks = 0.0; float core = 0.0;
     for (int i = 0; i < 5; i++) {
       float fi = float(i);
-      float yc = (fi - 2.0) * 0.3 * (0.35 + x * 0.65) + sin(x * 8.0 - uTime * 7.0 + fi * 1.9 + seed) * 0.13;
-      float w = 0.09 * (1.0 - abs(x - 0.5) * 1.3);
-      float di = clamp(0.46 + (w - abs(p.y - yc)) * 7.0, 0.0, 1.0) * env;
-      d = max(d, di);
-      core = max(core, smoothstep(0.7, 1.0, di));
+      float yc = (fi - 2.0) * 0.24 * (0.4 + x * 0.55) + sin(x * 7.5 - uTime * 8.0 + fi * 1.9 + seed) * 0.11;
+      float dist = abs(p.y - yc);
+      float w = 0.05 + 0.04 * sin(x * 3.14159);
+      float s0 = exp(-pow(dist / w, 2.0)) * env;
+      streaks += s0 * 0.75;
+      core = max(core, exp(-pow(dist / (w * 0.45), 2.0)) * env);
     }
-    return paint(d, core, base, vec3(1.0), vec3(0.08, 0.2, 0.34));
+    float mist = fbm(vec2(x * 4.5 - uTime * 5.0, p.y * 3.0) + seed) * smoothstep(0.76, 0.1, abs(p.y)) * env * 0.45;
+    float t = clamp(core + streaks * 0.5 + mist * 0.4, 0.0, 1.0);
+    return vec4(colorRamp(t, base), clamp(streaks + mist, 0.0, 0.95));
   }
 
   vec4 kLeaf(vec2 p, float prog, float seed, vec3 base, vec3 hot, vec3 ink) {
@@ -374,16 +393,17 @@ const FRAG = `
   vec4 kVenom(vec2 p, float prog, float seed, vec3 base, vec3 hot, vec3 ink) {
     float grow = smoothstep(0.0, 0.3, prog);
     vec2 w = vec2(uTime * 0.5, -uTime * 0.7);
-    float n = fbm(p * 2.8 + w + seed) + 0.5 * fbm(p * 5.5 - w);
-    float d = 0.7 * grow - length(p) + (n - 0.7) * 0.8;
-    float body = smoothstep(0.0, 0.2, d);
+    float n = fbm(p * 3.0 + w + seed) + 0.5 * fbm(p * 6.0 - w);
+    float r = length(p);
+    float d = 0.56 * grow - r + (n - 0.68) * 0.46;
+    float body = smoothstep(0.0, 0.18, d) * smoothstep(0.95, 0.75, r);
     vec3 col = mix(vec3(0.25, 0.03, 0.38), mix(base, vec3(0.7, 0.25, 0.9), 0.4), smoothstep(0.0, 0.8, n));
-    col = mix(col, vec3(0.5, 0.9, 0.28), (1.0 - smoothstep(0.0, 0.25, d)) * 0.7);
-    vec2 bp = p * 5.0 + vec2(0.0, -uTime * 1.5);
+    col = mix(col, vec3(0.5, 0.9, 0.28), (1.0 - smoothstep(0.0, 0.22, d)) * 0.7);
+    vec2 bp = p * 5.2 + vec2(0.0, -uTime * 1.5);
     vec2 cell = floor(bp);
     vec2 f = fract(bp) - vec2(h21(cell + seed), h21(cell + 4.0 + seed)) * 0.5 - 0.25;
-    float rad = 0.16 + 0.07 * h21(cell + 5.0);
-    float on = step(0.55, h21(cell + 9.0)) * step(0.05, body);
+    float rad = 0.15 + 0.06 * h21(cell + 5.0);
+    float on = step(0.55, h21(cell + 9.0)) * step(0.08, body);
     float bd = length(f);
     float fill = (1.0 - smoothstep(rad - 0.02, rad, bd)) * on;
     float rimB = (1.0 - smoothstep(0.0, 0.03, abs(bd - rad))) * on;
@@ -398,80 +418,116 @@ const FRAG = `
     vec4 o = vec4(0.0);
     for (int i = 0; i < 6; i++) {
       float fi = float(i);
-      float cx = (h11(fi + seed) - 0.5) * 1.5;
-      float land = -0.45 + h11(fi * 3.0 + seed) * 0.6;
+      float cx = (h11(fi + seed) - 0.5) * 1.15;
+      float land = -0.38 + h11(fi * 3.0 + seed) * 0.52;
       float tt = clamp(prog * 1.6 - fi * 0.08, 0.0, 1.0);
-      float cy = mix(1.3, land, tt * tt);
+      float cy = mix(0.95, land, tt * tt);
       vec2 q = p - vec2(cx, cy);
       float a = atan(q.y, q.x);
-      float rad = (0.17 + 0.07 * h11(fi * 7.0 + seed)) * (0.82 + 0.3 * vnoise(vec2(a * 2.0 + fi * 5.0, fi)));
-      float m = 1.0 - smoothstep(-0.01, 0.02, length(q) - rad);
+      float rad = (0.14 + 0.06 * h11(fi * 7.0 + seed)) * (0.82 + 0.28 * vnoise(vec2(a * 2.0 + fi * 5.0, fi)));
+      float m = (1.0 - smoothstep(-0.01, 0.02, length(q) - rad)) * smoothstep(0.0, 0.12, tt);
       float lit = dot(normalize(q + 0.0001), vec2(-0.6, 0.8)) * 0.5 + 0.5;
       float tex = fbm(q * 14.0 + fi);
       vec3 col = mix(vec3(0.2, 0.15, 0.1), base * 1.1, clamp(0.35 + 0.5 * lit + (tex - 0.5) * 0.8, 0.0, 1.0));
       col *= mix(0.55, 1.0, smoothstep(rad, rad * 0.5, length(q)));
       o = over(o, col, m);
     }
-    float dust = fbm(p * 3.0 + vec2(0.0, -uTime * 0.6)) * smoothstep(0.4, 0.9, prog) * smoothstep(0.1, -0.7, p.y) * 0.45;
+    float dust = fbm(p * 3.2 + vec2(0.0, -uTime * 0.6)) * smoothstep(0.4, 0.9, prog) * smoothstep(0.15, -0.55, p.y) * smoothstep(-0.92, -0.62, p.y) * smoothstep(0.9, 0.25, abs(p.x)) * 0.45;
     return behind(o, vec3(0.62, 0.52, 0.4), dust);
   }
 
   vec4 kSlash(vec2 p, float prog, float seed, vec3 base, vec3 hot, vec3 ink) {
-    float d = 0.0; float core = 0.0;
+    // Glowing energy blade arcs strictly inside r < 0.84 (no box clipping, no heavy cartoon ink)
+    float glow = 0.0; float core = 0.0;
     for (int i = 0; i < 3; i++) {
       float fi = float(i);
-      float t0 = fi * 0.16;
-      float k = smoothstep(t0, t0 + 0.25, prog) * (1.0 - smoothstep(t0 + 0.45, t0 + 0.8, prog));
-      float ang = -0.6 + fi * 0.55 + seed * 0.1;
-      vec2 q = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * p;
-      float a1 = 0.95 - length(q - vec2(0.0, -0.5));
-      float a2 = length(q - vec2(0.0, -0.78)) - 0.75;
-      float sweep = smoothstep(1.0, -1.0, q.x * 2.0 - k * 4.0 + 1.0);
-      float di = clamp(0.46 + min(a1, a2) * 5.0, 0.0, 1.0) * sweep * k;
-      d = max(d, di);
-      core = max(core, smoothstep(0.75, 1.0, di));
+      float t0 = fi * 0.15;
+      float k = smoothstep(t0, t0 + 0.2, prog) * (1.0 - smoothstep(t0 + 0.42, t0 + 0.78, prog));
+      float ang = -0.65 + fi * 0.62 + seed * 0.1;
+      vec2 q = rot2(ang) * p;
+      float r1 = length(q - vec2(0.0, -0.22));
+      float r2 = length(q - vec2(0.0, -0.4));
+      float crescent = smoothstep(0.66, 0.52, r1) * smoothstep(0.44, 0.54, r2);
+      float sweep = smoothstep(0.85, -0.85, q.x * 1.6 - (prog - t0) * 3.8 + 1.0);
+      float blade = crescent * sweep * k;
+      float edge = exp(-pow((r1 - 0.58) * 26.0, 2.0)) * smoothstep(0.48, 0.58, r2) * sweep * k;
+      glow = max(glow, blade * 0.92);
+      core = max(core, edge * 1.2 + blade * 0.45);
     }
-    return paint(d, core, base, vec3(1.0), ink);
+    vec4 o = vec4(colorRamp(clamp(core, 0.0, 1.0), base), clamp(glow + core * 0.6, 0.0, 1.0));
+    return behind(o, base * 0.3, glow * 0.4);
   }
 
   vec4 kSparkle(vec2 p, float prog, float seed, vec3 base, vec3 hot, vec3 ink) {
-    float env = smoothstep(0.0, 0.2, prog) * (1.0 - smoothstep(0.7, 1.0, prog));
-    float d = 0.0; float core = 0.0;
+    float env = smoothstep(0.0, 0.2, prog) * (1.0 - smoothstep(0.72, 1.0, prog));
+    float glow = 0.0; float core = 0.0;
     for (int i = 0; i < 9; i++) {
       float fi = float(i);
       float a = fi * 2.399 + seed;
-      float r = 0.18 + 0.7 * h11(fi * 3.0 + seed);
-      vec2 c = vec2(cos(a), sin(a)) * r * smoothstep(0.0, 0.4, prog);
-      float tw = 0.5 + 0.5 * sin(uTime * 6.0 + fi * 2.0);
-      float sz = (0.1 + 0.1 * h11(fi + seed)) * (0.5 + tw);
+      float rad = 0.14 + 0.54 * h11(fi * 3.0 + seed);
+      vec2 c = vec2(cos(a), sin(a)) * rad * smoothstep(0.0, 0.4, prog);
+      float tw = 0.5 + 0.5 * sin(uTime * 7.0 + fi * 2.0);
+      float sz = (0.08 + 0.08 * h11(fi + seed)) * (0.55 + tw * 0.7);
       vec2 q = abs(p - c);
-      float st = sz - pow(pow(q.x, 0.6) + pow(q.y, 0.6), 1.6667);
-      float di = clamp(0.46 + st * 6.0, 0.0, 1.0);
-      d = max(d, di);
-      core = max(core, smoothstep(0.7, 1.0, di));
+      float star = exp(-(pow(q.x, 0.65) + pow(q.y, 0.65)) / max(sz * 0.45, 0.01));
+      float halo = exp(-dot(q, q) / max(sz * sz * 1.6, 0.002));
+      glow += (star * 0.9 + halo * 0.45);
+      core = max(core, star);
     }
-    float ring = 1.0 - smoothstep(0.0, 0.03, abs(length(p) - mix(0.1, 0.95, prog)));
-    d = max(d, ring * 0.8 * (1.0 - prog));
-    vec4 o = paint(d, core, base, vec3(1.0), vec3(0.4, 0.05, 0.3));
-    o.a *= env + ring * (1.0 - prog);
-    return o;
+    float r = length(p);
+    float ring = exp(-pow((r - mix(0.1, 0.78, prog)) * 18.0, 2.0)) * (1.0 - prog);
+    float t = clamp(core + ring * 0.6 + glow * 0.25, 0.0, 1.0);
+    vec4 o = vec4(colorRamp(t, base), clamp((glow + ring) * env + ring * (1.0 - prog), 0.0, 1.0));
+    return behind(o, base * 0.5, smoothstep(0.78, 0.1, r) * 0.22 * env);
   }
 
   vec4 kDragon(vec2 p, float prog, float seed, vec3 base, vec3 hot, vec3 ink) {
-    // draconic vortex: three tapered, filled arms spiral inward around a blazing core, with a jagged rim
+    // Turbulent draconic plasma vortex: spiraling fbm energy streams into a blazing indigo-gold core
     float r = length(p);
     float a = atan(p.y, p.x);
-    float grow = smoothstep(0.0, 0.35, prog);
-    float R = 0.92 * grow;
-    float ph = a / 6.2831853 * 3.0 + r * 1.3 - uTime * 0.9;
-    float m = abs(fract(ph) - 0.5);
-    float w = 0.34 * (1.0 - r / max(R, 0.01)) + 0.06;
-    float arm = clamp(0.46 + (w - m) * 6.0, 0.0, 1.0) * step(r, R) * step(0.1, r);
-    float rim = (1.0 - smoothstep(0.0, 0.05, abs(r - R))) * step(0.3, fract(a * 9.0 / 6.2831853 + uTime * 0.4)) ;
-    float orb = 1.0 - smoothstep(0.06, 0.24 + 0.03 * sin(uTime * 8.0), r);
-    float d = max(max(arm, rim * 0.85), orb);
-    float core = max(orb, arm * (1.0 - r / max(R, 0.01)) * 0.7);
-    return paint(d, core, base, vec3(1.0, 0.82, 0.42), vec3(0.04, 0.02, 0.22));
+    float grow = smoothstep(0.0, 0.3, prog);
+    float R = 0.82 * grow;
+    float swirl = a + (1.0 - r) * 4.5 - uTime * 3.6;
+    float n1 = fbm(vec2(cos(swirl) * 2.2 + r * 3.0, sin(swirl) * 2.2 - uTime * 1.5) + seed);
+    float n2 = fbm(vec2(a * 2.5 + r * 6.0 - uTime * 4.0, r * 4.0) + seed + 5.0);
+    float shell = smoothstep(R, R * 0.2, r) * smoothstep(0.28, 0.78, n1 * 0.7 + n2 * 0.5);
+    float core = exp(-r * r * 14.0) * grow * (0.85 + 0.15 * sin(uTime * 10.0));
+    float arc = exp(-pow((r - R * 0.75 + (n2 - 0.5) * 0.16) * 22.0, 2.0)) * grow * 0.75;
+    float heat = clamp(core * 1.2 + shell * 0.85 + arc * 0.8, 0.0, 1.0);
+    vec3 col = mix(vec3(0.08, 0.04, 0.32), base, smoothstep(0.05, 0.4, heat));
+    col = mix(col, vec3(1.0, 0.78, 0.35), smoothstep(0.5, 0.85, heat));
+    col = mix(col, vec3(1.0, 0.98, 0.9), smoothstep(0.85, 1.0, heat));
+    float al = clamp(core + shell * 1.1 + arc, 0.0, 1.0) * smoothstep(0.95, 0.74, r);
+    return vec4(col, al);
+  }
+
+
+  vec4 kInferno(vec2 p, float prog, float seed, vec3 base, vec3 hot, vec3 ink) {
+    // Roaring upward fire eruption / heat vortex around a Pokémon: wide ember base, twisting licking tongues, tapering cleanly to sparks (never touches quad edge)
+    float grow = smoothstep(0.0, 0.22, prog) * (1.0 - smoothstep(0.76, 1.0, prog));
+    float yNorm = clamp((p.y + 0.78) / 1.56, 0.0, 1.0); // 0 at base (-0.78) .. 1 at top (+0.78)
+    float swirl = sin(yNorm * 7.0 - uTime * 8.0 + seed) * 0.13 * (0.3 + yNorm);
+    vec2 q = vec2((p.x - swirl) * 3.8, yNorm * 3.2 - uTime * 3.8) + seed * 0.4;
+    float n1 = fbm(q + fbm(q * 1.8 - vec2(0.0, uTime * 2.4)) * 1.2);
+    float n2 = fbm(q * 2.6 - vec2(0.0, uTime * 5.0));
+    float halfW = mix(0.58, 0.12, pow(yNorm, 0.85)) * grow;
+    float body = (1.0 - abs(p.x - swirl) / max(halfW, 0.04)) * smoothstep(0.0, 0.16, yNorm) * smoothstep(1.0, 0.65, yNorm);
+    float mask = smoothstep(-0.12, 0.32, body) * smoothstep(0.0, 0.12, yNorm) * smoothstep(1.0, 0.72, yNorm);
+    float flame = clamp(body * 1.25 + (n1 - 0.48) * 0.95 * mask, 0.0, 1.0) * mask * smoothstep(0.9, 0.65, abs(p.x));
+    // Glowing ember ring at the base on the ground
+    vec2 bq = (p - vec2(0.0, -0.52)) * vec2(1.15, 2.8);
+    float baseRing = exp(-pow((length(bq) - 0.56 * grow) * 10.0, 2.0)) * grow * 0.85;
+    float baseGlow = exp(-dot(bq, bq) * 3.8) * grow * 0.65;
+    float dens = clamp(max(flame, max(baseRing, baseGlow)), 0.0, 1.0);
+    float temp = clamp(dens * (0.88 - yNorm * 0.36) + baseGlow * 0.18 + (n2 - 0.5) * 0.2, 0.0, 1.0);
+    float a = smoothstep(0.08, 0.36, dens) * 0.92;
+    float halo = smoothstep(0.01, 0.12, dens) * (1.0 - a) * 0.36;
+    vec4 o = behind(vec4(fireRamp(temp), a), vec3(0.45, 0.06, 0.02), halo);
+    // Rising bright ember sparks
+    vec2 sg = vec2(p.x * 8.0 + sin(uTime * 2.0 + p.y * 4.0) * 0.4, p.y * 7.0 - uTime * 4.2) + seed;
+    vec2 sc = floor(sg);
+    float sp = (1.0 - smoothstep(0.05, 0.13, length(fract(sg) - vec2(h21(sc), h21(sc + 3.0)) * 0.6 - 0.2))) * step(0.84, h21(sc + 7.0)) * smoothstep(0.85, 0.2, length(p)) * grow;
+    return over(o, vec3(1.0, 0.9, 0.4), sp);
   }
 
   void main() {
@@ -503,7 +559,12 @@ const FRAG = `
     else if (k < 16.5) o = kRock(p, prog, seed, base, hot, ink);
     else if (k < 17.5) o = kSlash(p, prog, seed, base, hot, ink);
     else if (k < 18.5) o = kSparkle(p, prog, seed, base, hot, ink);
-    else o = kDragon(p, prog, seed, base, hot, ink);
+    else if (k < 19.5) o = kDragon(p, prog, seed, base, hot, ink);
+    else o = kInferno(p, prog, seed, base, hot, ink);
+    // Guarantee non-tiling set-pieces never hit a sharp rectangular quad boundary
+    if (k < 7.5 || (k > 9.5 && k < 10.5) || k > 11.5) {
+      o.a *= smoothstep(1.0, 0.88, max(abs(p.x), abs(p.y)));
+    }
     float fade = prog > 1.5 ? 1.0 : 1.0 - smoothstep(0.86, 1.0, prog);
     o.a *= vColor.a * fade;
     if (o.a <= 0.01) discard;

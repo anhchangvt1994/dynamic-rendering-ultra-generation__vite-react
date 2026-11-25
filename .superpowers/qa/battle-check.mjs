@@ -255,6 +255,7 @@ try {
     if (process.env.CATCH) { let last = 0, shots = 0; for (let i = 0; i < 4000 && shots < 4; i++) { const n = await p.evaluate(() => window.__draws.length); if (n > last) { last = n; await p.screenshot({ path: `${D}/catch-${++shots}.png` }) } } console.log('CAUGHT', shots) }
     for (let i = 0; i < 90; i++) {
       await wait(90)
+      if (process.env.SHEET) await p.screenshot({ path: `${D}/sheet-${String(i).padStart(3, '0')}.png`, clip: { x: 0, y: 70, width: Number(process.env.W || 390), height: Number(process.env.H || 844) - 70 } })
       const st = await p.evaluate(() => ({ banner: document.querySelector('.bt-banner-move')?.innerText?.replace(/\n/g, ' | ') ?? null, side: document.querySelector('.bt-banner-move')?.dataset.side ?? null, css: document.querySelectorAll('.bt-attack-css i').length, gl: !!document.querySelector('.bt-attack-gl'), icons: document.querySelectorAll('.bt-ic').length }))
       if (st.banner && !seen.has(st.banner)) { seen.add(st.banner); console.log('BANNER', JSON.stringify(st)); await p.screenshot({ path: `${D}/fx-${process.env.W || 390}-${seen.size}.png` }) }
       if (st.css && i % 10 === 0) console.log('CSSFX', st.css)

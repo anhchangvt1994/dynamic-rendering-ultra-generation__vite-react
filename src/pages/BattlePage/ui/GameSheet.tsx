@@ -209,6 +209,17 @@ export default function GameSheet({ encounter, seed, onResult }: { encounter: an
     const c = el.getBoundingClientRect()
     return { x: (c.left + c.width / 2 - r.left) / r.width, y: (c.top + c.height * 0.55 - r.top) / r.height }
   }, [])
+  // FX space: pixels inside .bt-field (the element FxStage covers), with the cell size for set-piece scaling
+  const locateFx = useCallback((p: any) => {
+    const field = rootRef.current?.querySelector('.bt-field') as HTMLElement | null
+    if (!field || !p) return null
+    const cell = field.querySelector(`.bt-cell[data-side="${p.side}"][data-lane="${p.lane}"][data-col="${p.col}"]`)
+    if (!cell) return null
+    const k = field.getBoundingClientRect().width / (field.offsetWidth || 1)
+    const rb = field.getBoundingClientRect()
+    const cb = cell.getBoundingClientRect()
+    return { x: (cb.left - rb.left + cb.width / 2) / k, y: (cb.top - rb.top + cb.height / 2) / k, w: cb.width / k, h: cb.height / k }
+  }, [])
   const ordered = Object.fromEntries(Object.entries(commands).map(([uid, c]) => [uid, Boolean(c.ok)]))
   const patch = (uid: string, change: Partial<Choice>) => setCommands((s) => ({ ...s, [uid]: { ...(s[uid] ?? { path: [], move: null, target: null }), ...change, ok: false } }))
   const openFor = (uid: string) => {
@@ -247,7 +258,7 @@ export default function GameSheet({ encounter, seed, onResult }: { encounter: an
           const path = pathTo(view, unit.uid, cell)
           if (path) choosePath(path)
         }
-      }} previews={previews} picked={pickedKey} stacked={stacked} fx={{ beats: b.beats, clock: b.clock, reduced, playing: b.phase === 'playing', arena, locate, positions, persistent }} nameOf={nameOf} corner={<><button type="button" className="bt-close" aria-label="Đóng và về bản đồ" onClick={goBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button><button type="button" className="bt-log-fab" aria-label={`Nhật ký trận${unread ? `, ${unread} mới` : ''}`} onClick={() => { setLogOpen(true); setLogSeen(b.log.length) }}><span aria-hidden="true">📜</span>{unread > 0 && <b>{unread > 99 ? '99+' : unread}</b>}</button></>}>
+      }} previews={previews} picked={pickedKey} stacked={stacked} fx={{ beats: b.beats, clock: b.clock, reduced, playing: b.phase === 'playing', arena, locate: locateFx, positions, persistent }} nameOf={nameOf} corner={<><button type="button" className="bt-close" aria-label="Đóng và về bản đồ" onClick={goBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button><button type="button" className="bt-log-fab" aria-label={`Nhật ký trận${unread ? `, ${unread} mới` : ''}`} onClick={() => { setLogOpen(true); setLogSeen(b.log.length) }}><span aria-hidden="true">📜</span>{unread > 0 && <b>{unread > 99 ? '99+' : unread}</b>}</button></>}>
         {rosters}
         <MoveBanner banners={banners} playing={b.phase === 'playing'} turnKey={b.turnKey} />
       </Field>

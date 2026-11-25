@@ -1,7 +1,7 @@
 const finale = (type, h) => {
   const V = (phase, params, o = {}) => ({ phase, layer: o.layer ?? 'over', primitive: 'vfx', at: o.at ?? 0, dur: o.dur ?? 1, params: { seed: h % 90, ...params } })
   switch (type) {
-    case 'fire': return [V('cast', { kind: 'flame', wc: 1.4, hc: 1.8, dy: -0.4 }, { dur: 0.9 }), V('impact', { kind: 'flame', wc: 2.6, hc: 2.6, rot: -1.57, dy: -0.5 }, { at: 0.1, dur: 0.8 })]
+    case 'fire': return [V('cast', { kind: 'inferno', wc: 1.7, hc: 1.7, dy: -0.08 }, { dur: 0.9 }), V('impact', { kind: 'inferno', wc: 2.7, hc: 2.6, dy: -0.2 }, { at: 0.05, dur: 0.95 })]
     case 'water': return [V('impact', { kind: 'tidal', wc: 2.8, hc: 2.4, dy: -0.2 }, { dur: 0.9 })]
     case 'electric': return [V('impact', { kind: 'bolt', wc: 1.8, hc: 4.2, dy: -1.6 }, { at: 0.05, dur: 0.8 }), V('impact', { kind: 'bolt', wc: 1.4, hc: 3.6, dy: -1.3 }, { at: 0.3, dur: 0.6 })]
     case 'grass': return [V('impact', { kind: 'leaf', wc: 2.8 }, { dur: 1 })]

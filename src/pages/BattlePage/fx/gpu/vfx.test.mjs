@@ -44,3 +44,7 @@ test('createVfx draws any number of set-piece jobs in a single instanced mesh pe
   vfx.dispose()
   assert.ok(stats.dispose >= 4)
 })
+
+test('VFX_KINDS includes inferno for omnidirectional fire eruptions (cast/impact)', () => {
+  assert.equal(typeof VFX_KINDS.inferno, 'number')
+})

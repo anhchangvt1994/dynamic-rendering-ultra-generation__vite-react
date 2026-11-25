@@ -61,7 +61,8 @@ export default function FxLab() {
     if (!cell) return null
     const rb = root.getBoundingClientRect()
     const cb = cell.getBoundingClientRect()
-    return { x: cb.left - rb.left + cb.width / 2, y: cb.top - rb.top + cb.height / 2, w: cb.width, h: cb.height }
+    const k = rb.width / ((root as HTMLElement).offsetWidth || 1)
+    return { x: (cb.left - rb.left + cb.width / 2) / k, y: (cb.top - rb.top + cb.height / 2) / k, w: cb.width / k, h: cb.height / k }
   }, [])
 
   useEffect(() => {

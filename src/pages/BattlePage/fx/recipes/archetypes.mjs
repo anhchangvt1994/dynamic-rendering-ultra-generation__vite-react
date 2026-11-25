@@ -16,7 +16,7 @@ const V = (phase, params, o = {}) => ({ phase, layer: o.layer ?? 'over', primiti
 const LINE = { line: true, hc: 1.6, padc: 0.5 }
 /** Signature set-pieces per element: how the move travels and how it lands. Ground-truth look is body.mjs/vfx.mjs shaders. */
 const TYPE_PIECES = {
-  fire: { travel: (h) => V('travel', { kind: 'flame', ...LINE, seed: h % 90 }), impact: (h) => [V('impact', { kind: 'barrage', wc: 2.4, seed: h % 90 }, { dur: 0.9 })] },
+  fire: { travel: (h) => V('travel', { kind: 'flame', line: true, hc: 1.9, padc: 1.4, seed: h % 90 }), impact: (h) => [V('impact', { kind: 'inferno', wc: 2.4, hc: 2.3, dy: -0.15, seed: h % 90 }, { dur: 0.95 })] },
   water: { travel: (h) => V('travel', { kind: 'tidal', line: true, hc: 2.3, padc: 1.6, seed: h % 90 }), impact: (h, m) => [V('impact', { kind: 'barrage', wc: 2.6, color: m.accent, seed: h % 90 }, { dur: 0.85 })] },
   electric: { travel: (h, m) => ({ phase: 'travel', layer: 'over', primitive: 'bolt', at: 0, dur: 1, params: { branches: 3 + (h % 3), color: m.color, flicker: 1, width: 16, seed: h & 0xffff } }), impact: (h) => [V('impact', { kind: 'bolt', wc: 1.5, hc: 3.6, dy: -1.35, seed: h % 90 }, { dur: 0.85 }), V('impact', { kind: 'barrage', wc: 2.2, seed: h % 90 }, { at: 0.12, dur: 0.7 })] },
   grass: { travel: (h) => V('travel', { kind: 'leaf', line: true, hc: 1.8, padc: 0.3, seed: h % 90 }), impact: (h) => [V('impact', { kind: 'leaf', wc: 2.8, seed: h % 90 })] },
