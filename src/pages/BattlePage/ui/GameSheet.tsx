@@ -210,14 +210,18 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
   const reported = useRef(false)
   const over = b.phase === 'over' ? b.state.over : null
   const [rewards, setRewards] = useState<{ state: 'waiting' | 'ready' | 'failed'; data?: any } | null>(null)
-  useEffect(() => {
-    if (!over || reported.current) return
-    reported.current = true
+  const report = useCallback(() => {
+    if (!over) return
     const pending = onResult?.(over)
     if (!pending) return
     setRewards({ state: 'waiting' })
     pending.then((data) => setRewards(data ? { state: 'ready', data } : { state: 'failed' }), () => setRewards({ state: 'failed' }))
   }, [over, onResult])
+  useEffect(() => {
+    if (!over || reported.current) return
+    reported.current = true
+    report()
+  }, [over, report])
   useEffect(() => {
     setCommands({})
     setPopup(false)
@@ -382,7 +386,7 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
         <BattlePopup pad={<MovePad previews={previews} here={unit.pos} picked={pickedKey} stacked={stacked} onPick={(cell) => { const path = pathTo(view, unit.uid, cell); if (path) choosePath(path) }} />} detail={<CellDetail p={previews?.get(pickedKey ?? '') ?? null} nameOf={unitName} moveId={choice.move} stacked={stacked} />} state={view} unit={unit} playerBuild={unit.side === 0 ? unit.build : null} name={nameOf(unit.species, unit)} path={choice.path} move={choice.move} targetUid={choice.target ?? foe[0]?.uid ?? null} reserves={reserves} switchTo={choice.switch ?? null} onSwitch={(uid) => patch(unit.uid, { switch: uid })} foes={foe.map((f: any) => ({ uid: f.uid, species: f.species, name: nameOf(f.species, f), hpPct: Math.max(0, (100 * (display.hp[f.uid] ?? f.hp)) / f.maxHp), fainted: Boolean(display.fainted[f.uid]) }))} selfMove={isSelfMove(legal.uses, choice.move ?? '')} legal={legal.moves} stacked={stacked} last={!nextToOrder(player, { ...commands, [unit.uid]: { ...choice, ok: true } }, unit.uid)} busy={!ready} onMove={(m) => patch(unit.uid, { move: m, switch: null })} onDir={chooseDir} onTarget={(uid) => patch(unit.uid, { target: uid })} onConfirm={confirm} onClose={() => setPopup(false)} />
       </>}
       {logOpen && <BattleLog entries={b.log} speciesOf={(uid: string) => view.sides.flatMap((x: any) => x.team).find((c: any) => c.uid === uid)?.species ?? 0} filter={logFilter} onFilter={setLogFilter} onClose={closeLog} />}
-      {b.phase === 'over' && b.state.over && <ResultCard state={b.state} rewards={rewards} nameOf={(id: number) => speciesName(id)} onMap={goBack} />}
+      {b.phase === 'over' && b.state.over && <ResultCard state={b.state} rewards={rewards} nameOf={(id: number) => speciesName(id)} onMap={goBack} onRetry={report} />}
       {floaters.map((f) => <div key={f.id} className="bt-float" data-heal={f.heal} style={{ left: f.x, top: f.y }} aria-hidden="true">{f.heal ? '+' : '−'}{f.amount}{f.crit && <small>CHÍ MẠNG!</small>}</div>)}
     </BattleStyle>
   )

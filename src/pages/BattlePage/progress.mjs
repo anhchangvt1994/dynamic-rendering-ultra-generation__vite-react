@@ -44,13 +44,29 @@ export function claimTicket(supabase, ticket) {
 export const releaseTicket = (ticket) => claims.delete(ticket)
 
 const finished = new Set()
-/** Report the end of a claimed battle, once. winner: 0 (player) | 1 (foe) | 'draw'. → { status, rewards } (rewards rolled by the server on a win). */
-export async function finishTicket(supabase, ticket, winner, turns) {
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+/**
+ * Report the end of a claimed battle, once. winner: 0 (player) | 1 (foe) | 'draw'. → { status, rewards } (rewards rolled by the server).
+ * A network failure is retried after each of `waits` (battle_finish replays its stored result, so a repeat is safe);
+ * when every try fails the ticket is released, so a later call reports it again.
+ */
+export async function finishTicket(supabase, ticket, winner, turns, { waits = [800, 2400] } = {}) {
   if (finished.has(ticket)) return null
   finished.add(ticket)
-  const data = await rpc(supabase, 'battle_finish', { p_ticket: ticket, p_winner: winner === 0 ? 'player' : winner === 1 ? 'foe' : 'draw', p_turns: Math.max(1, Math.min(200, turns | 0)) })
-  if (data?.status === 'won') void refreshDefeated(supabase).catch(() => {})
-  return data
+  const args = { p_ticket: ticket, p_winner: winner === 0 ? 'player' : winner === 1 ? 'foe' : 'draw', p_turns: Math.max(1, Math.min(200, turns | 0)) }
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const data = await rpc(supabase, 'battle_finish', args)
+      if (data?.status === 'won') void refreshDefeated(supabase).catch(() => {})
+      return data
+    } catch (e) {
+      if (e?.code !== 'network' || attempt >= waits.length) {
+        if (e?.code === 'network') finished.delete(ticket)
+        throw e
+      }
+      await sleep(waits[attempt])
+    }
+  }
 }
 
 /** The trainer's case: { badges: [{ gym, at }], titles: [id], title, beaten: [gym id] }. */

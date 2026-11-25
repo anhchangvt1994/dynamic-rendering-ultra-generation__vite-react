@@ -49,7 +49,7 @@ function Growth({ rewards, won, nameOf }: { rewards: Rewards; won: boolean; name
 function Loot({ rewards, nameOf }: { rewards: Rewards; nameOf: (id: number) => string }) {
   if (!rewards) return null
   if (rewards.state === 'waiting') return <p className="bt-loot-note">Đang nhận phần thưởng…</p>
-  if (rewards.state === 'failed') return <p className="bt-loot-note">Chưa nhận được phần thưởng. Kiểm tra túi đồ sau nhé.</p>
+  if (rewards.state === 'failed') return null
   const d = rewards.data ?? {}
   const items = Object.entries(d.items ?? {}).map(([id, n]) => ({ item: itemById(id), n })).filter((x) => x.item).sort((a, b) => b.item.tier - a.item.tier || b.n - a.n)
   const total = items.reduce((s, x) => s + x.n, 0)
@@ -80,7 +80,7 @@ function Loot({ rewards, nameOf }: { rewards: Rewards; nameOf: (id: number) => s
 }
 
 /** End-of-battle overlay. The result is final: no rematch; a beaten opponent leaves the map and pays out. */
-const ResultCard = memo(function ResultCard({ state, rewards = null, nameOf, onMap }: { state: any; rewards?: Rewards; nameOf: (id: number) => string; onMap: () => void }) {
+const ResultCard = memo(function ResultCard({ state, rewards = null, nameOf, onMap, onRetry }: { state: any; rewards?: Rewards; nameOf: (id: number) => string; onMap: () => void; onRetry?: () => void }) {
   const outcome = resultView(state.over, state.sides[1].name)
   const draw = state.over?.winner === 'draw'
   const won = state.over?.winner === 0
@@ -92,6 +92,12 @@ const ResultCard = memo(function ResultCard({ state, rewards = null, nameOf, onM
         {won && <p className="bt-result-message">Đối thủ đã rời khỏi bản đồ.</p>}
         <Growth rewards={rewards} won={won} nameOf={nameOf} />
         {won && <Loot rewards={rewards} nameOf={nameOf} />}
+        {rewards?.state === 'failed' && (
+          <p className="bt-loot-note" role="alert">
+            {won ? 'Chưa nhận được phần thưởng.' : 'Chưa ghi được kinh nghiệm trận này.'}{' '}
+            {onRetry && <button type="button" className="bt-link" onClick={onRetry}>Thử lại</button>}
+          </p>
+        )}
         <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
           <button type="button" className="bt-btn" data-primary="true" onClick={onMap}>Về bản đồ</button>
         </div>

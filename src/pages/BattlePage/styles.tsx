@@ -1427,6 +1427,17 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
     margin: 0 0 18px;
     font-weight: 700;
     opacity: 0.75;
+    .bt-link {
+      min-height: 32px;
+      padding: 4px 10px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--ink, #3b2a52);
+      color: #fff;
+      font: inherit;
+      font-weight: 900;
+      cursor: pointer;
+    }
   }
   .bt-loot-badge,
   .bt-loot-title {

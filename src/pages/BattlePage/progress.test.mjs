@@ -78,3 +78,31 @@ test('beaten opponents are filtered out of a map draw', () => {
   assert.deepEqual(rolledWithoutDefeated({ grass: [25, 16] }, 'kanto', 100, beaten), { grass: [16] })
   assert.deepEqual(rolledWithoutDefeated({ grass: [25, 16] }, 'kanto', 101, beaten), { grass: [25, 16] }, 'the next spawn window rolls anew')
 })
+
+// battle_finish replays its stored result, so asking again after a lost answer is safe
+const flaky = (failures, message = 'TypeError: Failed to fetch') => {
+  let calls = 0
+  return {
+    get calls() { return calls },
+    rpc: async (name) => name !== 'battle_finish' ? { data: [], error: null } : (++calls <= failures ? { data: null, error: { message } } : { data: { status: 'won', rewards: { items: {} } }, error: null }),
+  }
+}
+
+test('a result lost to the network is sent again until it lands', async () => {
+  const sb = flaky(2)
+  assert.deepEqual(await finishTicket(sb, 'retry-1', 0, 5, { waits: [0, 0] }), { status: 'won', rewards: { items: {} } })
+  assert.equal(sb.calls, 3)
+})
+
+test('after every retry fails the result can still be reported later', async () => {
+  const sb = flaky(3)
+  await assert.rejects(finishTicket(sb, 'retry-2', 0, 5, { waits: [0, 0] }), { code: 'network' })
+  assert.equal(sb.calls, 3)
+  assert.equal((await finishTicket(sb, 'retry-2', 0, 5, { waits: [0, 0] }))?.status, 'won', 'not swallowed as already reported')
+})
+
+test('a refused result is not retried', async () => {
+  const sb = flaky(5, 'too_fast')
+  await assert.rejects(finishTicket(sb, 'retry-3', 0, 5, { waits: [0, 0] }), { code: 'too_fast' })
+  assert.equal(sb.calls, 1)
+})
