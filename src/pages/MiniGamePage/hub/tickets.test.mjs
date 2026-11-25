@@ -11,7 +11,8 @@ import { boothLabel, shouldTear } from './tickets.mjs'
 
 test('unknown turns -> all wait', () => assert.deepEqual(ticketStates(null, 3), ['wait', 'wait', 'wait']))
 test('label: unknown turns is neutral, not 3/3', () => assert.equal(boothLabel({ server: true, left: null, total: 3, resetText: '' }), 'Đang tải lượt…'))
-test('label: guest', () => assert.equal(boothLabel({ server: false, left: null, total: 3, resetText: '' }), 'Chơi thử, không mất lượt'))
+// guests see no ticket text: the game sheet already says a practice round costs nothing
+test('label: guest is empty', () => assert.equal(boothLabel({ server: false, left: null, total: 3, resetText: '' }), ''))
 test('label: some left', () => assert.equal(boothLabel({ server: true, left: 2, total: 3, resetText: '' }), 'Còn 2/3 lượt'))
 test('label: none left', () => assert.equal(boothLabel({ server: true, left: 0, total: 3, resetText: '1 giờ' }), 'Hết lượt, thêm sau 1 giờ'))
 test('tear: first data load never tears', () => assert.equal(shouldTear(null, 1), false))
