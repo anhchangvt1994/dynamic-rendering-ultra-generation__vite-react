@@ -17,6 +17,9 @@ function sanitizeRoleEntry(raw) {
   return { primary: raw.primary, secondary }
 }
 
+const enc = new TextEncoder()
+const byteLen = (obj) => enc.encode(JSON.stringify(obj).replace(/([,:])/g, '$1 ')).length
+
 /**
  * Clamp stored battle_auto JSONB to tactical-role shape inside Postgres 16 KiB limit.
  * Legacy v1 rule configs gracefully migrate to empty rolesByPokemon while preserving enabled & speed.
@@ -41,7 +44,7 @@ export function sanitizeAutoConfig(input) {
     }
   }
   const keys = Object.keys(out.rolesByPokemon)
-  while (keys.length && Buffer.byteLength(JSON.stringify(out), 'utf8') > AUTO_LIMITS.maxBytes) {
+  while (keys.length && byteLen(out) > AUTO_LIMITS.maxBytes) {
     delete out.rolesByPokemon[keys.pop()]
   }
   return out

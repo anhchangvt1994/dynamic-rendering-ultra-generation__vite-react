@@ -41,8 +41,19 @@ test('sanitizeAutoConfig migrates legacy rule configs, deduplicates secondary===
   assert.deepEqual(clean.rolesByPokemon.u4, { primary: 'support', secondary: null })
   assert.ok(Object.keys(clean.rolesByPokemon).length <= AUTO_LIMITS.maxPokemon)
   const pgSimulated = JSON.stringify(clean).replace(/([,:])/g, '$1 ')
-  assert.ok(Buffer.byteLength(pgSimulated, 'utf8') <= AUTO_LIMITS.maxBytes)
+  assert.ok(new TextEncoder().encode(pgSimulated).length <= AUTO_LIMITS.maxBytes)
   assert.deepEqual(sanitizeAutoConfig(null), defaultAutoConfig())
+})
+
+test('sanitizeAutoConfig runs without Node Buffer global (browser compatibility)', () => {
+  const prev = globalThis.Buffer
+  globalThis.Buffer = undefined
+  try {
+    const clean = sanitizeAutoConfig({ v: 1, enabled: true, speed: 4, rolesByPokemon: { u1: { primary: 'tank', secondary: 'support' } } })
+    assert.deepEqual(clean.rolesByPokemon.u1, { primary: 'tank', secondary: 'support' })
+  } finally {
+    globalThis.Buffer = prev
+  }
 })
 
 test('suggestRolesFor derives sensible roles from stats and moveset, and rolesForMember falls back to suggestion', () => {
