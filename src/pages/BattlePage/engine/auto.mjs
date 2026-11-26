@@ -4,6 +4,7 @@ import { rolesForMember } from '../auto/roles.mjs'
 import { planReplacementPlacement } from '../auto/formation.mjs'
 import { typeEffectiveness } from './damage.mjs'
 import { moveEffectiveness } from './conditions.mjs'
+import { canInflict } from './effects.mjs'
 import { DODGE_STREAK_LIMIT } from './constants.mjs'
 import { cellAfterPath, distance, normalizePath, spatialFactors } from './grid.mjs'
 import { incoming, previewMove } from './preview.mjs'
@@ -64,11 +65,11 @@ function statusMoveScore(state, c, move, target, allies, foes, role, safeHere) {
     return -30
   }
   if (SCREEN_IDS.has(id)) {
-    const scr = state.field?.screens?.[0] ?? {}
+    const scr = state.field?.screens?.[c.side] ?? {}
     if (id === 'reflect' && scr.reflect > 0) return -80
     if (id === 'light-screen' && scr.lightscreen > 0) return -80
     if (id === 'aurora-veil' && (scr.auroraveil > 0 || !['snow', 'hail'].includes(state.field?.weather))) return -80
-    if (id === 'tailwind' && (state.field?.tailwind?.[0] ?? 0) > 0) return -80
+    if (id === 'tailwind' && (state.field?.tailwind?.[c.side] ?? 0) > 0) return -80
     if (id === 'safeguard' && scr.safeguard > 0) return -80
     if (id === 'mist' && scr.mist > 0) return -80
     return (partner ? 92 : 68) * (0.45 + wSup * 0.9 + wTank * 0.6)
@@ -103,7 +104,7 @@ function statusMoveScore(state, c, move, target, allies, foes, role, safeHere) {
     return (72 + (behindCover ? 26 : 0)) * (0.45 + wBrawl * 0.9 + wDis * 0.4 + (role.primary === 'ranged' ? 0.4 : 0))
   }
   if (HAZARD_IDS.has(id)) {
-    const h = state.field?.hazards?.[1] ?? {}
+    const h = state.field?.hazards?.[1 - c.side] ?? {}
     const key = id.replace(/-/g, '')
     if (key === 'stealthrock' && h.stealthrock) return -80
     if (key === 'spikes' && (h.spikes ?? 0) >= 3) return -80
@@ -114,7 +115,13 @@ function statusMoveScore(state, c, move, target, allies, foes, role, safeHere) {
   // Status/Debuff on target foe
   if (target) {
     let v = 0
-    if (move.effect?.status && !hasAnyStatus(target) && hpPct(target) > 25) {
+    if (
+      move.effect?.status &&
+      !hasAnyStatus(target) &&
+      hpPct(target) > 25 &&
+      canInflict(state, target, move.effect.status) &&
+      (id !== 'thunder-wave' || moveEffectiveness(state, move, target) > 0)
+    ) {
       v += (move.effect.status === 'brn' && (target.stats?.atk ?? 0) >= (target.stats?.spa ?? 0) ? 88 : 74)
     }
     if (move.effect?.volatile === 'confusion' && !target.volatile?.confusion) v += 52
@@ -163,7 +170,7 @@ function positionScore(state, c, moved, path, allies, foes, role, canHitNow, cfg
   return score
 }
 
-function bestRoleSwitch(state, c, activeSlot, legal, allies, foes, cfg, takenReserves, lastSwitched) {
+function bestRoleSwitch(state, c, activeSlot, legal, allies, foes, cfg, takenReserves, lastSwitched, claimedCells = new Set()) {
   if (lastSwitched[activeSlot] === state.turn) return null
   const avail = (legal.switches ?? []).filter((u) => !takenReserves.includes(u))
   if (!avail.length) return null
@@ -202,7 +209,11 @@ function bestRoleSwitch(state, c, activeSlot, legal, allies, foes, cfg, takenRes
     if (s > bestScore) { bestScore = s; best = uid }
   }
   if (!best) return null
-  const pos = planReplacementPlacement(state, best, activeSlot, cfg)
+  const takenPos = [...claimedCells].map((k) => {
+    const [, lane, col] = k.split(':')
+    return { lane: Number(lane), col: Number(col) }
+  })
+  const pos = planReplacementPlacement(state, best, activeSlot, cfg, takenPos)
   return { uid: best, pos }
 }
 
@@ -233,6 +244,7 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
     const role = rolesForMember(cfg, c.uid, c)
     if (allies[0]) role.partnerRole = rolesForMember(cfg, allies[0].uid, allies[0]).primary
     const effRole = role.primary === 'support' && !allies.length ? (role.secondary ?? 'disruptor') : role.primary
+    const activeRole = effRole === role.primary ? role : { ...role, primary: effRole, secondary: role.primary }
 
     const blockedCells = new Set(claimedCells)
     for (const other of active) if (other.c.uid !== c.uid) blockedCells.add(cellKey(other.c, 'stay'))
@@ -244,7 +256,7 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
         const dest = cellKey(c, path)
         if (blockedCells.has(dest)) continue
         const inc = incoming(state, c.uid, path)
-        const take = inc.take?.max ?? 0
+        const take = inc.worst?.max ?? 0
         const s = (take < c.hp ? 1000 : 0) - take - path.length * 0.5
         if (s > bestScore) { bestScore = s; bestMove = path.length === 0 ? 'stay' : path.length === 1 ? path[0] : path }
       }
@@ -255,7 +267,7 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
     }
 
     // Check tactical switch if stranded or badly threatened
-    const sw = bestRoleSwitch(state, c, activeSlot, legal, allies, foes, cfg, takenReserves, lastSwitched)
+    const sw = bestRoleSwitch(state, c, activeSlot, legal, allies, foes, cfg, takenReserves, lastSwitched, claimedCells)
     if (sw && !blockedCells.has(`${c.side}:${sw.pos.lane}:${sw.pos.col}`)) {
       takenReserves.push(sw.uid)
       claimedCells.add(`${c.side}:${sw.pos.lane}:${sw.pos.col}`)
@@ -273,7 +285,7 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
       if (blockedCells.has(dest)) continue
       const moved = { ...c, pos: cellAfterPath(c.pos, path) }
       const inc = incoming(state, c.uid, path)
-      const takeMax = inc.take?.max ?? 0
+      const takeMax = inc.worst?.max ?? 0
       const safeHere = takeMax < c.hp * 0.55
       const stepUses = path.length ? legal.stepUsesFor(path) : legal.uses
       const canHitNow = stepUses.some((u) => {
@@ -283,14 +295,14 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
         if (!t || moveEffectiveness(state, m, t) === 0) return false
         return !spatialFactors(m, moved, t, { aim: t.pos, from: c.pos }).outOfReach
       })
-      const posScore = positionScore(state, c, moved, path, allies, foes, role, canHitNow, cfg)
+      const posScore = positionScore(state, c, moved, path, allies, foes, activeRole, canHitNow, cfg)
 
       for (const use of stepUses) {
         const move = MOVES[use.move] ?? { id: use.move, cls: 'physical', power: 50, spatial: 'homing', target: 'normal' }
         const target = use.target ? findCombatant(state, use.target) : null
         let moveScore = 0
         if (move.cls === 'status') {
-          moveScore = statusMoveScore(state, c, move, target, allies, foes, role, safeHere)
+          moveScore = statusMoveScore(state, c, move, target, allies, foes, activeRole, safeHere)
         } else if (target) {
           const pv = previewMove(state, c.uid, use, path)
           const avg = pv.expected ? (pv.expected.min + pv.expected.max) * 0.5 : 0
@@ -304,8 +316,8 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
           } else if (avg > 0) {
             const pctHp = Math.min(1.5, avg / Math.max(1, target.hp))
             const koBonus = (pv.expected?.min ?? 0) >= target.hp ? 110 : avg >= target.hp ? 75 : 0
-            const itemBonus = move.id === 'knock-off' && target.item && !target.itemUsed ? 22 * (1 + roleWeight(role, 'disruptor')) : 0
-            const offMult = 0.75 + roleWeight(role, 'brawler') * 0.45 + roleWeight(role, 'ranged') * 0.35 + roleWeight(role, 'disruptor') * 0.15
+            const itemBonus = move.id === 'knock-off' && target.item && !target.itemUsed ? 22 * (1 + roleWeight(activeRole, 'disruptor')) : 0
+            const offMult = 0.75 + roleWeight(activeRole, 'brawler') * 0.45 + roleWeight(activeRole, 'ranged') * 0.35 + roleWeight(activeRole, 'disruptor') * 0.15
             const committedBonus = effRole === 'brawler' && Math.max(c.boosts?.atk ?? 0, c.boosts?.spa ?? 0) >= 1 ? 30 : 0
             moveScore = pctHp * 95 * offMult + koBonus + itemBonus + committedBonus - (use.move === 'struggle' ? 60 : 0)
             if (koBonus && (move.energyCost ?? 0) <= 8) moveScore += 8 // save energy on clean low-cost finisher

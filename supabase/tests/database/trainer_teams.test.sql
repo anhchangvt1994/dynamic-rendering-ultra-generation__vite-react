@@ -27,5 +27,18 @@ select throws_ok($$select public.trainer_save_teams('[{"slot":1,"name":"x","memb
 select throws_ok($$select public.trainer_save_teams('[{"slot":1,"name":"x","members":[]}]'::jsonb,2)$$,'P0001','bad_teams','active team must exist');
 select throws_ok($$select public.trainer_save_teams('[{"slot":1,"name":"x","members":["d2000000-0000-4000-8000-000000000001","d2000000-0000-4000-8000-000000000001"]}]'::jsonb,1)$$,'P0001','duplicate','same Pokémon twice');
 select throws_ok($$select public.trainer_save_teams('[{"slot":11,"name":"x","members":[]}]'::jsonb,11)$$,'P0001','bad_teams','slot above ten');
+-- An admitted member can outgrow the trainer after battle EXP. Reordering
+-- that same team must not require admitting it all over again.
+reset role;
+insert into public.pokemon_growth(individual_id,user_id,iv,bonus_exp)
+values ('d2000000-0000-4000-8000-000000000002','d1000000-0000-4000-8000-000000000001',array[31,31,31,31,31,31]::smallint[],1000)
+on conflict (individual_id) do update set bonus_exp=1000;
+set local role authenticated;
+select lives_ok($$select public.trainer_save_teams('[{"slot":1,"name":"grown","members":["d2000000-0000-4000-8000-000000000002"]}]',1)$$,
+  'an existing member that grew above the trainer limit can be reordered');
+select is((select members from public.trainer_teams where slot=1),array['d2000000-0000-4000-8000-000000000002']::uuid[],
+  'the reordered positions are persisted');
+select throws_ok($$select public.trainer_save_teams('[{"slot":1,"name":"grown","members":["d2000000-0000-4000-8000-000000000002"]},{"slot":2,"name":"new","members":["d2000000-0000-4000-8000-000000000002"]}]',1)$$,
+  'P0001','not_eligible','adding an over-level member to a different team still requires eligibility');
 select * from finish();
 rollback;

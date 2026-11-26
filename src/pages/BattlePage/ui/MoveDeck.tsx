@@ -22,7 +22,6 @@ export default function MoveDeck({ state, unit, path, use, targetUid, emergencyR
           <button key={m.id} type="button" className="bt-mv" style={{ ['--tc' as string]: color }} aria-pressed={use === m.id} data-off={off} disabled={off} aria-disabled={off} onClick={() => onPick(m.id)} aria-keyshortcuts={String(i + 1)} title={`${CLS[data?.cls] ?? ''}${origName ? ` · Đổi tạm từ ${origName}` : ''}${p.note ? ` · ${p.note}` : ''}`}>
             <span className="bt-mv-top">
               <span className="bt-mv-name">{data?.name ?? m.id}</span>
-              {badge && <span className="bt-mv-temp">{badge.label}</span>}
               <span className="bt-mv-type">{(TYPE_DATA as any)[data?.type]?.label ?? data?.type}</span>
             </span>
             <span className="bt-mv-stats">
@@ -30,8 +29,9 @@ export default function MoveDeck({ state, unit, path, use, targetUid, emergencyR
               <span>◎ {p.accuracy === true ? '∞' : `${Math.round(Number(p.accuracy))}%`}</span>
               <span>PP −{p.energyCost}</span>
             </span>
-            {moveTraits(data).length > 0 && (
+            {(badge || moveTraits(data).length > 0) && (
               <span className="bt-mv-traits">
+                {badge && <span className="bt-mv-temp" title={`Đổi tạm từ ${origName}`}>{badge.label}</span>}
                 {moveTraits(data).map((t: any) => <span key={t.id} className="bt-trait" data-trait={t.id} title={t.hint}><i aria-hidden="true" />{t.label}</span>)}
               </span>
             )}

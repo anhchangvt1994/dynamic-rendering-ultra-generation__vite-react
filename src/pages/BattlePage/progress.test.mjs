@@ -101,8 +101,19 @@ test('after every retry fails the result can still be reported later', async () 
   assert.equal((await finishTicket(sb, 'retry-2', 0, 5, { waits: [0, 0] }))?.status, 'won', 'not swallowed as already reported')
 })
 
-test('a refused result is not retried', async () => {
-  const sb = flaky(5, 'too_fast')
-  await assert.rejects(finishTicket(sb, 'retry-3', 0, 5, { waits: [0, 0] }), { code: 'too_fast' })
+test('a refused result is not retried, and a failed ticket can still be retried by the user', async () => {
+  const sb = flaky(5, 'bad_result')
+  await assert.rejects(finishTicket(sb, 'retry-3', 0, 5, { waits: [0, 0] }), { code: 'bad_result' })
   assert.equal(sb.calls, 1)
+})
+
+test('too_fast (e.g. 1-turn Auto x4 win) retries automatically and releases ticket for Thử lại if still failing', async () => {
+  const sb = flaky(1, 'too_fast')
+  assert.deepEqual(await finishTicket(sb, 'retry-fast-1', 0, 1, { waits: [0, 0] }), { status: 'won', rewards: { items: {} } })
+  assert.equal(sb.calls, 2)
+
+  const sb2 = flaky(3, 'too_fast')
+  await assert.rejects(finishTicket(sb2, 'retry-fast-2', 0, 1, { waits: [0, 0] }), { code: 'too_fast' })
+  assert.equal(sb2.calls, 3)
+  assert.equal((await finishTicket(sb2, 'retry-fast-2', 0, 1, { waits: [0, 0] }))?.status, 'won', 'Thử lại is not swallowed')
 })

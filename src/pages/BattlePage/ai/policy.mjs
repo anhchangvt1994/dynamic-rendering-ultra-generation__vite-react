@@ -2,7 +2,7 @@ import { DODGE_GRAZE_ACC, DODGE_GRAZE_MAX_PCT, DODGE_STREAK_LIMIT } from '../eng
 import { MOVES } from '../data/battle-data.mjs'
 import { computeDamage, typeEffectiveness } from '../engine/damage.mjs'
 import { moveEffectiveness } from '../engine/conditions.mjs'
-import { cellAfterPath, normalizePath, spatialFactors } from '../engine/grid.mjs'
+import { cellAfterPath, distance, normalizePath, spatialFactors } from '../engine/grid.mjs'
 import { accStageMult, applyStage } from '../engine/math.mjs'
 import { stepCost } from '../engine/mobility.mjs'
 import { weatherDamageMod } from '../engine/field.mjs'
@@ -90,6 +90,11 @@ export function rankCommands(state, uid) {
   const me = findCombatant(state, uid)
   const legal = legalCommands(state, uid)
   const out = []
+  const hasReachableAttack = legal.uses.some(use => {
+    const move = getMove(use.move)
+    const target = use.target && findCombatant(state, use.target)
+    return target && move.cls !== 'status' && moveEffectiveness(state, move, target) > 0 && !spatialFactors(move, me, target).outOfReach
+  })
   // stay, every single step, and the two-cell paths a fast Pokémon may walk
   for (const dir of [...legal.moves, ...legal.paths.filter((p) => p.length === 2)]) {
     const risk = threat(state, me, dir)
@@ -107,6 +112,12 @@ export function rankCommands(state, uid) {
           if (!sp.outOfReach) {
             const dmg = expectedDamage(state, moved, move, target, sp)
             gain = dmg + (dmg >= target.hp ? target.maxHp * 0.5 : 0)
+          } else if (!hasReachableAttack && risk === 0 && move.spatial === 'melee' && moveEffectiveness(state, move, target) > 0) {
+            // Melee checks reach at turn start: a step cannot hit this turn,
+            // but closing the gap buys a reachable attack on a later turn.
+            // Reward progress rather than preferring a free, futile stay.
+            const progress = distance(me, target) - distance(moved, target)
+            gain = progress * me.maxHp * 0.12
           }
         }
       }

@@ -19,7 +19,7 @@ export function emergencyOptions(state, uid, learnset) {
   const no = reason => ({ eligible: false, reason, candidates: [] })
   if (!user || user.side !== 0 || user.fainted || state.over || state.phase !== 'command' || !state.sides[0].active.includes(uid)) return no('Chưa thể đổi chiêu lúc này.')
   if (state.emergencyMoves?.[uid]) return no('Đã dùng lượt đổi chiêu tạm thời trong trận này.')
-  if (user.volatile.charging || user.volatile.recharge || user.volatile.locked || user.volatile.was?.moves) return no('Đang bị khóa hoặc biến đổi bộ chiêu, chưa thể đổi.')
+  if (user.volatile.charging || user.volatile.recharge || user.volatile.locked || user.volatile.choiceLock || user.volatile.encore?.turns > 0 || user.volatile.was?.moves) return no('Đang bị khóa hoặc biến đổi bộ chiêu, chưa thể đổi.')
   const foes = activeOf(state, 1)
   const damaging = user.moves.filter(m => MOVES[m.id] && !MOVES[m.id].unsupported && MOVES[m.id].cls !== 'status')
   if (!foes.length || !damaging.length || damaging.some(m => foes.some(f => canDamageByImmunity(state, uid, m.id, f.uid)))) return no('Bộ chiêu vẫn có thể gây sát thương hoặc không có chiêu tấn công.')

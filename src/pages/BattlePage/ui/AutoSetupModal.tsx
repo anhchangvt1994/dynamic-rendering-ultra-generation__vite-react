@@ -88,7 +88,8 @@ const ModalShell = styled.div`
     border-radius: 10px; background: #fff; border: 1.5px solid rgba(43, 29, 69, 0.2);
   }
   .am-mon img { width: 28px; height: 28px; object-fit: contain; flex: none; }
-  .am-mon b { font-size: 12px; }
+  .am-mon > div { min-width: 0; flex: 1; }
+  .am-mon b { font-size: 12px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .am-mon small { display: block; font-size: 11px; color: #5b4a78; font-weight: 700; }
   .am-btn {
     padding: 8px 12px; border: 2px solid #2b1d45; border-radius: 10px;
@@ -243,7 +244,7 @@ export default function AutoSetupModal({
           </section>
         </div>
         <footer className="am-foot">
-          {(error || statusMsg) && <span className="am-status" data-err={Boolean(error)} role="status">{error ?? statusMsg}</span>}
+          {(error || statusMsg) && <span className="am-status" data-err={Boolean(error)} role={error ? 'alert' : 'status'}>{error ?? statusMsg}</span>}
           {inBattle && onApplyBattle && (
             <button type="button" className="am-btn" onClick={() => onApplyBattle(sanitizeAutoConfig(draft))}>Áp dụng trận này</button>
           )}

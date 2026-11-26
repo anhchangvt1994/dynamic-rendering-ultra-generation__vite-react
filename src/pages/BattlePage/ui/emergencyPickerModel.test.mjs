@@ -7,6 +7,7 @@ import {
   emergencyBadgeFor,
   filterCandidates,
   pickerKey,
+  postSwapChoice,
 } from './emergencyPickerModel.mjs'
 
 test('pickerKey binds UID, species, and revision and defaultEmergencySlot prefers status moves', () => {
@@ -64,4 +65,23 @@ test('UI components wire emergency picker inline without nested dialog and keep 
   assert.match(picker, /Không tốn lượt · Chỉ dùng trong trận này/)
   assert.match(deck, /emergencyBadgeFor\(emergencyRecord, i\)/)
   assert.match(sheet, /view\.emergencyMoves\?\.\[unit\.uid\]/)
+  const styles = readFileSync(new URL('../styles.tsx', import.meta.url), 'utf8')
+  assert.match(styles, /\.bt-pop\s*\{[\s\S]*overflow-y:\s*auto/)
+})
+
+test('postSwapChoice selects newMove when affordable, falls back when unaffordable, and preserves valid target', () => {
+  const moves = [{ id: 'psychic', energyCost: 10 }, { id: 'focus-blast', energyCost: 20 }]
+  const foes = [{ uid: 'f1' }, { uid: 'f2' }]
+  assert.deepEqual(
+    postSwapChoice({ moves, energy: 100, newMove: 'focus-blast', currentTarget: 'f2', foes }),
+    { move: 'focus-blast', path: [], target: 'f2', switch: null }
+  )
+  assert.deepEqual(
+    postSwapChoice({ moves, energy: 12, newMove: 'focus-blast', currentTarget: 'f2', foes }),
+    { move: 'psychic', path: [], target: 'f2', switch: null }
+  )
+  assert.deepEqual(
+    postSwapChoice({ moves: [{ id: 'focus-blast', energyCost: 20 }], energy: 5, newMove: 'focus-blast', currentTarget: 'gone', foes }),
+    { move: null, path: [], target: 'f1', switch: null }
+  )
 })

@@ -131,6 +131,7 @@ export default function EmergencyMovePicker({
   error,
   onRetry,
   onReplace,
+  onOpenChange,
 }: {
   uid: string
   species: number
@@ -143,9 +144,14 @@ export default function EmergencyMovePicker({
   error: boolean
   onRetry: () => void
   onReplace: (slot: number, moveId: string) => void
+  onOpenChange?: (open: boolean) => void
 }) {
   const key = pickerKey({ uid, species, revision })
   const [open, setOpen] = useState(false)
+  const setOpenBoth = (next: boolean) => {
+    setOpen(next)
+    onOpenChange?.(next)
+  }
   const [slot, setSlot] = useState(() => defaultEmergencySlot(moves))
   const [query, setQuery] = useState('')
   const [candidate, setCandidate] = useState<string | null>(null)
@@ -155,7 +161,7 @@ export default function EmergencyMovePicker({
   const searchId = useId()
 
   useEffect(() => {
-    setOpen(false)
+    setOpenBoth(false)
     setSlot(defaultEmergencySlot(moves))
     setQuery('')
     setCandidate(null)
@@ -196,7 +202,7 @@ export default function EmergencyMovePicker({
   })
 
   const cancel = () => {
-    setOpen(false)
+    setOpenBoth(false)
     setQuery('')
     setCandidate(null)
     setLocalError(null)
@@ -209,7 +215,7 @@ export default function EmergencyMovePicker({
     setLocalError(null)
     try {
       onReplace(slot, selectedCandidate)
-      setOpen(false)
+      setOpenBoth(false)
     } catch (e: any) {
       setSubmittedKey(null)
       setLocalError(e?.message ?? 'Không thể đổi chiêu tạm thời.')
@@ -220,7 +226,7 @@ export default function EmergencyMovePicker({
     <EmergencyPickerStyle aria-label="Đổi chiêu tạm thời">
       <div className="bt-em-head">
         <div>
-          <strong>Đội chiêu hiện tại không gây sát thương lên đối thủ</strong>
+          <strong>Bộ chiêu hiện tại không gây sát thương lên đối thủ</strong>
           <p className="bt-em-note">Không tốn lượt · Chỉ dùng trong trận này</p>
         </div>
         {!open && (
@@ -229,7 +235,7 @@ export default function EmergencyMovePicker({
             type="button"
             className="bt-em-trigger"
             disabled={busy}
-            onClick={() => setOpen(true)}
+            onClick={() => setOpenBoth(true)}
           >
             Đổi 1 chiêu tạm thời
           </button>

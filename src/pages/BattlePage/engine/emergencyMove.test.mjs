@@ -47,5 +47,7 @@ test('ability immunity queries are pure and honor Mold Breaker',()=>{
 })
 test('action locks and non-player combatants cannot replace',()=>{
  for(const key of ['charging','recharge','locked']) { const s=setup();s.sides[0].team[0].volatile[key]={move:'psychic'};assert.equal(emergencyOptions(s,'p',learn).eligible,false) }
+ const sChoice=setup();sChoice.sides[0].team[0].volatile.choiceLock='psychic';assert.equal(emergencyOptions(sChoice,'p',learn).eligible,false)
+ const sEncore=setup();sEncore.sides[0].team[0].volatile.encore={move:'psychic',turns:2};assert.equal(emergencyOptions(sEncore,'p',learn).eligible,false)
  const s=setup();assert.equal(emergencyOptions(s,'f',learn).eligible,false)
 })

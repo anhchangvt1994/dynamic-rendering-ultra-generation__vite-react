@@ -108,6 +108,15 @@ test('tank fronts for exposed brawler, uses follow-me/screens/protect without sp
   s.field.screens[0].reflect = 4
   const out2 = decideAutoCommands(s, cfg)
   assert.notEqual(out2.commands.find((c) => c.uid === 'a1').use.move, 'protect')
+
+  // Lethal incoming damage triggers Protect (inc.worst.max >= hp) instead of ignoring threat
+  const sThreat = makeState({
+    mode: '1v1',
+    a: { hp: 80, stats: { hp: 300, atk: 80, def: 60, spa: 80, spd: 60, spe: 90 }, moves: [mv('protect'), mv('swords-dance'), mv('tackle')] },
+    b: { stats: { hp: 300, atk: 200, def: 100, spa: 200, spd: 100, spe: 140 }, moves: [mv('close-combat'), mv('flamethrower')] },
+  })
+  const cfgThreat = sanitizeAutoConfig({ v: 1, rolesByPokemon: { a1: { primary: 'tank', secondary: null } } })
+  assert.equal(decideAutoCommands(sThreat, cfgThreat).commands[0].use.move, 'protect')
 })
 
 test('support heals/screens/helps in 2v2 and falls back cleanly to secondary role in 1v1', () => {
@@ -133,7 +142,7 @@ test('support heals/screens/helps in 2v2 and falls back cleanly to secondary rol
   const out2v2 = decideAutoCommands(s2v2, cfg)
   assert.ok(['life-dew', 'reflect', 'helping-hand'].includes(out2v2.commands.find((c) => c.uid === 'a1').use.move))
 
-  // In 1v1 (no partner), support must NEVER waste turn on Helping Hand; uses secondary role offense
+  // In 1v1 (no partner), support must NEVER waste turn on Helping Hand; uses secondary role offense/disrupt
   const s1v1 = makeState({
     mode: '1v1',
     a: {
@@ -146,6 +155,32 @@ test('support heals/screens/helps in 2v2 and falls back cleanly to secondary rol
   })
   const out1v1 = decideAutoCommands(s1v1, cfg)
   assert.equal(out1v1.commands[0].use.move, 'moonblast')
+
+  // Lone support with secondary=disruptor promotes secondary weight fully
+  const sLoneDis = makeState({
+    mode: '1v1',
+    a: {
+      hp: 300,
+      types: ['ghost'],
+      stats: { hp: 300, atk: 60, def: 110, spa: 110, spd: 130, spe: 120 },
+      moves: [mv('helping-hand'), mv('will-o-wisp'), mv('shadow-ball')],
+    },
+    b: { types: ['normal'], stats: { hp: 400, atk: 140, def: 100, spa: 60, spd: 100, spe: 90 }, moves: [mv('tackle')] },
+  })
+  const cfgLoneDis = sanitizeAutoConfig({ v: 1, rolesByPokemon: { a1: { primary: 'support', secondary: 'disruptor' } } })
+  assert.equal(decideAutoCommands(sLoneDis, cfgLoneDis).commands[0].use.move, 'will-o-wisp')
+})
+
+test('disruptor never spams status moves into immune types (Fire vs burn, Ground vs Thunder Wave, Steel vs toxic)', () => {
+  const cfgD = sanitizeAutoConfig({ v: 1, rolesByPokemon: { a1: { primary: 'disruptor', secondary: null } } })
+  const sBurn = makeState({ a: { moves: [mv('will-o-wisp'), mv('tackle')] }, b: { types: ['fire'], moves: [mv('ember')] } })
+  assert.equal(decideAutoCommands(sBurn, cfgD).commands[0].use.move, 'tackle')
+
+  const sPara = makeState({ a: { moves: [mv('thunder-wave'), mv('tackle')] }, b: { types: ['ground'], moves: [mv('tackle')] } })
+  assert.equal(decideAutoCommands(sPara, cfgD).commands[0].use.move, 'tackle')
+
+  const sTox = makeState({ a: { moves: [mv('toxic'), mv('flamethrower')] }, b: { types: ['steel'], moves: [mv('tackle')] } })
+  assert.equal(decideAutoCommands(sTox, cfgD).commands[0].use.move, 'flamethrower')
 })
 
 test('ranged keeps backline col 2, sidesteps straight shots within dodge streak limit, and disruptor spreads status', () => {

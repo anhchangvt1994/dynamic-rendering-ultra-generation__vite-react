@@ -157,6 +157,9 @@ function validate(state, commands) {
       if (!Number.isInteger(dest?.lane) || !Number.isInteger(dest?.col) || dest.lane < 0 || dest.lane > 2 || dest.col < 0 || dest.col > 2) {
         throw bad(`${c.uid} invalid switch position`)
       }
+      if (cmd.switchPos && alive.some((a) => a.side === c.side && a.uid !== c.uid && a.pos.lane === dest.lane && a.pos.col === dest.col)) {
+        throw bad(`${c.uid} cannot switch onto occupied ally cell`)
+      }
       const here = `${c.side}:${dest.lane}:${dest.col}`
       if (finalCells.has(here)) throw bad(`${c.uid} and ${finalCells.get(here)} would share a cell`)
       finalCells.set(here, c.uid)

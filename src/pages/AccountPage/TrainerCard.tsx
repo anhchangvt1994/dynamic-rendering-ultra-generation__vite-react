@@ -1,10 +1,11 @@
 import { getSupabase } from 'app/supabase/client'
 import IndividualArt from 'pages/BagPage/individuals/IndividualArt'
 import { useIndividualList } from 'pages/BagPage/individuals/individualStore'
-import GameSheet from 'pages/MiniGamePage/GameSheet'
-import BadgeCase from 'pages/BattlePage/ui/BadgeCase'
 import { fetchBattleProfile } from 'pages/BattlePage/progress.mjs'
+import { loadAutoConfig, readCachedAutoConfig, saveAutoConfig } from 'pages/BattlePage/auto/store.mjs'
 import { titleOf } from 'pages/BattlePage/rewards.mjs'
+import BadgeCase from 'pages/BattlePage/ui/BadgeCase'
+import GameSheet from 'pages/MiniGamePage/GameSheet'
 import {
   tiltFromOrientation,
   tiltFromPointer,
@@ -31,7 +32,7 @@ import {
 } from 'react'
 import styled from 'styled-components'
 
-const BOX = 238
+const BOX = 250
 
 /** The trainer's glass card on the account page; one fixed box for loading, error and ready. */
 export default function TrainerCard() {
@@ -88,11 +89,22 @@ export default function TrainerCard() {
   const trainer = mg.status?.trainer
   const [sheet, setSheet] = useState<'avatar' | 'team' | 'badges' | null>(null)
   // the title worn and the badge count, from the battle profile
-  const [battle, setBattle] = useState<{ title: string | null; badges: number } | null>(null)
+  const [battle, setBattle] = useState<{
+    title: string | null
+    badges: number
+  } | null>(null)
   useEffect(() => {
     let live = true
-    getSupabase().then(fetchBattleProfile).then((p: any) => live && setBattle({ title: p.title, badges: p.badges.length }), () => {})
-    return () => { live = false }
+    getSupabase()
+      .then(fetchBattleProfile)
+      .then(
+        (p: any) =>
+          live && setBattle({ title: p.title, badges: p.badges.length }),
+        () => {}
+      )
+    return () => {
+      live = false
+    }
   }, [])
   const [cares, setCares] = useState<Record<string, { affection: number }>>({})
   const {
@@ -136,6 +148,13 @@ export default function TrainerCard() {
   }, [items, hasTrainer, loadBuild])
   const [teams, setTeams] = useState<Team[] | null>(null)
   const [activeSlot, setActiveSlot] = useState(1)
+  const [autoConfig, setAutoConfig] = useState<any>(() => readCachedAutoConfig())
+  useEffect(() => {
+    if (!hasTrainer) return
+    let live = true
+    void getSupabase().then((supabase) => loadAutoConfig({ supabase })).then((cfg) => live && setAutoConfig(cfg)).catch(() => {})
+    return () => { live = false }
+  }, [hasTrainer, sheet])
   const [flip, setFlip] = useState(0)
   const { readTeams: loadTeams, switchTeam } = mg
   const teamKey = trainer ? trainer.team.join(',') : ''
@@ -231,7 +250,9 @@ export default function TrainerCard() {
         </button>
         <div className="hc-info">
           <b className="hc-level">Trainer level {trainer.level}</b>
-          {battle?.title && <span className="hc-title">{titleOf(battle.title).label}</span>}
+          {battle?.title && (
+            <span className="hc-title">{titleOf(battle.title).label}</span>
+          )}
           <span
             className="hc-xp"
             role="img"
@@ -246,12 +267,20 @@ export default function TrainerCard() {
             Pokémon
           </span>
         </div>
-        <button type="button" className="hc-medal" onClick={() => setSheet('badges')} aria-label={`Hộp huy hiệu và danh hiệu, ${battle?.badges ?? 0} huy hiệu`} title="Huy hiệu & danh hiệu">
+        <button
+          type="button"
+          className="hc-medal"
+          onClick={() => setSheet('badges')}
+          aria-label={`Hộp huy hiệu và danh hiệu, ${battle?.badges ?? 0} huy hiệu`}
+          title="Huy hiệu & danh hiệu"
+        >
           <span className="hc-ribbon" aria-hidden="true" />
           <span className="hc-disc" aria-hidden="true">
             <b>{battle?.badges ?? 0}</b>
           </span>
-          <span className="hc-tag" aria-hidden="true">Huy hiệu ›</span>
+          <span className="hc-tag" aria-hidden="true">
+            Huy hiệu ›
+          </span>
         </button>
         <div className="hc-actions">
           {(() => {
@@ -338,8 +367,18 @@ export default function TrainerCard() {
           onDone={close}
         />
       </GameSheet>
-      <GameSheet open={sheet === 'badges'} onClose={close} title="Huy hiệu & danh hiệu">
-        {sheet === 'badges' && <BadgeCase onTitle={(title) => setBattle((b) => ({ title, badges: b?.badges ?? 0 }))} />}
+      <GameSheet
+        open={sheet === 'badges'}
+        onClose={close}
+        title="Huy hiệu & danh hiệu"
+      >
+        {sheet === 'badges' && (
+          <BadgeCase
+            onTitle={(title) =>
+              setBattle((b) => ({ title, badges: b?.badges ?? 0 }))
+            }
+          />
+        )}
       </GameSheet>
       <GameSheet open={sheet === 'team'} onClose={close} title="Đội hình">
         {sheet === 'team' && !items && !listError && <TeamSkeleton />}
@@ -356,6 +395,7 @@ export default function TrainerCard() {
         {sheet === 'team' && items && (
           <TeamManager
             initial={teams ? { teams, active: activeSlot } : undefined}
+            initialRoles={autoConfig?.rolesByPokemon}
             caresReady={caresReady}
             individuals={items}
             trainer={trainer}
@@ -366,6 +406,12 @@ export default function TrainerCard() {
               await mg.saveTeams(list, act)
               setTeams(normalizeTeams(list, []))
               setActiveSlot(act)
+            }}
+            onSaveRoles={async (rolesByPokemon) => {
+              const supabase = await getSupabase()
+              const res = await saveAutoConfig({ supabase }, { ...autoConfig, rolesByPokemon })
+              setAutoConfig(res.config)
+              if (!res.savedRemote) throw new Error(res.error ?? 'Chưa lưu được vai trò lên máy chủ.')
             }}
             onDone={close}
           />
@@ -462,12 +508,12 @@ const TrainerCardStyle = styled.section`
   .hc-info {
     display: grid;
     align-content: start;
-    gap: 6px;
+    gap: 10px;
     padding-right: 66px;
   }
   .hc-level {
     font-size: 22px;
-    line-height: 26px;
+    line-height: 18px !important;
     font-weight: 800;
     letter-spacing: -0.01em;
     white-space: nowrap;
@@ -535,7 +581,12 @@ const TrainerCardStyle = styled.section`
     left: 18px;
     width: 28px;
     height: 36px;
-    background: linear-gradient(90deg, #ff6b8a 0 33%, #fff 33% 66%, #7aa8ff 66%);
+    background: linear-gradient(
+      90deg,
+      #ff6b8a 0 33%,
+      #fff 33% 66%,
+      #7aa8ff 66%
+    );
     clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
   }
   .hc-disc {
@@ -585,8 +636,15 @@ const TrainerCardStyle = styled.section`
     background: #ffe48a;
   }
   @keyframes hc-ping {
-    0% { transform: scale(1); opacity: 0.9; }
-    70%, 100% { transform: scale(1.7); opacity: 0; }
+    0% {
+      transform: scale(1);
+      opacity: 0.9;
+    }
+    70%,
+    100% {
+      transform: scale(1.7);
+      opacity: 0;
+    }
   }
   .hc-disc b {
     font-size: 17px;
@@ -594,11 +652,21 @@ const TrainerCardStyle = styled.section`
     font-weight: 900;
   }
   @keyframes hc-swing {
-    0% { transform: rotate(0); }
-    20% { transform: rotate(14deg); }
-    45% { transform: rotate(-9deg); }
-    70% { transform: rotate(4deg); }
-    100% { transform: rotate(0); }
+    0% {
+      transform: rotate(0);
+    }
+    20% {
+      transform: rotate(14deg);
+    }
+    45% {
+      transform: rotate(-9deg);
+    }
+    70% {
+      transform: rotate(4deg);
+    }
+    100% {
+      transform: rotate(0);
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     .hc-medal,

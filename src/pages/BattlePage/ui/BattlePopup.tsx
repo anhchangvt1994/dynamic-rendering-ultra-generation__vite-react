@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { staticChain } from '../sprites.mjs'
 import CommandBar from './CommandBar'
 import Fitted from './Fitted'
@@ -13,6 +13,7 @@ export type Reserve = {
   name: string
   level: number
   hpPct: number
+  reason?: string | null
 }
 export type Foe = {
   uid: string
@@ -40,6 +41,7 @@ export default function BattlePopup({
   last,
   busy,
   reserves,
+  switchReason = null,
   switchTo,
   emergency = null,
   onSwitch,
@@ -67,6 +69,7 @@ export default function BattlePopup({
   last: boolean
   busy: boolean
   reserves: Reserve[]
+  switchReason?: string | null
   switchTo: string | null
   emergency?: {
     revision: number
@@ -84,6 +87,7 @@ export default function BattlePopup({
   onConfirm: () => void
   onClose: () => void
 }) {
+  const [pickingEmergency, setPickingEmergency] = useState(false)
   return (
     <div className="bt-pop" role="dialog" aria-label={`Lệnh cho ${name}`}>
       <header className="bt-pop-head">
@@ -132,9 +136,10 @@ export default function BattlePopup({
           error={emergency.error}
           onRetry={emergency.onRetry}
           onReplace={emergency.onReplace}
+          onOpenChange={setPickingEmergency}
         />
       )}
-      <div className="bt-deckwrap" data-off={Boolean(switchTo)}>
+      {!pickingEmergency && <div className="bt-deckwrap" data-off={Boolean(switchTo)}>
         <MoveDeck
           state={state}
           unit={{ ...unit, name }}
@@ -158,17 +163,18 @@ export default function BattlePopup({
             stacked={stacked}
           />
         )}
-      </div>
-      <div className="bt-picks">
-        {reserves.length > 0 && (
+      </div>}
+      {!pickingEmergency && <div className="bt-picks">
+        {(
           <div
             className="bt-bench"
             role="group"
             aria-label="Đổi Pokémon, tốn cả lượt"
           >
             <h3 className="bt-disp">
-              Đổi Pokemon <small>(tốn cả lượt)</small>
+              Đổi Pokémon <small>(tốn cả lượt)</small>
             </h3>
+            {switchReason && <p role="status">{switchReason}</p>}
             <div className="bt-aim-list">
               {reserves.map((r) => (
                 <button
@@ -176,6 +182,7 @@ export default function BattlePopup({
                   type="button"
                   className="bt-aim-card bt-bench-card"
                   aria-pressed={switchTo === r.uid}
+                  disabled={Boolean(r.reason)}
                   onClick={() => onSwitch(switchTo === r.uid ? null : r.uid)}
                   title={`${r.name} · Cấp ${r.level}`}
                 >
@@ -187,6 +194,7 @@ export default function BattlePopup({
                     />
                   </span>
                   <b>{r.name}</b>
+                  {r.reason && <small>{r.reason}</small>}
                   <span className="bt-aim-hp">
                     <i style={{ width: `${r.hpPct}%` }} />
                   </span>
@@ -242,8 +250,8 @@ export default function BattlePopup({
             ))}
           </div>
         </div>
-      </div>
-      <footer className="bt-pop-foot">
+      </div>}
+      {!pickingEmergency && <footer className="bt-pop-foot">
         <button
           type="button"
           className="bt-btn"
@@ -261,7 +269,7 @@ export default function BattlePopup({
                 ? 'Ra đòn ▶'
                 : 'Xác nhận →'}
         </button>
-      </footer>
+      </footer>}
     </div>
   )
 }

@@ -47,8 +47,8 @@ const finished = new Set()
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 /**
  * Report the end of a claimed battle, once. winner: 0 (player) | 1 (foe) | 'draw'. → { status, rewards } (rewards rolled by the server).
- * A network failure is retried after each of `waits` (battle_finish replays its stored result, so a repeat is safe);
- * when every try fails the ticket is released, so a later call reports it again.
+ * Network drops and `too_fast` (e.g. a 1-turn Auto ×4 win finishing before the 2 s server clock floor) are retried after `waits`
+ * (battle_finish replays its stored result, so a repeat is safe); when a try throws, the ticket is released so Thử lại can report it again.
  */
 export async function finishTicket(supabase, ticket, winner, turns, { waits = [800, 2400] } = {}) {
   if (finished.has(ticket)) return null
@@ -60,8 +60,9 @@ export async function finishTicket(supabase, ticket, winner, turns, { waits = [8
       if (data?.status === 'won') void refreshDefeated(supabase).catch(() => {})
       return data
     } catch (e) {
-      if (e?.code !== 'network' || attempt >= waits.length) {
-        if (e?.code === 'network') finished.delete(ticket)
+      const retryable = e?.code === 'network' || e?.code === 'too_fast'
+      if (!retryable || attempt >= waits.length) {
+        finished.delete(ticket)
         throw e
       }
       await sleep(waits[attempt])

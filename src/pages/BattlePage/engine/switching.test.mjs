@@ -136,6 +136,14 @@ test('switchPos places incoming reserve on chosen empty cell and refuses collisi
     { uid: 'b2', move: 'stay', use: { move: 'tackle', target: 'a2' } },
   ]), /bad_command/)
 
+  // Even when a2 plans to step away in phase 0, switchPos runs in phase -1 so targeting a2's current cell must throw
+  assert.throws(() => stepMut(s, [
+    { uid: 'a1', move: 'stay', switch: 'a3', switchPos: allyPos },
+    { uid: 'a2', move: 'up', use: { move: 'tackle', target: 'b1' } },
+    { uid: 'b1', move: 'stay', use: { move: 'tackle', target: 'a1' } },
+    { uid: 'b2', move: 'stay', use: { move: 'tackle', target: 'a2' } },
+  ]), /bad_command/)
+
   stepMut(s, [
     { uid: 'a1', move: 'stay', switch: 'a3', switchPos: { lane: 1, col: 2 } },
     { uid: 'a2', move: 'stay', use: { move: 'tackle', target: 'b1' } },

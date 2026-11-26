@@ -1143,6 +1143,9 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
     left: 50%;
     bottom: 18px;
     width: min(680px, calc(100vw - 20px));
+    max-height: calc(100dvh - 36px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     display: grid;
     gap: 10px;
     padding: 12px 14px 14px;
@@ -1824,6 +1827,7 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
     .bt-pop {
       bottom: 0;
       width: 100vw;
+      max-height: 100dvh;
       border-radius: 22px 22px 0 0;
       border-bottom: 0;
       padding-bottom: calc(14px + env(safe-area-inset-bottom));

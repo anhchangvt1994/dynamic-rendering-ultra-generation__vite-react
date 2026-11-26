@@ -52,3 +52,15 @@ export function emergencyBadgeFor(record, slotIndex) {
   if (!record || record.slot !== slotIndex) return null
   return { from: record.from, to: record.to, label: 'Tạm thời' }
 }
+
+export function postSwapChoice({ moves = [], energy = 0, newMove, currentTarget = null, foes = [] }) {
+  const canPay = (id) => {
+    const m = moves.find((x) => x.id === id)
+    if (!m) return false
+    const cost = m.energyCost ?? energyCost(MOVES[id]?.pp ?? 10)
+    return energy >= cost
+  }
+  const picked = canPay(newMove) ? newMove : (moves.find((x) => canPay(x.id))?.id ?? null)
+  const target = currentTarget && foes.some((f) => f.uid === currentTarget) ? currentTarget : (foes[0]?.uid ?? null)
+  return { move: picked, path: [], target, switch: null }
+}

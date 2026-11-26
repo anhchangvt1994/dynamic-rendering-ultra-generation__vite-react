@@ -64,13 +64,14 @@ const moveId = (m) => (typeof m === 'string' ? m : m?.id ?? m?.move ?? null)
 export function suggestRolesFor(member = {}) {
   const sp = SPECIES[member.species] ?? {}
   const st = member.stats ?? {}
+  const arr = Array.isArray(st) ? st : null
   const base = sp.base ?? []
-  const hp = st.hp ?? base[0] ?? 100
-  const atk = st.atk ?? base[1] ?? 80
-  const def = st.def ?? base[2] ?? 80
-  const spa = st.spa ?? base[3] ?? 80
-  const spd = st.spd ?? base[4] ?? 80
-  const spe = st.spe ?? base[5] ?? 80
+  const hp = (arr ? arr[0] : st.hp) ?? base[0] ?? 100
+  const atk = (arr ? arr[1] : st.atk) ?? base[1] ?? 80
+  const def = (arr ? arr[2] : st.def) ?? base[2] ?? 80
+  const spa = (arr ? arr[3] : st.spa) ?? base[3] ?? 80
+  const spd = (arr ? arr[4] : st.spd) ?? base[4] ?? 80
+  const spe = (arr ? arr[5] : st.spe) ?? base[5] ?? 80
   const moves = (member.moves ?? []).map(moveId).filter(Boolean).map((id) => MOVES[id]).filter(Boolean)
 
   const scores = { tank: 0, support: 0, brawler: 0, ranged: 0, disruptor: 0 }

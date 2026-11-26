@@ -244,17 +244,23 @@ export default function TeamManager({
   })
   const suppress = useRef(false)
   // closing the sheet any other way than "Lưu" still keeps the edits
-  const snap = useRef({ teams, active, ready: teamsReady, base: '', saved: false })
+  const snap = useRef({ teams, active, roles, rolesChanged: false, ready: teamsReady, base: '', saved: false, onSave, onSaveRoles })
   snap.current.teams = teams
   snap.current.active = active
+  snap.current.roles = roles
+  snap.current.rolesChanged = rolesTouched.current
   snap.current.ready = teamsReady
+  snap.current.onSave = onSave
+  snap.current.onSaveRoles = onSaveRoles
   const key = JSON.stringify([teams, active])
   if (teamsReady && !snap.current.base) snap.current.base = key
   useEffect(
     () => () => {
       const s = snap.current
-      if (!s.ready || s.saved || JSON.stringify([s.teams, s.active]) === s.base) return
-      onSave(s.teams, s.active).catch(() => {})
+      if (!s.ready || s.saved) return
+      const teamDirty = JSON.stringify([s.teams, s.active]) !== s.base
+      if (teamDirty) s.onSave(s.teams, s.active).catch(() => {})
+      if (s.rolesChanged && s.onSaveRoles) s.onSaveRoles(s.roles).catch(() => {})
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []

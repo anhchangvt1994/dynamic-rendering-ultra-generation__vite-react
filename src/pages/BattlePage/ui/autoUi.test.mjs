@@ -43,6 +43,8 @@ test('GameSheet runs deterministic role-based Auto turns/replacements, cleans up
   assert.match(gs, /clearTimeout/)
   assert.match(gs, /Đã tạm dừng Auto/)
   assert.match(gs, /AutoSetupModal/)
+  assert.match(gs, /config=\{\{\s*\.\.\.autoConfig,\s*enabled:\s*autoOn,\s*speed\s*\}\}/)
+  assert.match(gs, /onApplyBattle=\{\(next\)\s*=>\s*\{[^}]*setAutoOn\(next\.enabled\)[^}]*setSpeed\(next\.speed/)
 })
 
 test('TeamManager on /dang-nhap configures tactical roles and live 3x3 opening formation', () => {
@@ -50,6 +52,7 @@ test('TeamManager on /dang-nhap configures tactical roles and live 3x3 opening f
   const ed = read('../../MiniGamePage/trainer/TeamRolesEditor.tsx')
   const tc = read('../../AccountPage/TrainerCard.tsx')
   assert.match(tm, /TeamRolesEditor/)
+  assert.match(tm, /rolesTouched\.current/)
   assert.match(ed, /TACTICAL_ROLES/)
   assert.match(ed, /selectOpeningFormation/)
   assert.match(ed, /Gợi ý/)
