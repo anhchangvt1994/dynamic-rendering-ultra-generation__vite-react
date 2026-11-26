@@ -19,8 +19,7 @@ test('loadAutoConfig reads from battle_auto_get RPC, sanitizes, and caches local
   const cfg = await loadAutoConfig({ supabase, storage })
   assert.equal(cfg.enabled, true)
   assert.equal(cfg.speed, 4)
-  assert.equal(cfg.replace, 'order')
-  assert.equal(cfg.scope, 'slot')
+  assert.deepEqual(cfg.rolesByPokemon, {})
   assert.equal(readCachedAutoConfig(storage).speed, 4)
   assert.ok(storage.map.has(AUTO_STORAGE_KEY))
 })
@@ -49,11 +48,11 @@ test('saveAutoConfig sanitizes, updates local cache immediately, and handles rem
       return { data: args.p_config, error: null }
     },
   }
-  const r1 = await saveAutoConfig({ supabase: okClient, storage }, { v: 1, enabled: true, speed: 99, scope: 'slot' })
+  const r1 = await saveAutoConfig({ supabase: okClient, storage }, { v: 1, enabled: true, speed: 99, rolesByPokemon: { u1: { primary: 'tank', secondary: 'support' } } })
   assert.equal(r1.savedRemote, true)
   assert.equal(r1.config.speed, 1)
   assert.equal(sent.speed, 1)
-  assert.equal(readCachedAutoConfig(storage).scope, 'slot')
+  assert.deepEqual(readCachedAutoConfig(storage).rolesByPokemon.u1, { primary: 'tank', secondary: 'support' })
 
   const badClient = { rpc: async () => ({ data: null, error: { message: 'network_down' } }) }
   const r2 = await saveAutoConfig({ supabase: badClient, storage }, { v: 1, enabled: false, speed: 4 })
