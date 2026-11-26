@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { averageLevel, fetchBuilds, membersToCombatants } from './loadTeam.mjs'
+import { fetchDistinctLearnsets } from './learnsetLoader.mjs'
 
 const build = (level) => ({ level, stats: [100, 60, 50, 70, 50, 90], iv: [31, 31, 31, 31, 31, 31], ev: [0, 0, 0, 0, 0, 0], nature: 0, ability: { name: 'static', hidden: false, slot: 1 }, moves: ['thunderbolt', 'tackle'] })
 const basePeople = new Map([['u1', { speciesId: 25, nickname: 'Sparky' }], ['u2', { speciesId: 6 }], ['u3', { speciesId: 9 }]])
@@ -45,3 +46,27 @@ test('each carried Pokémon keeps its own look (palette, marks) for the field to
   assert.deepEqual(team[0].build.appearance, look)
   assert.equal(team[1].build.appearance, null)
 })
+
+test('distinct species learnsets are fetched once per species, attached to combatants, and retryable on failure', async () => {
+  const calls = []
+  let fail25 = true
+  const fetchOne = async (sp) => {
+    calls.push(sp)
+    if (sp === 25 && fail25) throw new Error('network')
+    return { learnset: [{ move: 'tackle', method: 'level-up', level: 1 }] }
+  }
+  const first = await fetchDistinctLearnsets([25, 6, 25], fetchOne)
+  assert.deepEqual(calls.sort((a, b) => a - b), [6, 25])
+  assert.equal(first.learnsets.get(25), null)
+  assert.deepEqual(first.failed, [25])
+  assert.equal(first.learnsets.get(6).length, 1)
+  const people = new Map([['u1', { speciesId: 25 }], ['u2', { speciesId: 6 }]])
+  const team = membersToCombatants(['u1', 'u2'], people, baseBuilds, (id) => `#${id}`, first.learnsets)
+  assert.equal(team[0].build.battleLearnset, null)
+  assert.equal(team[1].build.battleLearnset.length, 1)
+  fail25 = false
+  const retried = await fetchDistinctLearnsets(first.failed, fetchOne)
+  assert.deepEqual(retried.failed, [])
+  assert.equal(retried.learnsets.get(25).length, 1)
+})
+

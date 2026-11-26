@@ -5,7 +5,8 @@ import { aiLevel } from '../ai/levels.mjs'
 import { createAiClient } from './aiClient.mjs'
 import { createSession } from './session.mjs'
 import { applyBeatToSnapshot, snapshotOf } from './playback.mjs'
-import { appendLog, logEntries } from '../ui/logModel.mjs'
+import { appendLog, emergencyMoveEntry, logEntries } from '../ui/logModel.mjs'
+import { fetchBattleLearnset } from '../learnsetLoader.mjs'
 
 export type Phase = 'choose' | 'playing' | 'replace' | 'over'
 export type Winrate = { p0: number; p1: number; draws: number }
@@ -31,6 +32,15 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
   const [turnKey, setTurnKey] = useState(0)
   const [thinking, setThinking] = useState(false)
   const [winrate, setWinrate] = useState<Winrate | null>(null)
+  const [learnsets, setLearnsets] = useState<Record<number, any[]>>(() => {
+    const out: Record<number, any[]> = {}
+    for (const c of setup?.sides?.[0]?.team ?? []) {
+      if (c?.species && Array.isArray(c.build?.battleLearnset)) out[c.species] = c.build.battleLearnset
+    }
+    return out
+  })
+  const [learnsetState, setLearnsetState] = useState<Record<number, 'idle' | 'loading' | 'error'>>({})
+  const learnsetReq = useRef(new Set<number>())
   const busy = useRef(false)
   const player = useRef<ReturnType<typeof createPlayer> | null>(null)
   // the battle log only grows with actions that have finished playing, so opening it mid-turn spoils nothing
@@ -94,9 +104,9 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
   // The AI never sees the player's orders (turns are simultaneous), so its answer is worked out while the player
   // is still choosing; confirming then starts the turn at once instead of waiting for the search.
   const pending = useRef<{ key: string; answer: Promise<any> } | null>(null)
-  const aiFor = useCallback((turn: number) => {
-    // a replacement changes who is on the field without a new turn: the key follows both
-    const key = `${turn}:${session.state.sides.map((s: any) => s.active.join(',')).join('|')}`
+  const aiFor = useCallback((turn: number, rev: number = session.revision) => {
+    // a replacement or emergency move change alters the field without a new turn: the key follows both
+    const key = `${turn}:${rev}:${session.state.sides.map((s: any) => s.active.join(',')).join('|')}`
     if (pending.current?.key !== key) {
       pending.current = { key, answer: ai.current!.choose(clone(session.state), 1, { ...level, seed: seed + turn }) }
     }
@@ -109,8 +119,8 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
   }, [opts.timeScale])
 
   useEffect(() => {
-    if (phase === 'choose' && ai.current && !session.result()) void aiFor(session.turn)
-  }, [phase, aiFor, session])
+    if (phase === 'choose' && ai.current && !session.result()) void aiFor(session.turn, session.revision)
+  }, [phase, aiFor, session, view.after])
 
   const choose = useCallback(async (playerCommands: any[]) => {
     if (busy.current || phase !== 'choose') return
@@ -118,9 +128,14 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
     setThinking(true)
     try {
       const turn = session.turn
+      const rev = session.revision
       const before = clone(session.state)
-      const { commands } = await aiFor(turn)
+      let { commands } = await aiFor(turn, rev)
       if (!alive.current) return
+      if (session.revision !== rev) {
+        ;({ commands } = await aiFor(turn, session.revision))
+        if (!alive.current) return
+      }
       const result = session.submit(turn, playerCommands, commands)
       if (!result.stale) play(result.events, before)
     } finally {
@@ -128,6 +143,39 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
       if (alive.current) setThinking(false)
     }
   }, [session, phase, play, aiFor])
+
+  const retryLearnset = useCallback(async (species: number) => {
+    if (!species || learnsetReq.current.has(species)) return null
+    learnsetReq.current.add(species)
+    setLearnsetState((s) => ({ ...s, [species]: 'loading' }))
+    try {
+      const rows = await fetchBattleLearnset(species)
+      if (!alive.current) return rows
+      setLearnsets((m) => ({ ...m, [species]: rows }))
+      setLearnsetState((s) => ({ ...s, [species]: 'idle' }))
+      return rows
+    } catch {
+      if (alive.current) setLearnsetState((s) => ({ ...s, [species]: 'error' }))
+      return null
+    } finally {
+      learnsetReq.current.delete(species)
+    }
+  }, [])
+
+  const replaceMove = useCallback((uid: string, slot: number, moveId: string) => {
+    if (busy.current || phase !== 'choose') throw Object.assign(new Error('Chưa thể đổi chiêu lúc này.'), { code: 'bad_emergency_move' })
+    const c = session.state.sides[0]?.team.find((m: any) => m.uid === uid)
+    const rows = c ? (learnsets[c.species] ?? c.build?.battleLearnset ?? null) : null
+    const change = session.replaceMove(uid, slot, moveId, rows)
+    const snap = clone(session.state)
+    const next = { before: snap, after: snap, display: snapshotOf(snap) }
+    latest.current = next
+    setView(next)
+    setLog((l) => appendLog(l, [emergencyMoveEntry({ turn: session.turn, uid, nameOf, from: change.from, to: change.to })]))
+    if (ai.current && !session.result()) void aiFor(session.turn, session.revision)
+    refreshWinrate()
+    return change
+  }, [session, phase, learnsets, nameOf, aiFor, refreshWinrate])
 
   /** `picks`: one uid per empty slot of the player's side, in slot order (a single uid is accepted when one slot is empty). */
   const replace = useCallback((picks: string | string[]) => {
@@ -174,6 +222,7 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
 
   return {
     session,
+    revision: session.revision,
     state: view.after as Snapshot,
     before: view.before as Snapshot,
     display: view.display as Snapshot,
@@ -182,6 +231,10 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
     turnKey,
     thinking,
     winrate,
+    learnsets,
+    learnsetState,
+    retryLearnset,
+    replaceMove,
     choose,
     replace,
     advancePlayback,

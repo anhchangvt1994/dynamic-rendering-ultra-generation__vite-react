@@ -108,3 +108,17 @@ export function appendLog(log, entries) {
 }
 
 export const filterEntries = (entries, which) => (which === 'mine' ? entries.filter((x) => x.side === 0) : which === 'foe' ? entries.filter((x) => x.side === 1) : entries)
+
+/** Battle-log entry for an inline temporary emergency move replacement (no turn spent). */
+export function emergencyMoveEntry({ turn, uid, nameOf, from, to }) {
+  return {
+    act: -1,
+    turn,
+    side: 0,
+    uid,
+    title: `${nameOf(uid)} · Đổi chiêu tạm thời`,
+    first: false,
+    kind: 'action',
+    lines: [{ icon: '🔄', text: `${moveName(from)} → ${moveName(to)}`, source: 'Tạm thời' }],
+  }
+}

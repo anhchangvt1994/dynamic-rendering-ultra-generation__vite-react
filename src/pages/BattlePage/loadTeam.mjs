@@ -1,10 +1,11 @@
 import { combatantFromBuild } from './engine/teamAdapter.mjs'
+import { fetchDistinctLearnsets } from './learnsetLoader.mjs'
 
 /**
  * The carried team (positional ids, null = empty slot) as combatants for side 0. `people` maps an individual id to
  * { speciesId, nickname?, appearance? }, `builds` to its pokemon_build() result. Missing entries fail visibly instead of silently shrinking the team.
  */
-export function membersToCombatants(members, people, builds, speciesName = (id) => `#${id}`) {
+export function membersToCombatants(members, people, builds, speciesName = (id) => `#${id}`, learnsets = null) {
   const out = []
   for (const id of members ?? []) {
     if (!id || out.length >= 6) continue
@@ -13,7 +14,8 @@ export function membersToCombatants(members, people, builds, speciesName = (id) 
     if (!who) throw new Error('Có Pokémon trong đội hình không còn trong tài khoản. Tải lại đội hình rồi thử lại.')
     const label = who.nickname ?? speciesName(who.speciesId)
     if (!build) throw new Error(`Không tải được build của ${label}.`)
-    out.push(combatantFromBuild({ ...build, nickname: who.nickname ?? null, appearance: who.appearance ?? null }, who.speciesId, { uid: id, side: 0, label }))
+    const battleLearnset = learnsets?.get(who.speciesId) ?? build.battleLearnset ?? null
+    out.push(combatantFromBuild({ ...build, nickname: who.nickname ?? null, appearance: who.appearance ?? null, battleLearnset }, who.speciesId, { uid: id, side: 0, label }))
   }
   return out
 }
@@ -35,7 +37,7 @@ export async function fetchBuilds(ids, people, fetchBuild, speciesName = (id) =>
 export const averageLevel = (team) => (team.length ? Math.round(team.reduce((n, c) => n + c.level, 0) / team.length) : 5)
 
 export async function loadPlayerTeam() {
-  const [{ fetchBuild }, { readTeams }, { fetchIndividuals }, { getSupabase }] = await Promise.all([
+  const [{ fetchBuild, fetchLearnset }, { readTeams }, { fetchIndividuals }, { getSupabase }] = await Promise.all([
     import('pages/MyPokemonPage/build/client.mjs'),
     import('pages/MiniGamePage/client.mjs'),
     import('pages/BagPage/individuals/individualStore'),
@@ -52,6 +54,10 @@ export async function loadPlayerTeam() {
   const { pokemonLabel } = await import('components/pokemon-page/format.mjs')
   const names = new Map(catalog.species.map((sp) => [sp.id, pokemonLabel(sp.name)]))
   const nameOf = (id) => names.get(id) ?? `#${id}`
-  const builds = await fetchBuilds(ids, people, (id) => fetchBuild(deps, id), nameOf)
-  return membersToCombatants(ids, people, builds, nameOf)
+  const speciesList = ids.map((id) => people.get(id)?.speciesId).filter(Boolean)
+  const [builds, { learnsets }] = await Promise.all([
+    fetchBuilds(ids, people, (id) => fetchBuild(deps, id), nameOf),
+    fetchDistinctLearnsets(speciesList, (sp) => fetchLearnset(deps, sp)),
+  ])
+  return membersToCombatants(ids, people, builds, nameOf, learnsets)
 }

@@ -1,6 +1,7 @@
 import { bestReplacement } from '../ai/policy.mjs'
 import { START_COL } from '../engine/constants.mjs'
-import { createBattle } from '../engine/state.mjs'
+import { replaceEmergencyMove } from '../engine/emergencyMove.mjs'
+import { createBattle, findCombatant } from '../engine/state.mjs'
 import { legalCommands, result, stepMut } from '../engine/turn.mjs'
 import { allActive } from '../engine/state.mjs'
 
@@ -12,7 +13,9 @@ const bad = (why) => Object.assign(new Error(`bad_command: ${why}`), { code: 'ba
  * `setup = { mode, sides, arena, field }` (from buildEncounter) plus a `seed`.
  */
 export function createSession(setup, seed = 1) {
-  const state = createBattle({ seed, mode: setup.mode, sides: setup.sides, terrain: setup.arena, weather: setup.field?.weather ?? null, startCol: START_COL })
+  const cloned = structuredClone(setup)
+  const state = createBattle({ seed, mode: cloned.mode, sides: cloned.sides, terrain: cloned.arena, weather: cloned.field?.weather ?? null, startCol: START_COL })
+  let revision = 0
   const positions = () => Object.fromEntries(allActive(state).map((c) => [c.uid, { side: c.side, lane: c.pos.lane, col: c.pos.col }]))
 
   /** The AI answers its own replacements at once: the player is only asked when one of their Pokémon fell. */
@@ -33,9 +36,19 @@ export function createSession(setup, seed = 1) {
     get state() { return state },
     get turn() { return state.turn },
     get phase() { return state.phase },
+    get revision() { return revision },
     positions,
     result: () => result(state),
     legal: (uid) => legalCommands(state, uid),
+    /** Replace one move slot temporarily for an immunity-stranded player active Pokémon without spending a turn. */
+    replaceMove(uid, slot, moveId, learnsetOverride = null) {
+      if (state.phase !== 'command' || state.over) throw Object.assign(new Error('Chưa thể đổi chiêu lúc này.'), { code: 'bad_emergency_move' })
+      const c = findCombatant(state, uid)
+      const learnset = learnsetOverride ?? c?.build?.battleLearnset ?? null
+      const change = replaceEmergencyMove(state, uid, slot, moveId, learnset)
+      revision++
+      return change
+    },
     /** The player's slots that still need a replacement, with who could come in. */
     pending() {
       if (state.phase !== 'replace') return []
@@ -48,7 +61,9 @@ export function createSession(setup, seed = 1) {
     submit(turn, playerCommands, aiCommands) {
       if (turn !== state.turn) return { stale: true, events: [] }
       if (state.phase !== 'command') throw bad(`not accepting turn commands in phase ${state.phase}`)
-      return { stale: false, events: aiReplaces(stepMut(state, [...playerCommands, ...aiCommands])) }
+      const events = aiReplaces(stepMut(state, [...playerCommands, ...aiCommands]))
+      revision++
+      return { stale: false, events }
     },
     /**
      * Answer the pending replacements: `picks` (a uid or one uid per empty slot of side 0, in slot order) for the player,
@@ -68,7 +83,9 @@ export function createSession(setup, seed = 1) {
         taken.push(pick)
         commands.push({ replace: { side: p.side, uid: pick } })
       }
-      return { stale: false, events: aiReplaces(stepMut(state, commands)) }
+      const events = aiReplaces(stepMut(state, commands))
+      revision++
+      return { stale: false, events }
     },
   }
 }

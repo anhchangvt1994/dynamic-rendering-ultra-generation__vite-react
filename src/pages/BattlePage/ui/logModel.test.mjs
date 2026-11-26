@@ -97,3 +97,13 @@ test('an AI replacement after the end of turn is its own entry, not "Cuối lư�
   const sw = list.find((x) => x.uid === 'b2')
   assert.ok(sw && sw.kind === 'action' && sw.title === 'B2')
 })
+
+test('emergency move replacement creates a visible turn-scoped entry with Tạm thời source', async () => {
+  const { emergencyMoveEntry } = await import('./logModel.mjs')
+  const entry = emergencyMoveEntry({ turn: 2, uid: 'p1', nameOf: () => 'Alakazam', from: 'reflect', to: 'focus-blast' })
+  assert.equal(entry.turn, 2)
+  assert.equal(entry.side, 0)
+  assert.match(entry.title, /Alakazam.*Đổi chiêu tạm thời/)
+  assert.equal(entry.lines[0].source, 'Tạm thời')
+  assert.match(entry.lines[0].text, /Reflect → Focus Blast/)
+})

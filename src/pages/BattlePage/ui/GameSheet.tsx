@@ -9,6 +9,8 @@ import { legalCommands } from '../engine/turn.mjs'
 import { decideAutoCommands, decideAutoReplacement } from '../engine/auto.mjs'
 import { stepCost } from '../engine/mobility.mjs'
 import { useBattle } from '../session/useBattle'
+import { planEmergencyAuto } from '../session/emergencyAuto.mjs'
+import { emergencyOptions } from '../engine/emergencyMove.mjs'
 import { displayModelOf, snapshotOf } from '../session/playback.mjs'
 import { ARENAS } from '../arena/arenas.mjs'
 import { cellsOf } from './fieldView.mjs'
@@ -226,6 +228,20 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
     setCommands({})
     setPopup(false)
   }, [b.turnKey])
+  useEffect(() => {
+    setCommands((prev) => {
+      let changed = false
+      const next: Record<string, Choice> = {}
+      for (const [uid, c] of Object.entries(prev)) {
+        const mon = b.state.sides[0]?.team.find((m: any) => m.uid === uid)
+        if (mon && c.move && !mon.moves.some((m: any) => m.id === c.move)) {
+          changed = true
+          next[uid] = { path: [], move: mon.moves[0]?.id ?? null, target: null }
+        } else next[uid] = c
+      }
+      return changed ? next : prev
+    })
+  }, [b.revision, b.state.sides])
   // Hydrate account Auto Battle defaults once signed in without overwriting explicit URL/user choices.
   useEffect(() => {
     if (account.status !== 'signed-in') return
@@ -245,25 +261,46 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
     const id = window.setTimeout(() => setAutoNotice(null), 2000)
     return () => window.clearTimeout(id)
   }, [autoNotice])
+  // Auto learnset recovery: retry missing species reference data in the background without blocking turns.
+  const autoRetried = useRef(new Set<number>())
+  useEffect(() => {
+    if (!autoOn || b.phase !== 'choose' || b.state.over) return
+    for (const uid of b.state.sides[0]?.active ?? []) {
+      const c = b.state.sides[0]?.team.find((m: any) => m.uid === uid)
+      if (!c || autoRetried.current.has(c.species)) continue
+      const rows = b.learnsets[c.species] ?? c.build?.battleLearnset ?? null
+      if (rows !== null) continue
+      const opts = emergencyOptions(b.state, c.uid, null)
+      if (opts.eligible && b.learnsetState[c.species] !== 'loading') {
+        autoRetried.current.add(c.species)
+        void b.retryLearnset(c.species)
+      }
+    }
+  }, [autoOn, b.phase, b.state, b.learnsets, b.learnsetState, b.retryLearnset])
   // Auto turn runner: submits deterministic legal commands after a brief speed-scaled pause; cancels on any state change.
   useEffect(() => {
     if (!autoOn || autoModalOpen || popup || b.phase !== 'choose' || b.thinking || b.state.over) return
     const delay = reduced ? 200 : speed === 4 ? 60 : speed === 2 ? 160 : 320
     const id = window.setTimeout(() => {
-      const { commands: autoCmds } = decideAutoCommands(b.state, autoConfig, { lastSwitched: lastSwitchedRef.current })
-      const activeIds = b.state.sides[0]?.active ?? []
+      const overrides = new Map(Object.entries(b.learnsets).map(([k, v]) => [Number(k), v]))
+      for (const swap of planEmergencyAuto(b.session.state, overrides)) {
+        try { b.replaceMove(swap.uid, swap.slot, swap.moveId) } catch { /* deferred/invalid */ }
+      }
+      const currentState = b.session.state
+      const { commands: autoCmds } = decideAutoCommands(currentState, autoConfig, { lastSwitched: lastSwitchedRef.current })
+      const activeIds = currentState.sides[0]?.active ?? []
       for (const cmd of autoCmds) {
         if ('switch' in cmd && cmd.switch) {
           const activeSlot = activeIds.indexOf(cmd.uid)
-          // stepMut increments state.turn by 1 during this turn, so next turn sees state.turn === b.state.turn + 1
-          if (activeSlot >= 0) lastSwitchedRef.current[activeSlot] = b.state.turn + 1
+          // stepMut increments state.turn by 1 during this turn, so next turn sees state.turn === currentState.turn + 1
+          if (activeSlot >= 0) lastSwitchedRef.current[activeSlot] = currentState.turn + 1
         }
       }
       setSkipping(false)
       void b.choose(autoCmds)
     }, delay)
     return () => window.clearTimeout(id)
-  }, [autoOn, autoModalOpen, popup, b.phase, b.thinking, b.state, autoConfig, speed, reduced, b.choose])
+  }, [autoOn, autoModalOpen, popup, b.phase, b.thinking, b.state, b.session, b.learnsets, b.replaceMove, autoConfig, speed, reduced, b.choose])
   // Auto replacement runner: picks fainted replacements after a brief beat so the player sees the KO.
   useEffect(() => {
     if (!autoOn || autoModalOpen || b.phase !== 'replace' || !b.pending.length) return

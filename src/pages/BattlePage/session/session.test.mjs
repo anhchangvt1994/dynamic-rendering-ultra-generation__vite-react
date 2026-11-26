@@ -164,3 +164,83 @@ test('two of your Pokémon fainting together: both slots are filled, whatever th
   assert.doesNotThrow(() => s.submitReplacement(s.turn, ['p3', 'p3']))
   assert.equal(new Set(s.state.sides[0].active).size, 2)
 })
+
+test('session replaceMove isolates mutation from encounter, keeps turn, increments revision, and allows same-turn use', () => {
+  const learn = [{ move: 'focus-blast' }, { move: 'psychic' }, { move: 'reflect' }]
+  const originalBuildMoves = ['psychic', 'future-sight', 'zen-headbutt', 'reflect']
+  const alakazam = makeCombatant({
+    uid: 'p1', side: 0, species: 65, level: 50, types: ['psychic'],
+    stats: { hp: 130, atk: 50, def: 60, spa: 150, spd: 110, spe: 140 },
+    moves: [{ id: 'psychic', energyCost: 10 }, { id: 'future-sight', energyCost: 10 }, { id: 'zen-headbutt', energyCost: 10 }, { id: 'reflect', energyCost: 10 }],
+    build: { moves: [...originalBuildMoves], battleLearnset: learn },
+  })
+  const pikachu = makeCombatant({
+    uid: 'p2', side: 0, species: 25, level: 50, types: ['electric'],
+    stats: { hp: 120, atk: 80, def: 60, spa: 80, spd: 70, spe: 120 },
+    moves: [{ id: 'thunderbolt', energyCost: 10 }],
+    build: { moves: ['thunderbolt'], battleLearnset: [{ move: 'thunderbolt' }] },
+  })
+  const enc = setup([alakazam], { kind: 'pokemon', id: '1002' }, 11)
+  enc.sides[1].team[0].types = ['dark', 'ice']
+  enc.sides[1].team[0].hp = 300
+  const encSnapshot = JSON.stringify(enc)
+  const s = createSession(enc, 11)
+  const rev0 = s.revision
+  assert.equal(s.turn, 0)
+  const res = s.replaceMove('p1', 3, 'focus-blast')
+  assert.deepEqual(res, { uid: 'p1', slot: 3, from: 'reflect', to: 'focus-blast' })
+  assert.equal(s.turn, 0)
+  assert.ok(s.revision > rev0)
+  assert.deepEqual(enc.sides[0].team[0].build.moves, originalBuildMoves)
+  assert.equal(JSON.stringify(enc), encSnapshot)
+  assert.deepEqual(s.state.sides[0].team[0].build.moves, originalBuildMoves)
+
+  // Immediate same-turn use
+  const r = s.submit(0, [{ uid: 'p1', move: 'stay', use: { move: 'focus-blast', target: s.state.sides[1].active[0] } }], commandsForSide(s.state, 1))
+  assert.equal(r.stale, false)
+  assert.ok(r.events.some((e) => e.t === 'move' && e.uid === 'p1' && e.move === 'focus-blast'))
+
+  // Fresh session starts from saved moves
+  const s2 = createSession(enc, 11)
+  assert.deepEqual(s2.state.sides[0].team[0].moves.map((m) => m.id), originalBuildMoves)
+})
+
+test('session replaceMove rejects side-1, inactive, replace-phase, over-state, and switch-back reuse atomically', () => {
+  const learn = [{ move: 'focus-blast' }, { move: 'psychic' }]
+  const p1 = makeCombatant({
+    uid: 'p1', side: 0, species: 65, level: 50, types: ['psychic'],
+    stats: { hp: 130, atk: 50, def: 60, spa: 150, spd: 110, spe: 140 },
+    moves: [{ id: 'psychic', energyCost: 10 }, { id: 'reflect', energyCost: 10 }],
+    build: { moves: ['psychic', 'reflect'], battleLearnset: learn },
+  })
+  const p2 = makeCombatant({
+    uid: 'p2', side: 0, species: 25, level: 50, types: ['electric'],
+    stats: { hp: 120, atk: 80, def: 60, spa: 80, spd: 70, spe: 120 },
+    moves: [{ id: 'thunderbolt', energyCost: 10 }],
+    build: { moves: ['thunderbolt'], battleLearnset: [{ move: 'thunderbolt' }, { move: 'tackle' }] },
+  })
+  const enc = setup([p1, p2], { kind: 'pokemon', id: '215' }, 12)
+  enc.sides[1].team[0].types = ['dark', 'ice']
+  const s = createSession(enc, 12)
+  const foeUid = s.state.sides[1].active[0]
+  const rev0 = s.revision
+  assert.throws(() => s.replaceMove(foeUid, 0, 'tackle'), { code: 'bad_emergency_move' })
+  assert.throws(() => s.replaceMove('p2', 0, 'tackle'), { code: 'bad_emergency_move' })
+  assert.equal(s.revision, rev0)
+
+  // Use it on p1, switch p1 out then back in, confirm still spent
+  s.replaceMove('p1', 1, 'focus-blast')
+  const rev1 = s.revision
+  s.submit(0, [{ uid: 'p1', move: 'stay', switch: 'p2' }], commandsForSide(s.state, 1))
+  s.submit(1, [{ uid: 'p2', move: 'stay', switch: 'p1' }], commandsForSide(s.state, 1))
+  assert.throws(() => s.replaceMove('p1', 0, 'focus-blast'), { code: 'bad_emergency_move' })
+
+  // Replace-phase and over-state reject
+  s.state.phase = 'replace'
+  assert.throws(() => s.replaceMove('p1', 0, 'focus-blast'), { code: 'bad_emergency_move' })
+  s.state.phase = 'command'
+  s.state.over = { winner: 0, turns: 2 }
+  assert.throws(() => s.replaceMove('p1', 0, 'focus-blast'), { code: 'bad_emergency_move' })
+  assert.ok(rev1 > rev0)
+})
+
