@@ -258,6 +258,13 @@ export const buildStyle = css`
       system-ui,
       sans-serif;
   }
+  .rm-picker[open] {
+    display: flex;
+    flex-direction: column;
+    height: min(780px, calc(100dvh - 16px));
+    max-height: calc(100dvh - 16px);
+    overflow: hidden;
+  }
   .bp-filters {
     display: flex;
     flex-wrap: wrap;

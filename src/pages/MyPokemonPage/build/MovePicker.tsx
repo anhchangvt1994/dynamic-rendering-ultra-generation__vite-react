@@ -1,17 +1,15 @@
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
-import { TYPE_DATA } from 'components/pokemon-page/type-data.mjs'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Build } from 'pages/BagPage/individuals/client'
-import { mergeLearnset, METHOD_VI, titleCase } from './format.mjs'
+import { mergeLearnset, METHOD_VI } from './format.mjs'
 import type { Learnset } from './useLearnset'
+import { filterPickerRows, pickerContextKey, pickerSelection } from './movePickerModel.mjs'
+import MoveComparison from './MoveComparison'
+import MoveOptionCard from './MoveOptionCard'
+import MoveFilterModal from './MoveFilterModal'
+import MoveDetailModal, { type DetailTarget } from './MoveDetailModal'
+import { MovePickerLayout } from './movePickerStyles'
 
-const FILTERS = [
-  ['all', 'Tất cả'],
-  ['level-up', METHOD_VI['level-up']],
-  ['machine', METHOD_VI.machine],
-  ['egg', METHOD_VI.egg],
-  ['tutor', METHOD_VI.tutor],
-] as const
-
+const METHODS = [['all', 'Tất cả'], ...Object.entries(METHOD_VI)]
 type Props = {
   open: boolean
   slot: number
@@ -25,22 +23,47 @@ type Props = {
   onPick: (move: string | null) => Promise<boolean>
 }
 
-/** A bottom sheet of the species' moves; locked ones stay, dimmed, with why. */
-export default function MovePicker({
-  open,
-  slot,
-  data,
-  build,
-  bag,
-  affection,
-  busy,
-  error,
-  onClose,
-  onPick,
-}: Props) {
+export default function MovePicker({ open, slot, data, build, bag, affection, busy, error, onClose, onPick }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
+  const saving = useRef(false)
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>('all')
+  const [method, setMethod] = useState('all')
+  const [damageClass, setDamageClass] = useState('all')
+  const [effects, setEffects] = useState<string[]>([])
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [detailTarget, setDetailTarget] = useState<DetailTarget>(null)
+  const [candidate, setCandidate] = useState<string | null>(null)
+  const [clear, setClear] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [catalogue, setCatalogue] = useState<any>(null)
+  const [catalogueError, setCatalogueError] = useState(false)
+  const [localError, setLocalError] = useState<string | null>(null)
+
+  const context = pickerContextKey((build as any).individualId ?? build.species, slot)
+  const locked = busy || submitting
+  const loadCatalogue = () => {
+    setCatalogueError(false)
+    return import('./move-presentations.json').then((m) => setCatalogue(m.default), () => setCatalogueError(true))
+  }
+
+  useEffect(() => {
+    if (open && !catalogue) void loadCatalogue()
+  }, [open, catalogue])
+
+  useEffect(() => {
+    if (open) {
+      setCandidate(null)
+      setClear(false)
+      setLocalError(null)
+      setQuery('')
+      setMethod('all')
+      setDamageClass('all')
+      setEffects([])
+      setFilterOpen(false)
+      setDetailTarget(null)
+    }
+  }, [open, context])
+
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
@@ -49,127 +72,184 @@ export default function MovePicker({
   }, [open])
 
   const rows = useMemo(
-    () =>
-      data
-        ? mergeLearnset(data.learnset, data.moves, build, bag, affection)
-        : [],
+    () => (data ? mergeLearnset(data.learnset, data.moves, build, bag, affection) : []),
     [data, build, bag, affection]
   )
-  const text = query.trim().toLowerCase().replace(/\s+/g, '-')
-  const shown = rows.filter(
-    (row) =>
-      (filter === 'all' || row.method === filter) &&
-      (!text || row.move.includes(text))
-  )
-  const current = build.moves[slot]
+  const shown = filterPickerRows(rows, { query, method, damageClass, effects }, catalogue ?? {})
+  const current = build.moves[slot] ?? null
+  const selection = pickerSelection({ slot, candidate, mode: clear ? 'clear' : 'replace', rows, build, busy: locked })
   const taken = new Set(build.moves.filter((m, i) => m && i !== slot))
+
+  const close = () => {
+    if (!saving.current && !busy) onClose()
+  }
+  const confirm = async () => {
+    if (saving.current || !selection.canConfirm) return
+    saving.current = true
+    setSubmitting(true)
+    setLocalError(null)
+    try {
+      const ok = await onPick(clear ? null : candidate)
+      if (ok) onClose()
+    } catch (e: any) {
+      setLocalError(e?.message ?? 'Không lưu được chiêu. Hãy thử lại.')
+    } finally {
+      saving.current = false
+      setSubmitting(false)
+    }
+  }
+  const count = effects.length + (damageClass !== 'all' ? 1 : 0)
 
   return (
     <dialog
       ref={ref}
       className="rm-feed rm-picker"
       aria-labelledby="bp-pick-title"
-      onClose={onClose}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose()
+      onCancel={(e) => {
+        e.preventDefault()
+        if (detailTarget) return setDetailTarget(null)
+        if (filterOpen) return setFilterOpen(false)
+        close()
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close()
       }}
     >
-      <div className="rm-feed-inner">
+      <MovePickerLayout>
         <header>
-          <h2 id="bp-pick-title">Chiêu ô {slot + 1}</h2>
-          <button
-            type="button"
-            className="rm-close"
-            aria-label="Đóng"
-            onClick={onClose}
-          >
-            ✕
-          </button>
+          <h2 id="bp-pick-title">Đổi chiêu ô {slot + 1}</h2>
+          <button type="button" className="rm-close" aria-label="Đóng" disabled={locked} onClick={close}>✕</button>
         </header>
-        <input
-          className="bp-search"
-          type="search"
-          value={query}
-          placeholder="Tìm chiêu"
-          aria-label="Tìm chiêu"
-          autoComplete="off"
-          onChange={(event) => setQuery(event.target.value)}
+        <MoveComparison
+          current={current}
+          candidate={candidate}
+          clear={clear}
+          info={data?.moves}
+          catalogue={catalogue ?? {}}
+          onDetail={(move) => setDetailTarget({ move, info: data?.moves?.[move] })}
         />
-        <div className="bp-filters" role="group" aria-label="Cách học">
-          {FILTERS.map(([key, label]) => (
+        <div className="mp-controls">
+          <div className="mp-searchline">
+            <input
+              type="search"
+              aria-label="Tìm chiêu"
+              placeholder="Tìm chiêu…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
             <button
-              key={key}
               type="button"
-              aria-pressed={filter === key}
-              onClick={() => setFilter(key)}
+              className="mp-filter-toggle"
+              data-active={count > 0 || undefined}
+              aria-haspopup="dialog"
+              onClick={() => setFilterOpen(true)}
             >
-              {label}
+              Lọc{count ? ` (${count})` : ''}
             </button>
-          ))}
+          </div>
+          <div className="mp-chips" role="group" aria-label="Cách học">
+            {METHODS.map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={method === id} onClick={() => setMethod(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {catalogueError && (
+            <p className="mp-meta" role="status">
+              Chưa tải được mô tả. <button type="button" onClick={() => void loadCatalogue()}>Thử lại</button>
+            </p>
+          )}
         </div>
-        {!data ? (
-          <p className="rm-feed-note" role="status">
-            Đang tải chiêu…
-          </p>
-        ) : (
-          <ul className="bp-moves">
-            {current && (
-              <li>
-                <button
-                  type="button"
-                  className="bp-move bp-clear"
-                  aria-disabled={busy || undefined}
-                  onClick={() =>
-                    !busy && onPick(null).then((ok) => ok && onClose())
-                  }
-                >
-                  <b>Bỏ chiêu {titleCase(current)}</b>
-                  <small>Để trống ô này</small>
-                </button>
-              </li>
-            )}
-            {shown.map((row) => {
-              const used = taken.has(row.move)
-              const reason = used ? 'Đang ở ô khác' : row.reason
-              const color =
-                TYPE_DATA[row.type as keyof typeof TYPE_DATA]?.color ?? '#888'
+        <ul className="mp-results" aria-label="Danh sách chiêu">
+          {current && (
+            <li>
+              <button
+                type="button"
+                className="mp-filter-toggle"
+                aria-pressed={clear}
+                disabled={locked}
+                onClick={() => {
+                  setClear(true)
+                  setCandidate(null)
+                }}
+              >
+                Bỏ chiêu ở ô này
+              </button>
+            </li>
+          )}
+          {!data ? (
+            <li role="status">Đang tải chiêu…</li>
+          ) : (
+            shown.map((row) => {
+              const reason = taken.has(row.move) ? 'Đang ở ô khác' : row.reason
               return (
-                <li key={row.move}>
-                  <button
-                    type="button"
-                    className="bp-move"
-                    data-locked={reason ? true : undefined}
-                    data-current={row.move === current || undefined}
-                    aria-disabled={busy || !!reason || undefined}
-                    style={{ '--tc': color } as CSSProperties}
-                    onClick={() =>
-                      !busy &&
-                      !reason &&
-                      onPick(row.move).then((ok) => ok && onClose())
-                    }
-                  >
-                    <i aria-hidden="true" />
-                    <b>{titleCase(row.move)}</b>
-                    <small>
-                      {reason ??
-                        `${METHOD_VI[row.method]}${row.method === 'level-up' ? ` ${row.level}` : ''}`}
-                      {' · '}
-                      {row.power ? `${row.power} sức` : '—'} · PP{' '}
-                      {row.pp ?? '—'}
-                    </small>
-                  </button>
-                </li>
+                <MoveOptionCard
+                  key={row.move}
+                  row={row}
+                  catalogue={catalogue ?? {}}
+                  current={row.move === current}
+                  selected={candidate === row.move && !clear}
+                  reason={reason}
+                  busy={locked}
+                  onSelect={() => {
+                    setCandidate(row.move)
+                    setClear(false)
+                    setLocalError(null)
+                  }}
+                  onDetail={() =>
+                    setDetailTarget({
+                      move: row.move,
+                      info: row,
+                      method: row.method,
+                      level: row.level,
+                      reason,
+                      canSelect: candidate !== row.move && !locked,
+                    })
+                  }
+                />
               )
-            })}
-            {shown.length === 0 && (
-              <li className="rm-muted">Không có chiêu phù hợp.</li>
-            )}
-          </ul>
-        )}
-        <p className="rm-alert" role="alert">
-          {open ? error : ''}
-        </p>
-      </div>
+            })
+          )}
+          {data && !shown.length && <li role="status">Không có chiêu phù hợp. Hãy đổi hoặc xóa bộ lọc.</li>}
+        </ul>
+        <footer className="mp-footer">
+          <p className="mp-feedback" role={error || localError ? 'alert' : 'status'}>
+            {open ? (localError ?? error ?? selection.reason ?? 'Sẵn sàng thay chiêu.') : ''}
+          </p>
+          <div className="mp-footer-actions">
+            <button type="button" disabled={locked} onClick={close}>Huỷ</button>
+            <button type="button" data-confirm disabled={!selection.canConfirm} onClick={() => void confirm()}>
+              {submitting ? 'Đang lưu…' : clear ? 'Xác nhận bỏ chiêu' : 'Xác nhận thay'}
+            </button>
+          </div>
+        </footer>
+        <MoveFilterModal
+          open={filterOpen}
+          damageClass={damageClass}
+          effects={effects}
+          hasCatalogue={Boolean(catalogue)}
+          matchedCount={shown.length}
+          onDamageClass={setDamageClass}
+          onToggleEffect={(id) => setEffects((old) => (old.includes(id) ? old.filter((e) => e !== id) : [...old, id]))}
+          onReset={() => {
+            setQuery('')
+            setMethod('all')
+            setDamageClass('all')
+            setEffects([])
+          }}
+          onClose={() => setFilterOpen(false)}
+        />
+        <MoveDetailModal
+          target={detailTarget}
+          catalogue={catalogue ?? {}}
+          onSelect={(move) => {
+            setCandidate(move)
+            setClear(false)
+            setLocalError(null)
+          }}
+          onClose={() => setDetailTarget(null)}
+        />
+      </MovePickerLayout>
     </dialog>
   )
 }
