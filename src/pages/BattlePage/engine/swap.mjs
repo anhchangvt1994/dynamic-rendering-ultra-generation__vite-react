@@ -14,12 +14,32 @@ export function autoReserve(state, side, rng = null) {
 
 const FRESH = () => ({ atk: 0, def: 0, spa: 0, spd: 0, spe: 0, acc: 0, eva: 0 })
 
-/** `incoming` takes the cell of the Pokémon in `slot`. A voluntary swap wipes what only lasted while on the field. */
-export function placeAt(state, side, slot, incoming, events, voluntary = false) {
+const inGrid = (p) => p && Number.isInteger(p.lane) && Number.isInteger(p.col) && p.lane >= 0 && p.lane <= 2 && p.col >= 0 && p.col <= 2
+
+/** `incoming` takes the cell of the Pokémon in `slot` (or `targetPos` when valid & free). A voluntary swap wipes what only lasted while on the field. */
+export function placeAt(state, side, slot, incoming, events, voluntary = false, targetPos = null) {
   const s = state.sides[side]
   const gone = findCombatant(state, s.active[slot])
   restoreOriginals(gone)
-  incoming.pos = { ...gone.pos }
+  const occupied = new Set(
+    s.active
+      .filter((_, i) => i !== slot)
+      .map((uid) => findCombatant(state, uid))
+      .filter((m) => m && !m.fainted && m.pos)
+      .map((m) => `${m.pos.lane}:${m.pos.col}`)
+  )
+  let dest = gone.pos
+  if (inGrid(targetPos) && !occupied.has(`${targetPos.lane}:${targetPos.col}`)) {
+    dest = { lane: targetPos.lane, col: targetPos.col }
+  } else if (occupied.has(`${dest.lane}:${dest.col}`)) {
+    for (const col of [1, 0, 2]) {
+      for (const lane of [1, 0, 2]) {
+        if (!occupied.has(`${lane}:${col}`)) { dest = { lane, col }; break }
+      }
+      if (!occupied.has(`${dest.lane}:${dest.col}`)) break
+    }
+  }
+  incoming.pos = { ...dest }
   s.active[slot] = incoming.uid
   if (voluntary) {
     gone.volatile = {}

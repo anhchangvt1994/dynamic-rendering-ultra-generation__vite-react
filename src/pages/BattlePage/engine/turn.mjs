@@ -104,18 +104,18 @@ function needReplacements(state, events) {
   state.phase = state.pending.length ? 'replace' : 'command'
 }
 
-function place(state, slotInfo, c, events, voluntary = false) {
-  placeAt(state, slotInfo.side, slotInfo.slot, c, events, voluntary)
+function place(state, slotInfo, c, events, voluntary = false, pos = null) {
+  placeAt(state, slotInfo.side, slotInfo.slot, c, events, voluntary, pos)
 }
 
-/** A chosen switch: the active Pokémon `uid` swaps with a living reserve of its side, taking the same cell. */
-function swapOut(state, uid, reserveUid, events) {
+/** A chosen switch: the active Pokémon `uid` swaps with a living reserve of its side, taking the same cell or `pos`. */
+function swapOut(state, uid, reserveUid, events, pos = null) {
   const c = findCombatant(state, uid)
   const side = state.sides[c.side]
   const slot = side.active.indexOf(uid)
   const incoming = reserves(state, c.side).find((m) => m.uid === reserveUid)
   if (slot < 0 || !incoming) return
-  place(state, { side: c.side, slot }, incoming, events, true)
+  place(state, { side: c.side, slot }, incoming, events, true, pos)
 }
 
 function runReplacements(state, commands, events) {
@@ -127,7 +127,7 @@ function runReplacements(state, commands, events) {
     const c = reserves(state, p.side).find((m) => m.uid === cmd.replace.uid)
     if (!c) throw bad(`${cmd.replace.uid} cannot enter`)
     cmd.used = true
-    place(state, p, c, events)
+    place(state, p, c, events, false, cmd.replace.pos ?? null)
   }
   state.pending = []
   state.phase = 'command'
@@ -153,7 +153,11 @@ function validate(state, commands) {
       if (!legal.switches.includes(cmd.switch)) throw bad(`${c.uid} cannot switch to ${cmd.switch}`)
       if (switching.has(cmd.switch)) throw bad(`${cmd.switch} is already coming in`)
       switching.add(cmd.switch)
-      const here = `${c.side}:${c.pos.lane}:${c.pos.col}`
+      const dest = cmd.switchPos ?? c.pos
+      if (!Number.isInteger(dest?.lane) || !Number.isInteger(dest?.col) || dest.lane < 0 || dest.lane > 2 || dest.col < 0 || dest.col > 2) {
+        throw bad(`${c.uid} invalid switch position`)
+      }
+      const here = `${c.side}:${dest.lane}:${dest.col}`
       if (finalCells.has(here)) throw bad(`${c.uid} and ${finalCells.get(here)} would share a cell`)
       finalCells.set(here, c.uid)
       continue
@@ -207,7 +211,7 @@ export function stepMut(state, commands) {
   for (const c of [...allActive(state)].sort((a, b) => (a.uid < b.uid ? -1 : 1))) {
     const cmd = byUid.get(c.uid)
     if (cmd.switch !== undefined) {
-      actions.push({ uid: c.uid, phase: -1, priority: 0, switch: cmd.switch })
+      actions.push({ uid: c.uid, phase: -1, priority: 0, switch: cmd.switch, switchPos: cmd.switchPos ?? null })
       continue
     }
     const path = normalizePath(cmd.move)
@@ -225,7 +229,7 @@ export function stepMut(state, commands) {
     if (a.phase === -1) {
       const w0 = watch(state)
       const s0 = events.length
-      swapOut(state, c.uid, a.switch, events)
+      swapOut(state, c.uid, a.switch, events, a.switchPos ?? null)
       report(state, w0, events, s0)
     } else {
       const can = gate(state, c, { path: a.path, use: a.use }, events)

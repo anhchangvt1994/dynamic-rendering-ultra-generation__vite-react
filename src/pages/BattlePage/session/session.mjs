@@ -14,7 +14,15 @@ const bad = (why) => Object.assign(new Error(`bad_command: ${why}`), { code: 'ba
  */
 export function createSession(setup, seed = 1) {
   const cloned = structuredClone(setup)
-  const state = createBattle({ seed, mode: cloned.mode, sides: cloned.sides, terrain: cloned.arena, weather: cloned.field?.weather ?? null, startCol: START_COL })
+  const state = createBattle({
+    seed,
+    mode: cloned.mode,
+    sides: cloned.sides,
+    terrain: cloned.arena,
+    weather: cloned.field?.weather ?? null,
+    startCol: START_COL,
+    opening: cloned.opening ?? null,
+  })
   let revision = 0
   const positions = () => Object.fromEntries(allActive(state).map((c) => [c.uid, { side: c.side, lane: c.pos.lane, col: c.pos.col }]))
 
@@ -78,10 +86,12 @@ export function createSession(setup, seed = 1) {
       const legal = (side, uid) => uid && !taken.includes(uid) && state.sides[side].team.some((c) => c.uid === uid && !c.fainted && !state.sides[side].active.includes(c.uid))
       let mine = 0
       for (const p of state.pending) {
-        const asked = p.side === 0 ? want[mine++] : null
+        const raw = p.side === 0 ? want[mine++] : null
+        const asked = typeof raw === 'string' ? raw : raw?.uid ?? null
+        const pos = raw && typeof raw === 'object' ? raw.pos ?? null : null
         const pick = legal(p.side, asked) ? asked : bestReplacement(state, p.side, taken)
         taken.push(pick)
-        commands.push({ replace: { side: p.side, uid: pick } })
+        commands.push({ replace: { side: p.side, uid: pick, ...(pos ? { pos } : {}) } })
       }
       const events = aiReplaces(stepMut(state, commands))
       revision++

@@ -165,6 +165,17 @@ test('two of your Pokémon fainting together: both slots are filled, whatever th
   assert.equal(new Set(s.state.sides[0].active).size, 2)
 })
 
+test('session submitReplacement places entrants at requested non-colliding role coordinates', () => {
+  const s = createSession(setup(mine(4), { kind: 'gym', id: 'kanto-brock' }), 15)
+  s.submit(s.turn, commandsForSide(s.state, 0), commandsForSide(s.state, 1))
+  for (const uid of s.state.sides[0].active) s.state.sides[0].team.find((c) => c.uid === uid).fainted = true
+  s.state.pending = s.state.sides[0].active.map((_, slot) => ({ side: 0, slot }))
+  s.state.phase = 'replace'
+  s.submitReplacement(s.turn, [{ uid: 'p3', pos: { lane: 1, col: 0 } }, { uid: 'p4', pos: { lane: 2, col: 2 } }])
+  assert.deepEqual(s.state.sides[0].team.find((c) => c.uid === 'p3').pos, { lane: 1, col: 0 })
+  assert.deepEqual(s.state.sides[0].team.find((c) => c.uid === 'p4').pos, { lane: 2, col: 2 })
+})
+
 test('session replaceMove isolates mutation from encounter, keeps turn, increments revision, and allows same-turn use', () => {
   const learn = [{ move: 'focus-blast' }, { move: 'psychic' }, { move: 'reflect' }]
   const originalBuildMoves = ['psychic', 'future-sight', 'zen-headbutt', 'reflect']

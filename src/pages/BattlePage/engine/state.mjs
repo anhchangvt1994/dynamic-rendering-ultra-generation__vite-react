@@ -37,7 +37,9 @@ const MODES = { '1v1': [1, 1], '2v2': [2, 2], '2v1': [2, 1] }
 
 const invalid = (why) => Object.assign(new Error(`mode_invalid: ${why}`), { code: 'mode_invalid' })
 
-export function createBattle({ seed, mode, sides, terrain = 'grass', weather = null, startCol = 0 }) {
+const inGrid = (p) => p && Number.isInteger(p.lane) && Number.isInteger(p.col) && p.lane >= 0 && p.lane <= 2 && p.col >= 0 && p.col <= 2
+
+export function createBattle({ seed, mode, sides, terrain = 'grass', weather = null, startCol = 0, opening = null }) {
   const counts = MODES[mode]
   if (!counts) throw invalid(`unknown mode ${mode}`)
   const uids = new Set()
@@ -51,6 +53,23 @@ export function createBattle({ seed, mode, sides, terrain = 'grass', weather = n
     const n = Math.min(counts[i], side.team.length)
     const lanes = n === 1 ? [1] : [0, 2]
     const team = side.team.map((c) => ({ ...c, side: i }))
+    const custom = Array.isArray(opening) ? opening[i] : null
+    if (custom?.active?.length) {
+      if (custom.active.length !== n || new Set(custom.active).size !== n) throw invalid('invalid opening active count')
+      const seenCells = new Set()
+      for (let k = 0; k < custom.active.length; k++) {
+        const uid = custom.active[k]
+        const mon = team.find((m) => m.uid === uid && !m.fainted)
+        if (!mon) throw invalid(`opening member ${uid} not on side ${i}`)
+        const p = custom.positions?.[uid] ?? { lane: lanes[k], col: startCol }
+        if (!inGrid(p)) throw invalid(`invalid opening position for ${uid}`)
+        const key = `${p.lane}:${p.col}`
+        if (seenCells.has(key)) throw invalid(`opening cell collision at ${key}`)
+        seenCells.add(key)
+        mon.pos = { lane: p.lane, col: p.col }
+      }
+      return { name: side.name, team, active: [...custom.active], slots: counts[i] }
+    }
     team.slice(0, n).forEach((c, k) => (c.pos = { lane: lanes[k], col: startCol }))
     return { name: side.name, team, active: team.slice(0, n).map((c) => c.uid), slots: counts[i] }
   })

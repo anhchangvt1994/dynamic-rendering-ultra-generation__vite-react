@@ -9,6 +9,8 @@ import { mapData } from '../MapPage/mapData.mjs'
 import { getCaught } from 'utils/caught.mjs'
 import { useSpeciesNames } from 'pages/MiniGamePage/useSpeciesNames'
 import { autoOverridesFromUrl, mapReturnUrl, safeZone, ticketFromUrl } from './route.mjs'
+import { loadAutoConfig, readCachedAutoConfig } from './auto/store.mjs'
+import { selectOpeningFormation } from './auto/formation.mjs'
 import { claimTicket, finishTicket, releaseTicket } from './progress.mjs'
 import { refreshBag } from 'pages/BagPage/bagStore'
 import { refreshShards } from 'pages/BagPage/shardStore'
@@ -37,8 +39,15 @@ export default function BattlePage() {
       setProblem('Đường dẫn trận đấu không hợp lệ. Hãy chọn đối thủ trên bản đồ và bấm Thách đấu.')
       return () => { live = false }
     }
+    const urlAuto = autoOverridesFromUrl(location.search)
     // the server spends the ticket and hands out the opponent and the seed: a reload finds it used
-    void getSupabase().then((supabase) => claimTicket(supabase, ticket)).then(async (pick: any) => {
+    void getSupabase().then(async (supabase) => {
+      const [pick, autoCfg] = await Promise.all([
+        claimTicket(supabase, ticket),
+        loadAutoConfig({ supabase }).catch(() => readCachedAutoConfig()),
+      ])
+      return { pick, autoCfg }
+    }).then(async ({ pick, autoCfg }: any) => {
       const team = await loadPlayerTeam()
       const seed = Number(pick.seed) >>> 0
       if (!live) return
@@ -61,11 +70,20 @@ export default function BattlePage() {
         mapContext: { gyms: GYMS, npcs: map.npcs, zoneKind, regionId, playerSpecies: team.map((c) => c.species) },
       })
       if ('blocked' in built) setProblem(built.blocked)
-      else setLoaded({ ...built, pick, seed })
+      else {
+        const autoStart = urlAuto.enabled ?? autoCfg?.enabled
+        const form = autoStart
+          ? selectOpeningFormation(built.sides[0].team, built.sides[1].team, built.mode, autoCfg, { startCol: 1 })
+          : null
+        const opening = form?.activeUids?.length ? [{ active: form.activeUids, positions: form.positions }, null] : null
+        setLoaded({ ...built, ...(opening ? { opening } : {}), pick, seed })
+      }
     }).catch((e) => {
       if (live) setProblem(e?.message || 'Không tải được đội hình. Hãy đăng nhập lại rồi thử tiếp.')
     })
     return () => { live = false }
+    // location.search only supplies initial Auto override at ticket claim
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account.status, ticket])
   // leaving the page spends the ticket for this page load too; React's immediate remount keeps it
   useEffect(() => {

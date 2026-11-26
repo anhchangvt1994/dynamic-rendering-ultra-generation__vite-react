@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { legalCommands, stepMut } from './turn.mjs'
-import { findCombatant } from './state.mjs'
+import { createBattle, findCombatant, makeCombatant } from './state.mjs'
 import { applyHazards } from './field.mjs'
 import { A, B, duel, has } from './testkit.mjs'
 
@@ -97,4 +97,50 @@ test('a faint replacement is still its own phase and costs no turn', () => {
   stepMut(s, [{ uid: 'a', move: 'stay', use: { move: 'tackle', target: 'b' } }, { uid: 'b', move: 'stay' }])
   assert.equal(s.over?.winner ?? 0, 0)
   assert.equal(s.turn, 1)
+})
+
+test('createBattle accepts valid custom opening formation and rejects collisions or bad coordinates', () => {
+  const mk = (uid, side) => makeCombatant({ uid, side, species: 25, moves: [{ id: 'tackle', energyCost: 5 }] })
+  const sides = [{ name: 'A', team: [mk('a1', 0), mk('a2', 0), mk('a3', 0)] }, { name: 'B', team: [mk('b1', 1), mk('b2', 1)] }]
+  const s = createBattle({
+    seed: 1, mode: '2v2', sides,
+    opening: [{ active: ['a3', 'a1'], positions: { a3: { lane: 0, col: 0 }, a1: { lane: 0, col: 1 } } }, null],
+  })
+  assert.deepEqual(s.sides[0].active, ['a3', 'a1'])
+  assert.deepEqual(findCombatant(s, 'a3').pos, { lane: 0, col: 0 })
+  assert.deepEqual(findCombatant(s, 'a1').pos, { lane: 0, col: 1 })
+  assert.throws(() => createBattle({
+    seed: 1, mode: '2v2', sides,
+    opening: [{ active: ['a1', 'a2'], positions: { a1: { lane: 1, col: 0 }, a2: { lane: 1, col: 0 } } }, null],
+  }), /mode_invalid/)
+  assert.throws(() => createBattle({
+    seed: 1, mode: '2v2', sides,
+    opening: [{ active: ['a1', 'a2'], positions: { a1: { lane: 3, col: 0 }, a2: { lane: 1, col: 0 } } }, null],
+  }), /mode_invalid/)
+})
+
+test('switchPos places incoming reserve on chosen empty cell and refuses collisions', () => {
+  const mk = (uid, side) => makeCombatant({ uid, side, species: 25, moves: [{ id: 'tackle', energyCost: 5 }] })
+  const s = createBattle({
+    seed: 2, mode: '2v2',
+    sides: [
+      { name: 'A', team: [mk('a1', 0), mk('a2', 0), mk('a3', 0), mk('a4', 0)] },
+      { name: 'B', team: [mk('b1', 1), mk('b2', 1)] },
+    ],
+  })
+  const allyPos = { ...findCombatant(s, 'a2').pos }
+  assert.throws(() => stepMut(s, [
+    { uid: 'a1', move: 'stay', switch: 'a3', switchPos: allyPos },
+    { uid: 'a2', move: 'stay', use: { move: 'tackle', target: 'b1' } },
+    { uid: 'b1', move: 'stay', use: { move: 'tackle', target: 'a1' } },
+    { uid: 'b2', move: 'stay', use: { move: 'tackle', target: 'a2' } },
+  ]), /bad_command/)
+
+  stepMut(s, [
+    { uid: 'a1', move: 'stay', switch: 'a3', switchPos: { lane: 1, col: 2 } },
+    { uid: 'a2', move: 'stay', use: { move: 'tackle', target: 'b1' } },
+    { uid: 'b1', move: 'stay', use: { move: 'tackle', target: 'a2' } },
+    { uid: 'b2', move: 'stay', use: { move: 'tackle', target: 'a2' } },
+  ])
+  assert.deepEqual(findCombatant(s, 'a3').pos, { lane: 1, col: 2 })
 })
