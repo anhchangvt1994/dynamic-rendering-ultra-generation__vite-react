@@ -108,6 +108,20 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
   const unitName = useCallback((uid: string | null) => { const c = uid ? view.sides.flatMap((s: any) => s.team).find((x: any) => x.uid === uid) : null; return c ? nameOf(c.species, c) : '' }, [view, nameOf])
   const taken = new Set(Object.entries(commands).filter(([uid, c]) => uid !== selected && c.switch).map(([, c]) => c.switch))
   const reserves = (legal.switches ?? []).filter((uid: string) => !taken.has(uid)).map((uid: string) => { const m = view.sides[0].team.find((x: any) => x.uid === uid); return { uid, species: m.species, name: nameOf(m.species, m), level: m.level, hpPct: Math.max(0, (100 * m.hp) / m.maxHp) } })
+  const unitLearnset = unit ? (b.learnsets[unit.species] ?? unit.build?.battleLearnset ?? null) : null
+  const unitLearnStatus = unit ? (b.learnsetState[unit.species] ?? 'idle') : 'idle'
+  const emergencyOpts = useMemo(
+    () => (unit && unit.side === 0 ? emergencyOptions(view, unit.uid, unitLearnset) : { eligible: false, reason: null, candidates: [] }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [view, b.revision, unit?.uid, unit?.side, unitLearnset]
+  )
+  const emergencyRecord = unit ? (view.emergencyMoves?.[unit.uid] ?? null) : null
+  useEffect(() => {
+    if (!popup || !unit || unit.side !== 0 || b.phase !== 'choose') return
+    if (emergencyOpts.eligible && unitLearnset === null && unitLearnStatus === 'idle') {
+      void b.retryLearnset(unit.species)
+    }
+  }, [popup, unit, b.phase, emergencyOpts.eligible, unitLearnset, unitLearnStatus, b.retryLearnset])
   const goBack = () => navigate(mapReturnUrl(`${window.location.pathname}${window.location.search}`))
   const teamRef = useRef(all)
   teamRef.current = all
@@ -420,7 +434,7 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
       )}
       {b.phase === 'replace' && <><div className="bt-scrim" /><div className="bt-pop" role="dialog" aria-label="Chọn Pokémon tiếp theo"><header className="bt-pop-head"><b className="bt-disp">{b.pending.length > 1 ? `Chọn Pokémon tiếp theo (${Math.min(picked.length + 1, b.pending.length)}/${b.pending.length})` : 'Chọn Pokémon tiếp theo'}</b></header><div className="bt-replace">{pending?.options?.filter((uid: string) => !picked.includes(uid)).map((uid: string) => { const c = userTeam.find((x: any) => x.uid === uid); return <button key={uid} className="bt-btn" onClick={() => pickReplacement(uid)}>{nameOf(c.species, c)} · Cấp {c.level}</button> })}</div></div></>}
       {popup && b.phase === 'choose' && unit && <>
-        <BattlePopup pad={<MovePad previews={previews} here={unit.pos} picked={pickedKey} stacked={stacked} onPick={(cell) => { const path = pathTo(view, unit.uid, cell); if (path) choosePath(path) }} />} detail={<CellDetail p={previews?.get(pickedKey ?? '') ?? null} nameOf={unitName} moveId={choice.move} stacked={stacked} />} state={view} unit={unit} playerBuild={unit.side === 0 ? unit.build : null} name={nameOf(unit.species, unit)} path={choice.path} move={choice.move} targetUid={choice.target ?? foe[0]?.uid ?? null} reserves={reserves} switchTo={choice.switch ?? null} onSwitch={(uid) => patch(unit.uid, { switch: uid })} foes={foe.map((f: any) => ({ uid: f.uid, species: f.species, name: nameOf(f.species, f), hpPct: Math.max(0, (100 * (display.hp[f.uid] ?? f.hp)) / f.maxHp), fainted: Boolean(display.fainted[f.uid]) }))} selfMove={isSelfMove(legal.uses, choice.move ?? '')} legal={legal.moves} stacked={stacked} last={!nextToOrder(player, { ...commands, [unit.uid]: { ...choice, ok: true } }, unit.uid)} busy={!ready} onMove={(m) => patch(unit.uid, { move: m, switch: null })} onDir={chooseDir} onTarget={(uid) => patch(unit.uid, { target: uid })} onConfirm={confirm} onClose={() => setPopup(false)} />
+        <BattlePopup pad={<MovePad previews={previews} here={unit.pos} picked={pickedKey} stacked={stacked} onPick={(cell) => { const path = pathTo(view, unit.uid, cell); if (path) choosePath(path) }} />} detail={<CellDetail p={previews?.get(pickedKey ?? '') ?? null} nameOf={unitName} moveId={choice.move} stacked={stacked} />} state={view} unit={unit} playerBuild={unit.side === 0 ? unit.build : null} name={nameOf(unit.species, unit)} path={choice.path} move={choice.move} targetUid={choice.target ?? foe[0]?.uid ?? null} reserves={reserves} switchTo={choice.switch ?? null} emergency={unit.side === 0 ? { revision: b.revision, options: emergencyOpts, record: emergencyRecord, loading: unitLearnStatus === 'loading', error: unitLearnStatus === 'error', onRetry: () => void b.retryLearnset(unit.species), onReplace: (slot, moveId) => { const change = b.replaceMove(unit.uid, slot, moveId); patch(unit.uid, { move: change.to, path: [], target: foe[0]?.uid ?? null, switch: null }) } } : null} onSwitch={(uid) => patch(unit.uid, { switch: uid })} foes={foe.map((f: any) => ({ uid: f.uid, species: f.species, name: nameOf(f.species, f), hpPct: Math.max(0, (100 * (display.hp[f.uid] ?? f.hp)) / f.maxHp), fainted: Boolean(display.fainted[f.uid]) }))} selfMove={isSelfMove(legal.uses, choice.move ?? '')} legal={legal.moves} stacked={stacked} last={!nextToOrder(player, { ...commands, [unit.uid]: { ...choice, ok: true } }, unit.uid)} busy={!ready} onMove={(m) => patch(unit.uid, { move: m, switch: null })} onDir={chooseDir} onTarget={(uid) => patch(unit.uid, { target: uid })} onConfirm={confirm} onClose={() => setPopup(false)} />
       </>}
       {logOpen && <BattleLog entries={b.log} speciesOf={(uid: string) => view.sides.flatMap((x: any) => x.team).find((c: any) => c.uid === uid)?.species ?? 0} filter={logFilter} onFilter={setLogFilter} onClose={closeLog} />}
       {b.phase === 'over' && b.state.over && <ResultCard state={b.state} rewards={rewards} nameOf={(id: number) => speciesName(id)} onMap={goBack} onRetry={report} />}

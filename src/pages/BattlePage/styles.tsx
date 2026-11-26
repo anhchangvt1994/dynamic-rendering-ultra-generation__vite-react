@@ -1293,6 +1293,17 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
       font-weight: 800;
       line-height: 16px;
     }
+    .bt-mv-temp {
+      flex: none;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: #ffd24a;
+      border: 1.5px solid var(--ink);
+      color: var(--ink);
+      font-size: 9px;
+      font-weight: 900;
+      line-height: 14px;
+    }
     .bt-mv-stats {
       display: flex;
       gap: 8px;

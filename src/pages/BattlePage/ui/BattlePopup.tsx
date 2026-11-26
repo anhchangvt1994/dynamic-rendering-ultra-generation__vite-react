@@ -5,6 +5,7 @@ import Fitted from './Fitted'
 import MoveDeck from './MoveDeck'
 import { NATURE_VI, natureEffect, statLabel, titleCase } from 'pages/MyPokemonPage/build/format.mjs'
 import { MOVES } from '../data/battle-data.mjs'
+import EmergencyMovePicker, { type EmergencyOptions, type EmergencyRecord } from './EmergencyMovePicker'
 
 export type Reserve = {
   uid: string
@@ -40,6 +41,7 @@ export default function BattlePopup({
   busy,
   reserves,
   switchTo,
+  emergency = null,
   onSwitch,
   onMove,
   onDir,
@@ -66,6 +68,15 @@ export default function BattlePopup({
   busy: boolean
   reserves: Reserve[]
   switchTo: string | null
+  emergency?: {
+    revision: number
+    options: EmergencyOptions
+    record: EmergencyRecord | null
+    loading: boolean
+    error: boolean
+    onRetry: () => void
+    onReplace: (slot: number, moveId: string) => void
+  } | null
   onSwitch: (uid: string | null) => void
   onMove: (m: string) => void
   onDir: (d: string) => void
@@ -108,6 +119,21 @@ export default function BattlePopup({
         </section>
       )}
       {detail}
+      {emergency && (
+        <EmergencyMovePicker
+          uid={unit.uid}
+          species={unit.species}
+          revision={emergency.revision}
+          options={emergency.options}
+          record={emergency.record}
+          moves={unit.moves}
+          busy={busy}
+          loading={emergency.loading}
+          error={emergency.error}
+          onRetry={emergency.onRetry}
+          onReplace={emergency.onReplace}
+        />
+      )}
       <div className="bt-deckwrap" data-off={Boolean(switchTo)}>
         <MoveDeck
           state={state}
@@ -115,6 +141,7 @@ export default function BattlePopup({
           path={path}
           use={move}
           targetUid={targetUid}
+          emergencyRecord={emergency?.record ?? null}
           onPick={(m) => {
             onSwitch(null)
             onMove(m)
