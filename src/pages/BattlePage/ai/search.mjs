@@ -60,13 +60,31 @@ export function chooseCommands(state, side, { depth = 2, evals = 150, budgetMs =
 export function mixUp(state, side, commands, seed, dodgeRate, maxDodgeStreak = Infinity) {
   if (dodgeRate >= 1 && maxDodgeStreak === Infinity) return commands
   const rng = createRng((seed ^ 0x5bd1e995) >>> 0)
+  const mine = activeOf(state, side)
   const shooters = activeOf(state, 1 - side).filter((f) => legalCommands(state, f.uid).uses.some((u) => ['line', 'long'].includes(getMove(u.move)?.spatial) && getMove(u.move).cls !== 'status'))
-  return commands.map((cmd) => {
+  const mixed = commands.map((cmd) => {
     const roll = nextFloat(rng)
     const sideways = normalizePath(cmd.move).some((d) => d === 'left' || d === 'right')
     if (!sideways || !shooters.length) return cmd
     // a hard ceiling: after `maxDodgeStreak` sidesteps in a row the next turn is always held
     if ((state.streak?.[cmd.uid] ?? 0) < maxDodgeStreak && roll < dodgeRate) return cmd
+    return { ...cmd, move: 'stay' }
+  })
+  // If holding a Pokémon back created a cell collision with a partner stepping onto its old cell, hold the moving partner too.
+  const cellOf = (cmd) => {
+    const mon = mine.find((m) => m.uid === cmd.uid)
+    return mon ? finalCell(mon, cmd.move) : cmd.uid
+  }
+  const stayCellOf = (cmd) => {
+    const mon = mine.find((m) => m.uid === cmd.uid)
+    return mon ? finalCell(mon, 'stay') : cmd.uid
+  }
+  const held = new Set(mixed.filter((c) => c.move === 'stay').map(stayCellOf))
+  const seen = new Set(held)
+  return mixed.map((cmd) => {
+    if (cmd.move === 'stay') return cmd
+    const cell = cellOf(cmd)
+    if (!seen.has(cell)) { seen.add(cell); return cmd }
     return { ...cmd, move: 'stay' }
   })
 }
@@ -95,7 +113,16 @@ function searchCommands(state, side, { depth, evals, budgetMs, seed, samples, st
   const withBase = (list, cmds) => [{ cmds }, ...list.filter((c) => JSON.stringify(c.cmds) !== JSON.stringify(cmds))]
   const base = commandsForSide(state, side)
   // a threatened Pokémon may also be pulled out: the same joint plan with that one command replaced by a switch
-  const swaps = switchCommands(state, side).map((sw) => ({ cmds: base.map((cmd) => (cmd.uid === sw.uid ? sw : cmd)) }))
+  const swaps = switchCommands(state, side).map((sw) => {
+    const swMon = mine.find((m) => m.uid === sw.uid)
+    const swCell = swMon ? finalCell(swMon, 'stay') : null
+    const cmds = base.map((cmd) => {
+      if (cmd.uid === sw.uid) return sw
+      const mon = mine.find((m) => m.uid === cmd.uid)
+      return mon && swCell && finalCell(mon, cmd.move) === swCell ? { ...cmd, move: 'stay' } : cmd
+    })
+    return { cmds }
+  })
   const candidates = [...withBase(topJoint(state, side, double ? 3 + breadth : 4 + breadth, Math.round((double ? 6 : 5) * breadth * 1.6)), base), ...swaps]
   const replies = withBase(topJoint(state, 1 - side, double ? 1 + breadth : 2 + breadth, Math.round((double ? 4 : 3) * (1 + (breadth - 1) * 0.8))), commandsForSide(state, 1 - side))
   const fallback = candidates[0].cmds

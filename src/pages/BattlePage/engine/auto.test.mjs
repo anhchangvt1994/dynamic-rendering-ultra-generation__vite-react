@@ -53,10 +53,13 @@ test('4-move rotation uses setup, status, coverage, and heal/KO across situation
   })
   const cfg = sanitizeAutoConfig({ v: 1, rolesByPokemon: { a1: { primary: 'brawler', secondary: 'disruptor' } } })
 
-  // Healthy + unboosted behind safe distance -> buffs first instead of blind melee miss/attack
+  // Healthy + unboosted outside melee reach -> opens with setup or burn rather than blind melee swing; once foe is burned, chooses Swords Dance
   s.sides[0].team[0].pos = { lane: 0, col: 1 }
   s.sides[1].team[0].pos = { lane: 2, col: 2 } // outside melee reach
   let out = decideAutoCommands(s, cfg)
+  assert.ok(['swords-dance', 'will-o-wisp'].includes(out.commands[0].use.move))
+  s.sides[1].team[0].statuses.brn = 4
+  out = decideAutoCommands(s, cfg)
   assert.equal(out.commands[0].use.move, 'swords-dance')
 
   // Boosted + closer against Water/Flying target -> rotates to 4x super-effective Thunder Punch when in melee reach
@@ -298,4 +301,66 @@ test('decideAutoReplacement chooses role-complementary reserves and places them 
   assert.equal(two.length, 2)
   assert.equal(new Set(two.map((x) => x.uid)).size, 2)
   assert.notEqual(`${two[0].pos.lane}:${two[0].pos.col}`, `${two[1].pos.lane}:${two[1].pos.col}`)
+})
+
+test('melee-only Pokémon closes distance instead of camping outOfReach even if assigned ranged', () => {
+  const s = makeState({
+    mode: '1v1',
+    startCol: 2,
+    a: { stats: { hp: 300, atk: 150, def: 100, spa: 60, spd: 100, spe: 130 }, moves: [mv('close-combat'), mv('brick-break')] },
+    b: { types: ['normal'], moves: [mv('tackle')] },
+  })
+  const cfg = sanitizeAutoConfig({ v: 1, rolesByPokemon: { a1: { primary: 'ranged', secondary: null } } })
+  const out = decideAutoCommands(s, cfg)
+  assert.notEqual(out.commands[0].move, 'stay', 'must advance into melee reach instead of camping col 2 outOfReach')
+})
+
+test('faster attacker takes guaranteed KO on lethal threat instead of stalling with Protect', () => {
+  const s = makeState({
+    mode: '1v1',
+    a: { hp: 80, types: ['electric'], stats: { hp: 300, atk: 60, def: 60, spa: 180, spd: 60, spe: 190 }, moves: [mv('thunderbolt'), mv('protect')] },
+    b: { hp: 60, types: ['water'], stats: { hp: 300, atk: 200, def: 100, spa: 200, spd: 100, spe: 100 }, moves: [mv('hydro-pump')] },
+  })
+  const cfg = sanitizeAutoConfig({ v: 1, rolesByPokemon: { a1: { primary: 'tank', secondary: 'ranged' } } })
+  const out = decideAutoCommands(s, cfg)
+  assert.equal(out.commands[0].use.move, 'thunderbolt')
+})
+
+test('2v2 coordinates focus fire to secure a knockout before foes counterattack', () => {
+  const s = makeState({
+    mode: '2v2',
+    a: { types: ['fire'], stats: { hp: 300, atk: 80, def: 100, spa: 140, spd: 100, spe: 150 }, moves: [mv('flamethrower')] },
+    extraA: [{ types: ['fire'], stats: { hp: 300, atk: 80, def: 100, spa: 140, spd: 100, spe: 145 }, moves: [mv('flamethrower')] }],
+    b: { hp: 110, types: ['grass'], stats: { hp: 300, atk: 120, def: 90, spa: 180, spd: 90, spe: 110 }, moves: [mv('solar-beam')] },
+    extraB: [{ hp: 350, types: ['grass'], stats: { hp: 350, atk: 80, def: 110, spa: 80, spd: 110, spe: 80 }, moves: [mv('tackle')] }],
+  })
+  const cfg = sanitizeAutoConfig({ v: 1, rolesByPokemon: { a1: { primary: 'ranged', secondary: null }, a2: { primary: 'ranged', secondary: null } } })
+  const out = decideAutoCommands(s, cfg)
+  assert.equal(out.commands.filter((c) => c.use?.target === 'b1').length, 2, 'both allies focus fire to eliminate dangerous b1')
+})
+
+test('proactive tactical switch pivots out of terrible full-HP 4x disadvantage when a counter reserve is ready', () => {
+  const s = makeState({
+    mode: '1v1',
+    a: { hp: 250, types: ['fire', 'rock'], stats: { hp: 250, atk: 90, def: 80, spa: 90, spd: 80, spe: 90 }, moves: [mv('ember')] },
+    extraA: [{ hp: 320, species: 3, types: ['grass'], stats: { hp: 320, atk: 80, def: 110, spa: 150, spd: 110, spe: 130 }, moves: [mv('energy-ball')] }],
+    b: { hp: 300, types: ['water'], stats: { hp: 300, atk: 90, def: 100, spa: 160, spd: 110, spe: 140 }, moves: [mv('surf')] },
+  })
+  const cfg = defaultAutoConfig()
+  const out = decideAutoCommands(s, cfg, { lastSwitched: {} })
+  assert.equal(out.commands[0].switch, 'a2')
+})
+
+test('2v2 melee allies converging from lanes 0 and 2 never collide onto lane 1', () => {
+  const s = makeState({
+    mode: '2v2',
+    a: { stats: { hp: 300, atk: 150, def: 100, spa: 60, spd: 100, spe: 130 }, moves: [mv('close-combat')] },
+    extraA: [{ stats: { hp: 300, atk: 150, def: 100, spa: 60, spd: 100, spe: 120 }, moves: [mv('close-combat')] }],
+    b: { pos: { lane: 1, col: 2 }, moves: [mv('tackle')] },
+    extraB: [{ pos: { lane: 1, col: 1 }, moves: [mv('tackle')] }],
+  })
+  s.sides[0].team[0].pos = { lane: 0, col: 0 }
+  s.sides[0].team[1].pos = { lane: 2, col: 0 }
+  const out = decideAutoCommands(s, defaultAutoConfig())
+  assert.doesNotThrow(() => stepMut(structuredClone(s), [...out.commands, { uid: 'b1', move: 'stay' }, { uid: 'b2', move: 'stay' }]))
 })

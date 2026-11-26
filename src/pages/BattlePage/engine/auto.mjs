@@ -4,12 +4,16 @@ import { rolesForMember } from '../auto/roles.mjs'
 import { planReplacementPlacement } from '../auto/formation.mjs'
 import { typeEffectiveness } from './damage.mjs'
 import { moveEffectiveness } from './conditions.mjs'
+import { DODGE_STREAK_LIMIT, MELEE_REACH } from './constants.mjs'
 import { canInflict } from './effects.mjs'
-import { DODGE_STREAK_LIMIT } from './constants.mjs'
 import { cellAfterPath, distance, normalizePath, spatialFactors } from './grid.mjs'
+import { getMove, movePriority } from './move.mjs'
+import { actsBefore } from './order.mjs'
 import { incoming, previewMove } from './preview.mjs'
 import { activeOf, findCombatant } from './state.mjs'
-import { isSelfTarget, legalCommands } from './turn.mjs'
+import { isSelfTarget, legalCommands, stepMut } from './turn.mjs'
+import { commandsForSide, replacementCommands } from '../ai/policy.mjs'
+import { simulate } from '../ai/search.mjs'
 
 const cellKey = (c, path) => {
   const p = cellAfterPath(c.pos, normalizePath(path))
@@ -19,6 +23,7 @@ const hpPct = (c) => (c?.maxHp ? (100 * c.hp) / c.maxHp : 0)
 const hasAnyStatus = (c) => Object.keys(c?.statuses ?? {}).length > 0
 
 const REDIRECT_IDS = new Set(['follow-me', 'rage-powder'])
+const PROTECT_IDS = new Set(['protect', 'detect', 'endure', 'spiky-shield', 'baneful-bunker', 'king-s-shield', 'obstruct', 'silk-trap', 'burning-bulwark'])
 const SCREEN_IDS = new Set(['reflect', 'light-screen', 'aurora-veil', 'tailwind', 'safeguard', 'mist'])
 const TEAM_HEAL_IDS = new Set(['jungle-healing', 'lunar-blessing', 'life-dew', 'floral-healing', 'heal-pulse'])
 const CURE_TEAM_IDS = new Set(['heal-bell', 'aromatherapy'])
@@ -58,8 +63,8 @@ function statusMoveScore(state, c, move, target, allies, foes, role, safeHere) {
     const partnerFragile = hpPct(partner) < 65 || ['brawler', 'ranged'].includes(role.partnerRole)
     return (partnerFragile ? 95 : 55) * (0.4 + wTank + wSup * 0.6)
   }
-  if (move.effect?.volatile === 'protect') {
-    if ((c.volatile?.stall ?? 0) > 0) return -80 // never spam protect consecutively
+  if (move.effect?.volatile === 'protect' || PROTECT_IDS.has(id)) {
+    if ((c.volatile?.stall ?? 0) > 0) return -80
     if (!safeHere && myPct > 15) return 85 + wTank * 35
     if (myPct < 35 && hasAnyStatus(c)) return 40
     return -30
@@ -86,7 +91,7 @@ function statusMoveScore(state, c, move, target, allies, foes, role, safeHere) {
     return sick ? (75 + sick * 25) * (0.5 + wSup) : -60
   }
   if (ALLY_BUFF_IDS.has(id)) {
-    if (!partner) return -100 // never waste turn in 1v1 or alone
+    if (!partner) return -100
     if (id === 'helping-hand' && state.acted?.includes(partner.uid)) return -80
     return 78 * (0.3 + wSup + wTank * 0.3)
   }
@@ -112,7 +117,6 @@ function statusMoveScore(state, c, move, target, allies, foes, role, safeHere) {
     if (key === 'stickyweb' && h.stickyweb) return -80
     return 65 * (0.4 + wDis * 0.8 + wTank * 0.5)
   }
-  // Status/Debuff on target foe
   if (target) {
     let v = 0
     if (
@@ -138,7 +142,7 @@ function statusMoveScore(state, c, move, target, allies, foes, role, safeHere) {
   return -10
 }
 
-function positionScore(state, c, moved, path, allies, foes, role, canHitNow, cfg) {
+function positionScore(state, c, moved, path, allies, foes, role, canHitNow, hasRangedOption, cfg) {
   const partner = allies[0] ?? null
   const partnerRole = partner ? rolesForMember(cfg, partner.uid, partner).primary : null
   const effRole = role.primary === 'support' && !partner ? (role.secondary ?? 'disruptor') : role.primary
@@ -146,9 +150,17 @@ function positionScore(state, c, moved, path, allies, foes, role, canHitNow, cfg
   const lane = moved.pos.lane
   let score = 0
 
-  if (effRole === 'tank' || (effRole === 'support' && partner && !['tank', 'support'].includes(partnerRole))) {
+  if (!hasRangedOption) {
+    // Melee-only combatants should advance toward foes rather than camping at col 2
+    score += col === 0 ? 18 : col === 1 ? 8 : -16
+    if (foes.length) {
+      const minNow = Math.min(...foes.map((f) => distance(c, f)))
+      const minAfter = Math.min(...foes.map((f) => distance(moved, f)))
+      if (minNow > MELEE_REACH) score += (minNow - minAfter) * 52
+    }
+  } else if (effRole === 'tank' || (effRole === 'support' && partner && !['tank', 'support'].includes(partnerRole))) {
     score += col === 0 ? 32 : col === 1 ? 10 : -15
-    if (partner?.pos && lane === partner.pos.lane && col < partner.pos.col) score += 26 // shield behind ally
+    if (partner?.pos && lane === partner.pos.lane && col < partner.pos.col) score += 26
   } else if (effRole === 'brawler') {
     if (partner?.pos && ['tank', 'support'].includes(partnerRole) && !canHitNow) {
       if (lane === partner.pos.lane && col > partner.pos.col) score += 24
@@ -161,7 +173,6 @@ function positionScore(state, c, moved, path, allies, foes, role, canHitNow, cfg
     score += col === 1 ? 14 : col === 2 ? 6 : -6
   }
 
-  // Bonus for dodging straight shots when faster and under streak limit
   const sideways = normalizePath(path).some((d) => d === 'left' || d === 'right')
   if (sideways && (state.streak?.[c.uid] ?? 0) < DODGE_STREAK_LIMIT) {
     const shooterThreat = foes.some((f) => (f.stats?.spe ?? 0) < (c.stats?.spe ?? 0) && f.pos?.lane === c.pos.lane)
@@ -173,19 +184,19 @@ function positionScore(state, c, moved, path, allies, foes, role, canHitNow, cfg
 function bestRoleSwitch(state, c, activeSlot, legal, allies, foes, cfg, takenReserves, lastSwitched, claimedCells = new Set()) {
   if (lastSwitched[activeSlot] === state.turn) return null
   const avail = (legal.switches ?? []).filter((u) => !takenReserves.includes(u))
-  if (!avail.length) return null
+  if (!avail.length || !foes.length) return null
 
-  // Compute current mon's matchup & danger
-  const curBestDmg = Math.max(0, ...legal.uses.map((u) => {
+  const myBestOff = Math.max(0, ...legal.uses.map((u) => {
     const m = MOVES[u.move]
     if (!m || m.cls === 'status' || !u.target) return 0
     const t = findCombatant(state, u.target)
-    return t && moveEffectiveness(state, m, t) > 0 ? 1 : 0
+    return t ? moveEffectiveness(state, m, t) : 0
   }))
-  const worstIncomingType = Math.max(1, ...foes.flatMap((f) => (f.types ?? []).map((t) => typeEffectiveness(t, c.types ?? []))))
+  const worstIn = Math.max(1, ...foes.flatMap((f) => (f.types ?? []).map((t) => typeEffectiveness(t, c.types ?? []))))
   const badBoosts = Object.values(c.boosts ?? {}).some((n) => n <= -3)
-  const stranded = curBestDmg === 0
-  const threatened = (worstIncomingType >= 2 && hpPct(c) < 55) || badBoosts
+  const stranded = myBestOff === 0
+  const poorMatchup = worstIn >= 4 && myBestOff <= 1
+  const threatened = (worstIn >= 2 && hpPct(c) < 55) || badBoosts || poorMatchup
   if (!stranded && !threatened) return null
 
   const partner = allies[0] ?? null
@@ -201,11 +212,15 @@ function bestRoleSwitch(state, c, activeSlot, legal, allies, foes, cfg, takenRes
       const rFront = ['tank', 'support'].includes(rRole)
       if (pFront !== rFront) s += 25
     }
+    let resOffMax = 0, resDefMax = 0
     for (const f of foes) {
       const off = Math.max(0, ...(r.moves ?? []).map((m) => MOVES[m.id]).filter((mv) => mv && !mv.unsupported && mv.cls !== 'status').map((mv) => typeEffectiveness(mv.type, f.types ?? [])))
       const def = Math.max(1, ...(f.types ?? []).map((t) => typeEffectiveness(t, r.types ?? [])))
+      resOffMax = Math.max(resOffMax, off)
+      resDefMax = Math.max(resDefMax, def)
       s += off * 25 - def * 15
     }
+    if (!stranded && !badBoosts && hpPct(c) >= 55 && (resOffMax < 2 || resDefMax > 1)) continue
     if (s > bestScore) { bestScore = s; best = uid }
   }
   if (!best) return null
@@ -217,9 +232,183 @@ function bestRoleSwitch(state, c, activeSlot, legal, allies, foes, cfg, takenRes
   return { uid: best, pos }
 }
 
+function rankRoleCandidates(state, c, activeSlot, allies, foes, cfg, blockedCells, takenReserves, lastSwitched, cap = 4) {
+  const legal = legalCommands(state, c.uid)
+  const role = rolesForMember(cfg, c.uid, c)
+  if (allies[0]) role.partnerRole = rolesForMember(cfg, allies[0].uid, allies[0]).primary
+  const effRole = role.primary === 'support' && !allies.length ? (role.secondary ?? 'disruptor') : role.primary
+  const activeRole = effRole === role.primary ? role : { ...role, primary: effRole, secondary: role.primary }
+
+  if (legal.fixed && legal.uses.length > 0) {
+    const use = legal.uses[0]
+    let bestMove = 'stay', bestScore = -Infinity
+    for (const path of [[], ...legal.paths]) {
+      const dest = cellKey(c, path)
+      if (blockedCells.has(dest)) continue
+      const inc = incoming(state, c.uid, path)
+      const take = inc.worst?.max ?? 0
+      const s = (take < c.hp ? 1000 : 0) - take - path.length * 0.5
+      if (s > bestScore) { bestScore = s; bestMove = path.length === 0 ? 'stay' : path.length === 1 ? path[0] : path }
+    }
+    return [{ cmd: { uid: c.uid, move: bestMove, use }, score: bestScore, role: effRole }]
+  }
+
+  const hasRangedOption = legal.uses.some((u) => {
+    const m = MOVES[u.move]
+    if (!m || m.cls === 'status' || m.spatial === 'melee') return false
+    const t = u.target ? findCombatant(state, u.target) : null
+    return !t || moveEffectiveness(state, m, t) > 0
+  })
+
+  const out = []
+  const paths = [[], ...legal.paths]
+  for (const path of paths) {
+    const dest = cellKey(c, path)
+    if (blockedCells.has(dest)) continue
+    const moved = { ...c, pos: cellAfterPath(c.pos, path) }
+    const inc = incoming(state, c.uid, path)
+    const takeMax = inc.worst?.max ?? 0
+    const safeHere = takeMax < c.hp * 0.55
+    const stepUses = path.length ? legal.stepUsesFor(path) : legal.uses
+    const canHitNow = stepUses.some((u) => {
+      const m = MOVES[u.move]
+      if (!m || m.cls === 'status' || !u.target) return false
+      const t = findCombatant(state, u.target)
+      if (!t || moveEffectiveness(state, m, t) === 0) return false
+      return !spatialFactors(m, moved, t, { aim: t.pos, from: c.pos }).outOfReach
+    })
+    const posScore = positionScore(state, c, moved, path, allies, foes, activeRole, canHitNow, hasRangedOption, cfg)
+
+    for (const use of stepUses) {
+      const move = MOVES[use.move] ?? { id: use.move, cls: 'physical', power: 50, spatial: 'homing', target: 'normal' }
+      const target = use.target ? findCombatant(state, use.target) : null
+      let moveScore = 0
+      let lethalBypass = 1
+      if (move.cls === 'status') {
+        moveScore = statusMoveScore(state, c, move, target, allies, foes, activeRole, safeHere)
+      } else if (target) {
+        const pv = previewMove(state, c.uid, use, path)
+        const avg = pv.expected ? (pv.expected.min + pv.expected.max) * 0.5 : 0
+        if (pv.outOfReach) {
+          if (move.spatial === 'melee' && moveEffectiveness(state, move, target) > 0) {
+            const progress = distance(c, target) - distance(moved, target)
+            // If we have no status/buff/ranged option, reward closing in, but less than landing a real status/buff/ranged move while closing
+            moveScore = progress > 0 ? progress * 18 : -75
+          } else {
+            moveScore = -75
+          }
+        } else if (avg > 0) {
+          const pctHp = Math.min(1.5, avg / Math.max(1, target.hp))
+          const minKo = (pv.expected?.min ?? 0) >= target.hp
+          const avgKo = avg >= target.hp
+          const koBonus = minKo ? 130 : avgKo ? 85 : 0
+          if ((minKo || avgKo) && inc.worst?.foe === target.uid && actsBefore(state, moved, target, movePriority(state, c, getMove(use.move)))) {
+            lethalBypass = minKo ? 0.1 : 0.3
+          }
+          const itemBonus = move.id === 'knock-off' && target.item && !target.itemUsed ? 22 * (1 + roleWeight(activeRole, 'disruptor')) : 0
+          const offMult = 0.75 + roleWeight(activeRole, 'brawler') * 0.45 + roleWeight(activeRole, 'ranged') * 0.35 + roleWeight(activeRole, 'disruptor') * 0.15
+          const committedBonus = effRole === 'brawler' && Math.max(c.boosts?.atk ?? 0, c.boosts?.spa ?? 0) >= 1 ? 30 : 0
+          moveScore = pctHp * 95 * offMult + koBonus + itemBonus + committedBonus - (use.move === 'struggle' ? 60 : 0)
+          if (koBonus && (move.energyCost ?? 0) <= 8) moveScore += 8
+        } else {
+          moveScore = -95
+        }
+      }
+
+      const riskMult = effRole === 'tank' ? 0.25 : effRole === 'ranged' ? 0.65 : 0.45
+      const effTake = takeMax * lethalBypass
+      const riskPenalty = (effTake / Math.max(1, c.maxHp)) * 90 * riskMult + (effTake >= c.hp && move.effect?.volatile !== 'protect' && !PROTECT_IDS.has(move.id) ? 55 : 0)
+      const total = moveScore + posScore - riskPenalty - path.length * 1.5
+      const moveDir = path.length === 0 ? 'stay' : path.length === 1 ? path[0] : path
+      out.push({ cmd: { uid: c.uid, move: moveDir, use }, score: total, role: effRole })
+    }
+  }
+
+  // Deduplicate by (moveDir + use.move + use.target), keep top `cap`, AND guarantee at least one 'stay' / distinct-cell option so two allies can never deadlock on a shared cell.
+  out.sort((a, b) => b.score - a.score)
+  const picked = []
+  const seen = new Set()
+  const addItem = (item) => {
+    const key = `${Array.isArray(item.cmd.move) ? item.cmd.move.join(',') : item.cmd.move}:${item.cmd.use?.move}:${item.cmd.use?.target ?? ''}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    picked.push(item)
+    return true
+  }
+  for (const item of out) {
+    if (picked.length >= cap) break
+    addItem(item)
+  }
+  const bestStay = out.find((x) => x.cmd.move === 'stay')
+  if (bestStay) addItem(bestStay)
+  const seenCells = new Set(picked.map((x) => cellKey(c, x.cmd.move)))
+  for (const item of out) {
+    if (seenCells.size >= 3) break
+    const ck = cellKey(c, item.cmd.move)
+    if (!seenCells.has(ck)) {
+      seenCells.add(ck)
+      addItem(item)
+    }
+  }
+
+  // Include proactive/defensive switch option when warranted
+  const sw = bestRoleSwitch(state, c, activeSlot, legal, allies, foes, cfg, takenReserves, lastSwitched, blockedCells)
+  if (sw && !blockedCells.has(`${c.side}:${sw.pos.lane}:${sw.pos.col}`)) {
+    picked.push({
+      cmd: { uid: c.uid, move: 'stay', switch: sw.uid, switchPos: sw.pos },
+      score: (picked[0]?.score ?? 0) + 18,
+      role: effRole,
+      isSwitch: true,
+    })
+    picked.sort((a, b) => b.score - a.score)
+  }
+
+  if (!picked.length) picked.push({ cmd: { uid: c.uid, move: 'stay', ...(legal.uses[0] ? { use: legal.uses[0] } : {}) }, score: 0, role: effRole })
+  return picked
+}
+
+const aliveList = (s, i) => s.sides[i].team.filter((c) => !c.fainted)
+const boostTotal = (c) => Object.values(c.boosts ?? {}).reduce((a, b) => a + b, 0)
+
+function evaluateTactical(state, cfg) {
+  if (state.over) return state.over.winner === 'draw' ? 0 : state.over.winner === 0 ? 500 : -500
+  const share = (i) => state.sides[i].team.reduce((t, c) => t + c.hp / c.maxHp, 0) / Math.max(1, state.sides[i].team.length)
+  const sick = (i) => aliveList(state, i).filter(hasAnyStatus).length * 2.5
+  const aliveDiff = (aliveList(state, 0).length - aliveList(state, 1).length) / Math.max(1, state.sides[0].team.length)
+  const mine = activeOf(state, 0)
+  const theirs = activeOf(state, 1)
+  const edge = (a, b) => (a.length && b.length ? Math.max(...a.flatMap((x) => b.map((y) => Math.max(...x.types.map((t) => typeEffectiveness(t, y.types)))))) : 1)
+  const typeScore = Math.max(-1, Math.min(1, edge(mine, theirs) - edge(theirs, mine))) * 6
+  const boosts = Math.max(-8, Math.min(8, (mine.reduce((n, c) => n + boostTotal(c), 0) - theirs.reduce((n, c) => n + boostTotal(c), 0)) * 1.1))
+  const scr = state.field?.screens?.[0] ?? {}
+  const screensBonus = (scr.reflect > 0 ? 4 : 0) + (scr.lightscreen > 0 ? 4 : 0) + ((state.field?.tailwind?.[0] ?? 0) > 0 ? 4 : 0)
+
+  let formationBonus = 0
+  for (const c of mine) {
+    const role = rolesForMember(cfg, c.uid, c).primary
+    const hasMeleeOnly = !(c.moves ?? []).some((m) => {
+      const mv = MOVES[m.id]
+      return mv && mv.cls !== 'status' && mv.spatial !== 'melee'
+    })
+    if (hasMeleeOnly && theirs.some((f) => distance(c, f) <= MELEE_REACH)) formationBonus += 4
+    else if (!hasMeleeOnly && role === 'ranged' && c.pos.col === 2) formationBonus += 3
+    else if ((role === 'tank' || role === 'support') && c.pos.col === 0) formationBonus += 3
+  }
+
+  return 80 * (share(0) - share(1)) + 36 * aliveDiff + typeScore + boosts + screensBonus + formationBonus - (sick(0) - sick(1))
+}
+
+function cmdCellKey(c, cmd) {
+  if (cmd.switch !== undefined) {
+    const p = cmd.switchPos ?? c.pos
+    return `${c.side}:${p.lane}:${p.col}`
+  }
+  return cellKey(c, cmd.move)
+}
+
 /**
  * Pure deterministic Role-Driven Tactical Auto Battle evaluator for side 0.
- * Never mutates `state`, never touches `state.rng`, and always returns legal commands.
+ * Combines 5-role positioning & 4-move rotation with joint multi-turn real-engine simulation lookahead.
  */
 export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}) {
   const cfg = config ?? defaultAutoConfig()
@@ -233,117 +422,103 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
     .map((c) => ({ c, slot: team.findIndex((m) => m.uid === c.uid) + 1, activeSlot: activeIds.indexOf(c.uid) }))
     .sort((a, b) => ((b.c.stats?.spe ?? 0) - (a.c.stats?.spe ?? 0)) || (a.slot - b.slot))
 
-  const claimedCells = new Set()
-  const takenReserves = []
-  const commands = []
-  const trace = []
-
-  for (const { c, activeSlot } of active) {
-    const legal = legalCommands(state, c.uid)
-    const allies = activeOf(state, 0).filter((a) => a.uid !== c.uid && !a.fainted)
-    const role = rolesForMember(cfg, c.uid, c)
-    if (allies[0]) role.partnerRole = rolesForMember(cfg, allies[0].uid, allies[0]).primary
-    const effRole = role.primary === 'support' && !allies.length ? (role.secondary ?? 'disruptor') : role.primary
-    const activeRole = effRole === role.primary ? role : { ...role, primary: effRole, secondary: role.primary }
-
-    const blockedCells = new Set(claimedCells)
-    for (const other of active) if (other.c.uid !== c.uid) blockedCells.add(cellKey(other.c, 'stay'))
-
-    if (legal.fixed && legal.uses.length > 0) {
-      const use = legal.uses[0]
-      let bestMove = 'stay', bestScore = -Infinity
-      for (const path of [[], ...legal.paths]) {
-        const dest = cellKey(c, path)
-        if (blockedCells.has(dest)) continue
-        const inc = incoming(state, c.uid, path)
-        const take = inc.worst?.max ?? 0
-        const s = (take < c.hp ? 1000 : 0) - take - path.length * 0.5
-        if (s > bestScore) { bestScore = s; bestMove = path.length === 0 ? 'stay' : path.length === 1 ? path[0] : path }
-      }
-      claimedCells.add(cellKey(c, bestMove))
-      commands.push({ uid: c.uid, move: bestMove, use })
-      trace.push({ uid: c.uid, role: effRole, mode: 'fixed' })
-      continue
+  const fixedActive = active.filter(({ c }) => legalCommands(state, c.uid).fixed)
+  if (fixedActive.length === active.length || !active.length) {
+    const claimed = new Set()
+    const commands = []
+    const trace = []
+    for (const { c, activeSlot } of active) {
+      const blocked = new Set(claimed)
+      for (const o of active) if (o.c.uid !== c.uid) blocked.add(cellKey(o.c, 'stay'))
+      const best = rankRoleCandidates(state, c, activeSlot, active.filter((x) => x.c.uid !== c.uid).map((x) => x.c), foes, cfg, blocked, [], lastSwitched, 1)[0]
+      claimed.add(cmdCellKey(c, best.cmd))
+      commands.push(best.cmd)
+      trace.push({ uid: c.uid, role: best.role, mode: 'fixed' })
     }
-
-    // Check tactical switch if stranded or badly threatened
-    const sw = bestRoleSwitch(state, c, activeSlot, legal, allies, foes, cfg, takenReserves, lastSwitched, claimedCells)
-    if (sw && !blockedCells.has(`${c.side}:${sw.pos.lane}:${sw.pos.col}`)) {
-      takenReserves.push(sw.uid)
-      claimedCells.add(`${c.side}:${sw.pos.lane}:${sw.pos.col}`)
-      commands.push({ uid: c.uid, move: 'stay', switch: sw.uid, switchPos: sw.pos })
-      trace.push({ uid: c.uid, role: effRole, mode: 'switch', switch: sw.uid })
-      continue
-    }
-
-    const paths = [[], ...legal.paths]
-    let bestCmd = null
-    let bestScore = -Infinity
-
-    for (const path of paths) {
-      const dest = cellKey(c, path)
-      if (blockedCells.has(dest)) continue
-      const moved = { ...c, pos: cellAfterPath(c.pos, path) }
-      const inc = incoming(state, c.uid, path)
-      const takeMax = inc.worst?.max ?? 0
-      const safeHere = takeMax < c.hp * 0.55
-      const stepUses = path.length ? legal.stepUsesFor(path) : legal.uses
-      const canHitNow = stepUses.some((u) => {
-        const m = MOVES[u.move]
-        if (!m || m.cls === 'status' || !u.target) return false
-        const t = findCombatant(state, u.target)
-        if (!t || moveEffectiveness(state, m, t) === 0) return false
-        return !spatialFactors(m, moved, t, { aim: t.pos, from: c.pos }).outOfReach
-      })
-      const posScore = positionScore(state, c, moved, path, allies, foes, activeRole, canHitNow, cfg)
-
-      for (const use of stepUses) {
-        const move = MOVES[use.move] ?? { id: use.move, cls: 'physical', power: 50, spatial: 'homing', target: 'normal' }
-        const target = use.target ? findCombatant(state, use.target) : null
-        let moveScore = 0
-        if (move.cls === 'status') {
-          moveScore = statusMoveScore(state, c, move, target, allies, foes, activeRole, safeHere)
-        } else if (target) {
-          const pv = previewMove(state, c.uid, use, path)
-          const avg = pv.expected ? (pv.expected.min + pv.expected.max) * 0.5 : 0
-          if (pv.outOfReach) {
-            if (move.spatial === 'melee' && moveEffectiveness(state, move, target) > 0) {
-              const progress = distance(c, target) - distance(moved, target)
-              moveScore = progress * (effRole === 'brawler' ? 42 : 24)
-            } else {
-              moveScore = -40
-            }
-          } else if (avg > 0) {
-            const pctHp = Math.min(1.5, avg / Math.max(1, target.hp))
-            const koBonus = (pv.expected?.min ?? 0) >= target.hp ? 110 : avg >= target.hp ? 75 : 0
-            const itemBonus = move.id === 'knock-off' && target.item && !target.itemUsed ? 22 * (1 + roleWeight(activeRole, 'disruptor')) : 0
-            const offMult = 0.75 + roleWeight(activeRole, 'brawler') * 0.45 + roleWeight(activeRole, 'ranged') * 0.35 + roleWeight(activeRole, 'disruptor') * 0.15
-            const committedBonus = effRole === 'brawler' && Math.max(c.boosts?.atk ?? 0, c.boosts?.spa ?? 0) >= 1 ? 30 : 0
-            moveScore = pctHp * 95 * offMult + koBonus + itemBonus + committedBonus - (use.move === 'struggle' ? 60 : 0)
-            if (koBonus && (move.energyCost ?? 0) <= 8) moveScore += 8 // save energy on clean low-cost finisher
-          } else {
-            moveScore = -90 // immune / zero-damage attack
-          }
-        }
-
-        const riskMult = effRole === 'tank' ? 0.25 : effRole === 'ranged' ? 0.65 : 0.45
-        const riskPenalty = (takeMax / Math.max(1, c.maxHp)) * 90 * riskMult + (takeMax >= c.hp && move.effect?.volatile !== 'protect' ? 50 : 0)
-        const total = moveScore + posScore - riskPenalty - path.length * 1.5
-        if (total > bestScore) {
-          bestScore = total
-          const moveDir = path.length === 0 ? 'stay' : path.length === 1 ? path[0] : path
-          bestCmd = { uid: c.uid, move: moveDir, use }
-        }
-      }
-    }
-
-    const chosen = bestCmd ?? { uid: c.uid, move: 'stay', ...(legal.uses[0] ? { use: legal.uses[0] } : {}) }
-    claimedCells.add(cellKey(c, chosen.move))
-    commands.push(chosen)
-    trace.push({ uid: c.uid, role: effRole, mode: 'role', move: chosen.use?.move ?? null })
+    return { commands, trace }
   }
 
-  return { commands, trace }
+  // Generate top tactical options per active ally
+  const perAlly = active.map(({ c, activeSlot }) => {
+    const allies = active.filter((x) => x.c.uid !== c.uid).map((x) => x.c)
+    const blocked = new Set()
+    for (const o of active) if (o.c.uid !== c.uid) blocked.add(cellKey(o.c, 'stay'))
+    return rankRoleCandidates(state, c, activeSlot, allies, foes, cfg, blocked, [], lastSwitched, 4)
+  })
+
+  // Assemble non-colliding joint command sets (single or pair)
+  const joints = []
+  if (perAlly.length === 1) {
+    for (const opt of perAlly[0].slice(0, 6)) joints.push({ cmds: [opt.cmd], h: opt.score, roles: [opt.role] })
+  } else if (perAlly.length >= 2) {
+    const cA = active[0].c, cB = active[1].c
+    const pairs = []
+    for (const a of perAlly[0]) {
+      for (const b of perAlly[1]) {
+        if (a.cmd.switch && b.cmd.switch && a.cmd.switch === b.cmd.switch) continue
+        if (cmdCellKey(cA, a.cmd) === cmdCellKey(cB, b.cmd)) continue
+        // Ensure a switch doesn't enter a cell currently occupied by a living ally (phase -1 before phase 0)
+        if (a.cmd.switch && a.cmd.switchPos && a.cmd.switchPos.lane === cB.pos.lane && a.cmd.switchPos.col === cB.pos.col) continue
+        if (b.cmd.switch && b.cmd.switchPos && b.cmd.switchPos.lane === cA.pos.lane && b.cmd.switchPos.col === cA.pos.col) continue
+        pairs.push({ cmds: [a.cmd, b.cmd], h: a.score + b.score, roles: [a.role, b.role] })
+      }
+    }
+    pairs.sort((x, y) => y.h - x.h)
+    joints.push(...pairs.slice(0, 10))
+  }
+
+  if (!joints.length) {
+    const claimed = new Set()
+    const cmds = []
+    const roles = []
+    for (const { c, activeSlot } of active) {
+      const blocked = new Set(claimed)
+      for (const o of active) if (o.c.uid !== c.uid) blocked.add(cellKey(o.c, 'stay'))
+      const best = rankRoleCandidates(state, c, activeSlot, active.filter((x) => x.c.uid !== c.uid).map((x) => x.c), foes, cfg, blocked, [], lastSwitched, 1)[0]
+      claimed.add(cmdCellKey(c, best.cmd))
+      cmds.push(best.cmd)
+      roles.push(best.role)
+    }
+    return {
+      commands: cmds,
+      trace: cmds.map((cmd, idx) => ({ uid: cmd.uid, role: roles[idx], mode: 'fallback', move: cmd.use?.move ?? null })),
+    }
+  }
+
+  const foeReply = foes.length ? commandsForSide(state, 1) : []
+  const maxSims = ctx?.maxSims ?? 10
+  const seed = ((state.turn ?? 0) + 1) * 7919 + 17
+  let best = joints[0]
+  let bestVal = -Infinity
+
+  for (let i = 0; i < Math.min(joints.length, maxSims); i++) {
+    const cand = joints[i]
+    const s1 = simulate(state, [...cand.cmds, ...foeReply], seed)
+    if (!s1) continue
+    if (!s1.over && s1.phase === 'command') {
+      try {
+        stepMut(s1, [...commandsForSide(s1, 0), ...commandsForSide(s1, 1)])
+        for (let k = 0; k < 2 && s1.phase === 'replace' && !s1.over; k++) stepMut(s1, replacementCommands(s1))
+      } catch {
+        /* partial rollout stops cleanly */
+      }
+    }
+    const val = evaluateTactical(s1, cfg) + cand.h * 0.08
+    if (val > bestVal) {
+      bestVal = val
+      best = cand
+    }
+  }
+
+  return {
+    commands: best.cmds,
+    trace: best.cmds.map((cmd, idx) => ({
+      uid: cmd.uid,
+      role: best.roles[idx],
+      mode: cmd.switch ? 'switch' : 'role',
+      move: cmd.use?.move ?? null,
+    })),
+  }
 }
 
 /** Choose replacement Pokémon + role-optimal entry coordinates for every fainted slot on side 0 without duplicates. */
