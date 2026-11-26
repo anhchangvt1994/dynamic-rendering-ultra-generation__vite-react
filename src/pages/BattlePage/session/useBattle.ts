@@ -177,8 +177,8 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
     return change
   }, [session, phase, learnsets, nameOf, aiFor, refreshWinrate])
 
-  /** `picks`: one uid per empty slot of the player's side, in slot order (a single uid is accepted when one slot is empty). */
-  const replace = useCallback((picks: string | string[]) => {
+  /** `picks`: one uid (or `{ uid, pos }`) per empty slot of the player's side, in slot order. */
+  const replace = useCallback((picks: string | (string | { uid: string; pos?: { lane: number; col: number } })[]) => {
     if (busy.current || phase !== 'replace') return
     const before = clone(session.state)
     const result = session.submitReplacement(session.turn, picks)

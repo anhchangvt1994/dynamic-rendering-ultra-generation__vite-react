@@ -37,13 +37,13 @@ test('planEmergencyAuto skips enemy side, skips unavailable learnset, and ties b
   assert.deepEqual(plan, [{ uid: 'p2', slot: 1, moveId: 'aura-sphere' }])
 })
 
-test('when Auto replaces a move scripted explicitly, decideAutoCommands falls back cleanly to a legal move', () => {
+test('when Auto replaces a move on an immune mon, decideAutoCommands immediately uses the new legal move', () => {
   const p1 = mk('p1', 0, 65, ['psychic'], ['psychic', 'reflect'], ['focus-blast'])
   const f1 = mk('f1', 1, 1002, ['dark', 'ice'], ['tackle'])
   const s = createBattle({ seed: 9, mode: '1v1', sides: [{ team: [p1] }, { team: [f1] }] })
   p1.moves[1] = { id: 'focus-blast', energyCost: 10 }
   const cfg = defaultAutoConfig()
-  cfg.byPokemon.p1 = { moveMode: 'optimal', rules: [{ id: 'old', enabled: true, turn: { kind: 'always' }, when: [], action: { kind: 'move', moveId: 'reflect', target: 'auto' }, step: 'default' }] }
+  cfg.rolesByPokemon.p1 = { primary: 'ranged', secondary: null }
   const { commands } = decideAutoCommands(s, cfg)
   assert.equal(commands.length, 1)
   assert.equal(commands[0].use.move, 'focus-blast')

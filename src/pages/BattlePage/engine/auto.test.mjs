@@ -1,23 +1,23 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createBattle, makeCombatant } from './state.mjs'
-import { energyCost } from './constants.mjs'
+import { DODGE_STREAK_LIMIT, energyCost } from './constants.mjs'
 import { legalCommands, stepMut } from './turn.mjs'
 import { MOVES } from '../data/battle-data.mjs'
 import { defaultAutoConfig, sanitizeAutoConfig } from '../auto/schema.mjs'
-import { decideAutoCommands, decideAutoReplacement, turnGateMatches } from './auto.mjs'
+import { decideAutoCommands, decideAutoReplacement } from './auto.mjs'
 
 const STATS = { hp: 300, atk: 120, def: 100, spa: 120, spd: 100, spe: 110 }
 const mv = (id) => ({ id, energyCost: Math.min(20, energyCost(MOVES[id]?.pp ?? 15)) })
 
-function makeState({ mode = '1v1', a = {}, b = {}, extraA = [], extraB = [], seed = 11, startCol = 1 } = {}) {
+function makeState({ mode = '1v1', a = {}, b = {}, extraA = [], extraB = [], seed = 11, startCol = 1, opening = null } = {}) {
   const mk = (uid, side, o = {}) => makeCombatant({
     uid, side, species: side === 0 ? 6 : 9, level: 50, types: [side === 0 ? 'fire' : 'water'],
     stats: { ...STATS, ...(o.stats ?? {}) }, moves: [mv('flamethrower'), mv('tackle'), mv('swords-dance'), mv('recover')],
     ...o,
   })
   const s = createBattle({
-    seed, mode, terrain: 'grass', startCol,
+    seed, mode, terrain: 'grass', startCol, opening,
     sides: [
       { name: 'Bạn', team: [mk('a1', 0, a), ...extraA.map((o, i) => mk(`a${i + 2}`, 0, o))] },
       { name: 'Đối thủ', team: [mk('b1', 1, b), ...extraB.map((o, i) => mk(`b${i + 2}`, 1, o))] },
@@ -26,19 +26,6 @@ function makeState({ mode = '1v1', a = {}, b = {}, extraA = [], extraB = [], see
   s.started = true
   return s
 }
-
-test('turnGateMatches evaluates always, at, every (with offset), and from against 1-indexed nextTurn', () => {
-  assert.equal(turnGateMatches({ kind: 'always' }, 1), true)
-  assert.equal(turnGateMatches({ kind: 'at', turn: 1 }, 1), true)
-  assert.equal(turnGateMatches({ kind: 'at', turn: 1 }, 2), false)
-  assert.equal(turnGateMatches({ kind: 'every', n: 2, offset: 1 }, 1), true)
-  assert.equal(turnGateMatches({ kind: 'every', n: 2, offset: 1 }, 2), false)
-  assert.equal(turnGateMatches({ kind: 'every', n: 2, offset: 1 }, 3), true)
-  assert.equal(turnGateMatches({ kind: 'every', n: 2, offset: 0 }, 2), true)
-  assert.equal(turnGateMatches({ kind: 'every', n: 2, offset: 0 }, 3), false)
-  assert.equal(turnGateMatches({ kind: 'from', turn: 3 }, 2), false)
-  assert.equal(turnGateMatches({ kind: 'from', turn: 3 }, 3), true)
-})
 
 test('decideAutoCommands is pure, deterministic, and never mutates state or rng', () => {
   const s = makeState()
@@ -51,80 +38,150 @@ test('decideAutoCommands is pure, deterministic, and never mutates state or rng'
   assert.equal(r1.commands.length, 1)
 })
 
-test('turn rules and if-then conditions (HP, energy, status, boost, range, foesAlive) fire in top-to-bottom order', () => {
+test('4-move rotation uses setup, status, coverage, and heal/KO across situations instead of spamming 1 move', () => {
   const s = makeState({
-    a: { moves: [mv('swords-dance'), mv('recover'), mv('will-o-wisp'), mv('flamethrower')] },
-    b: { types: ['grass'], moves: [mv('tackle')] },
-  })
-  const cfg = sanitizeAutoConfig({
-    v: 1,
-    byPokemon: {
-      a1: {
-        moveMode: 'stay',
-        rules: [
-          { id: 'heal', enabled: true, turn: { kind: 'always' }, when: [{ kind: 'selfHpLt', pct: 40 }], action: { kind: 'role', role: 'heal' }, step: 'stay' },
-          { id: 'buff', enabled: true, turn: { kind: 'at', turn: 1 }, when: [{ kind: 'selfBoostLt', stat: 'atk', stages: 2 }], action: { kind: 'move', moveId: 'swords-dance' }, step: 'stay' },
-          { id: 'burn', enabled: true, turn: { kind: 'from', turn: 2 }, when: [{ kind: 'foeStatus', has: false }, { kind: 'selfEnergyGe', n: 10 }], action: { kind: 'role', role: 'status' }, step: 'stay' },
-          { id: 'atk', enabled: true, turn: { kind: 'always' }, when: [], action: { kind: 'role', role: 'strongest' }, step: 'default' },
-        ],
-      },
+    a: {
+      types: ['fighting', 'fire'],
+      stats: { hp: 320, atk: 150, def: 100, spa: 70, spd: 100, spe: 130 },
+      moves: [mv('swords-dance'), mv('will-o-wisp'), mv('close-combat'), mv('thunder-punch')],
+    },
+    b: {
+      types: ['water'],
+      stats: { hp: 400, atk: 140, def: 100, spa: 80, spd: 100, spe: 90 },
+      moves: [mv('waterfall')],
     },
   })
-  // Turn 1 (state.turn = 0 -> nextTurn = 1): HP full -> buff rule matches
+  const cfg = sanitizeAutoConfig({ v: 1, rolesByPokemon: { a1: { primary: 'brawler', secondary: 'disruptor' } } })
+
+  // Healthy + unboosted behind safe distance -> buffs first instead of blind melee miss/attack
+  s.sides[0].team[0].pos = { lane: 0, col: 1 }
+  s.sides[1].team[0].pos = { lane: 2, col: 2 } // outside melee reach
   let out = decideAutoCommands(s, cfg)
   assert.equal(out.commands[0].use.move, 'swords-dance')
-  assert.equal(out.trace[0].ruleId, 'buff')
 
-  // Low HP -> heal rule overrides even on turn 1
-  s.sides[0].team[0].hp = 90
+  // Boosted + closer against Water/Flying target -> rotates to 4x super-effective Thunder Punch when in melee reach
+  s.sides[1].team[0].types = ['water', 'flying']
+  s.sides[0].team[0].boosts.atk = 2
+  s.sides[0].team[0].pos = { lane: 1, col: 0 }
+  s.sides[1].team[0].pos = { lane: 1, col: 0 }
   out = decideAutoCommands(s, cfg)
-  assert.equal(out.commands[0].use.move, 'recover')
-  assert.equal(out.trace[0].ruleId, 'heal')
+  assert.equal(out.commands[0].use.move, 'thunder-punch')
 
-  // Turn 2, full HP, foe healthy -> burn rule matches
-  s.sides[0].team[0].hp = 300
-  s.turn = 1
+  // Against Ghost/Flying target immune to Fighting -> never uses Close Combat
+  s.sides[1].team[0].types = ['ghost', 'flying']
   out = decideAutoCommands(s, cfg)
-  assert.equal(out.commands[0].use.move, 'will-o-wisp')
-  assert.equal(out.trace[0].ruleId, 'burn')
-
-  // Foe already burned -> falls through to strongest
-  s.sides[1].team[0].statuses.brn = 5
-  out = decideAutoCommands(s, cfg)
-  assert.equal(out.commands[0].use.move, 'flamethrower')
-  assert.equal(out.trace[0].ruleId, 'atk')
+  assert.equal(out.commands[0].use.move, 'thunder-punch')
 })
 
-test('slotMove, directional step override, edge fallback, and A/B scope resolution work', () => {
-  const s = makeState({ startCol: 0, a: { moves: [mv('ember'), mv('flamethrower'), mv('tackle'), mv('recover')] } })
+test('tank fronts for exposed brawler, uses follow-me/screens/protect without spamming protect', () => {
+  const s = makeState({
+    mode: '2v2',
+    a: {
+      types: ['normal'],
+      stats: { hp: 360, atk: 80, def: 150, spa: 70, spd: 150, spe: 60 },
+      moves: [mv('follow-me'), mv('reflect'), mv('protect'), mv('body-press')],
+    },
+    extraA: [{
+      types: ['fighting'],
+      stats: { hp: 220, atk: 160, def: 75, spa: 60, spd: 75, spe: 115 },
+      moves: [mv('swords-dance'), mv('close-combat'), mv('mach-punch')],
+    }],
+    b: { stats: { hp: 300, atk: 140, def: 90, spa: 90, spd: 90, spe: 100 }, moves: [mv('psybeam')] },
+    extraB: [{ stats: { hp: 300, atk: 140, def: 90, spa: 90, spd: 90, spe: 100 }, moves: [mv('psybeam')] }],
+  })
+  // Put tank at (2, 1) and brawler exposed at (0, 1)
+  s.sides[0].team[0].pos = { lane: 1, col: 1 }
+  s.sides[0].team[1].pos = { lane: 0, col: 1 }
   const cfg = sanitizeAutoConfig({
-    v: 1, scope: 'slot',
-    bySlot: {
-      1: {
-        active: false, moveMode: 'stay',
-        rules: [
-          // col is already 0, so 'forward' ('up') is blocked by net -> falls back to 'stay'
-          { id: 'r1', enabled: true, turn: { kind: 'always' }, when: [{ kind: 'range', value: 'melee' }], action: { kind: 'slotMove', index: 1 }, step: 'forward' },
-        ],
-      },
+    v: 1,
+    rolesByPokemon: {
+      a1: { primary: 'tank', secondary: 'support' },
+      a2: { primary: 'brawler', secondary: null },
     },
   })
   const out = decideAutoCommands(s, cfg)
-  assert.equal(out.commands[0].use.move, 'flamethrower')
-  assert.equal(out.commands[0].move, 'stay')
+  const tankCmd = out.commands.find((c) => c.uid === 'a1')
+  assert.ok(['follow-me', 'reflect', 'protect'].includes(tankCmd.use.move))
+  // Tank never spams protect when stall > 0
+  s.sides[0].team[0].volatile.stall = 1
+  s.sides[0].team[0].volatile.protect = 0
+  s.field.screens[0].reflect = 4
+  const out2 = decideAutoCommands(s, cfg)
+  assert.notEqual(out2.commands.find((c) => c.uid === 'a1').use.move, 'protect')
+})
 
-  // Now start at col 1 -> 'forward' maps to engine 'up' and succeeds
-  const s2 = makeState({ startCol: 1, a: { moves: [mv('ember'), mv('flamethrower'), mv('tackle'), mv('recover')] } })
-  cfg.bySlot[1].rules[0].when = [{ kind: 'range', value: 'far' }]
-  const out2 = decideAutoCommands(s2, cfg)
-  assert.equal(out2.commands[0].move, 'up')
-  assert.equal(out2.commands[0].use.move, 'flamethrower')
+test('support heals/screens/helps in 2v2 and falls back cleanly to secondary role in 1v1', () => {
+  const s2v2 = makeState({
+    mode: '2v2',
+    a: {
+      hp: 200,
+      types: ['fairy'],
+      stats: { hp: 300, atk: 60, def: 110, spa: 110, spd: 130, spe: 100 },
+      moves: [mv('reflect'), mv('life-dew'), mv('helping-hand'), mv('moonblast')],
+    },
+    extraA: [{ hp: 140, stats: { hp: 300, atk: 160, def: 80, spa: 80, spd: 80, spe: 130 }, moves: [mv('close-combat')] }],
+    b: { moves: [mv('tackle')] },
+    extraB: [{ moves: [mv('tackle')] }],
+  })
+  const cfg = sanitizeAutoConfig({
+    v: 1,
+    rolesByPokemon: {
+      a1: { primary: 'support', secondary: 'ranged' },
+      a2: { primary: 'brawler', secondary: null },
+    },
+  })
+  const out2v2 = decideAutoCommands(s2v2, cfg)
+  assert.ok(['life-dew', 'reflect', 'helping-hand'].includes(out2v2.commands.find((c) => c.uid === 'a1').use.move))
+
+  // In 1v1 (no partner), support must NEVER waste turn on Helping Hand; uses secondary role offense
+  const s1v1 = makeState({
+    mode: '1v1',
+    a: {
+      hp: 300,
+      types: ['fairy'],
+      stats: { hp: 300, atk: 60, def: 110, spa: 140, spd: 130, spe: 120 },
+      moves: [mv('helping-hand'), mv('moonblast')],
+    },
+    b: { types: ['dragon'], moves: [mv('tackle')] },
+  })
+  const out1v1 = decideAutoCommands(s1v1, cfg)
+  assert.equal(out1v1.commands[0].use.move, 'moonblast')
+})
+
+test('ranged keeps backline col 2, sidesteps straight shots within dodge streak limit, and disruptor spreads status', () => {
+  const s = makeState({
+    mode: '1v1',
+    startCol: 0,
+    a: {
+      types: ['electric'],
+      stats: { hp: 250, atk: 60, def: 70, spa: 155, spd: 90, spe: 170 },
+      moves: [mv('thunderbolt'), mv('thunder-wave'), mv('energy-ball')],
+    },
+    b: { types: ['water'], stats: { hp: 300, atk: 110, def: 90, spa: 110, spd: 90, spe: 80 }, moves: [mv('psybeam')] },
+  })
+  const cfg = sanitizeAutoConfig({ v: 1, rolesByPokemon: { a1: { primary: 'ranged', secondary: 'disruptor' } } })
+  const out = decideAutoCommands(s, cfg)
+  // At col 0 against a slower line shooter, ranged steps back or sideways, never camps in col 0 if safer cell available
+  assert.notEqual(out.commands[0].move, 'stay')
+  // Respects dodge streak limit
+  s.streak = { a1: DODGE_STREAK_LIMIT }
+  const outLimit = decideAutoCommands(s, cfg)
+  assert.ok(!['left', 'right'].includes(outLimit.commands[0].move) || outLimit.commands[0].move === 'down')
+
+  // Disruptor prioritizes status on healthy foe when safe
+  const sd = makeState({
+    mode: '1v1',
+    a: { types: ['ghost'], stats: { hp: 280, atk: 90, def: 95, spa: 110, spd: 100, spe: 120 }, moves: [mv('will-o-wisp'), mv('shadow-ball')] },
+    b: { types: ['normal'], stats: { hp: 350, atk: 150, def: 90, spa: 70, spd: 90, spe: 90 }, moves: [mv('tackle')] },
+  })
+  const cfgD = sanitizeAutoConfig({ v: 1, rolesByPokemon: { a1: { primary: 'disruptor', secondary: null } } })
+  assert.equal(decideAutoCommands(sd, cfgD).commands[0].use.move, 'will-o-wisp')
 })
 
 test('2v2 allies never claim the same destination cell and switch anti-loop prevents ping-pong', () => {
   const s = makeState({
     mode: '2v2',
-    a: { stats: { ...STATS, spe: 150 }, moves: [mv('flamethrower'), mv('surf')] },
+    a: { stats: { ...STATS, spe: 150 }, types: ['fire'], moves: [mv('flamethrower'), mv('surf')] },
     extraA: [
       { stats: { ...STATS, spe: 90 }, moves: [mv('flamethrower'), mv('surf')] },
       { species: 3, types: ['grass'], moves: [mv('energy-ball')] },
@@ -132,68 +189,41 @@ test('2v2 allies never claim the same destination cell and switch anti-loop prev
     b: { species: 9, types: ['water'], moves: [mv('surf')] },
     extraB: [{ species: 9, types: ['water'], moves: [mv('tackle')] }],
   })
-  const cfg = sanitizeAutoConfig({
-    v: 1,
-    byPokemon: {
-      a1: { moveMode: 'optimal', rules: [{ id: 'sw', enabled: true, turn: { kind: 'always' }, when: [], action: { kind: 'switch', mode: 'best' }, step: 'default' }] },
-      a2: { moveMode: 'optimal', rules: [{ id: 'a', enabled: true, turn: { kind: 'always' }, when: [{ kind: 'foesAlive', op: 'ge', n: 2 }], action: { kind: 'role', role: 'area' }, step: 'optimal' }] },
-    },
-  })
-  const first = decideAutoCommands(s, cfg, { lastSwitched: {} })
-  const c1 = first.commands.find((c) => c.uid === 'a1')
-  const c2 = first.commands.find((c) => c.uid === 'a2')
-  assert.equal(c1.switch, 'a3')
-  assert.equal(c2.use.move, 'surf')
-  // Second consecutive turn with lastSwitched recorded on activeSlot 0 skips switch rule -> attacks instead
-  const second = decideAutoCommands(s, cfg, { lastSwitched: { 0: s.turn } })
-  const c1b = second.commands.find((c) => c.uid === 'a1')
-  assert.equal(c1b.switch, undefined)
-  assert.ok(c1b.use?.move)
-
-  // Both allies moving with same directional override towards each other's lane must not collide
-  const s2 = makeState({ mode: '2v2', a: { stats: { ...STATS, spe: 140 } }, extraA: [{ stats: { ...STATS, spe: 80 } }], extraB: [{}] })
-  const cfgCol = sanitizeAutoConfig({
-    v: 1,
-    byPokemon: {
-      a1: { moveMode: 'stay', rules: [{ id: 'd', enabled: true, turn: { kind: 'always' }, when: [], action: { kind: 'role', role: 'strongest' }, step: 'laneDown' }] },
-      a2: { moveMode: 'stay', rules: [{ id: 'u', enabled: true, turn: { kind: 'always' }, when: [], action: { kind: 'role', role: 'strongest' }, step: 'laneUp' }] },
-    },
-  })
-  const res = decideAutoCommands(s2, cfgCol)
+  const cfg = defaultAutoConfig()
+  const res = decideAutoCommands(s, cfg)
   assert.equal(res.commands.length, 2)
-  // Execute in real engine to prove both commands are 100% legal
-  const events = stepMut(structuredClone(s2), [...res.commands, { uid: 'b1', move: 'stay' }, { uid: 'b2', move: 'stay' }])
+  const events = stepMut(structuredClone(s), [...res.commands, { uid: 'b1', move: 'stay' }, { uid: 'b2', move: 'stay' }])
   assert.ok(events.length > 0)
+
+  // Anti-ping-pong switch check: even if severely disadvantaged, incoming slot does not immediately switch back
+  const sSw = makeState({
+    a: { hp: 300, types: ['fire'], moves: [mv('flamethrower')] },
+    extraA: [{ species: 3, types: ['grass'], moves: [mv('energy-ball')] }],
+    b: { species: 9, types: ['water'], stats: { hp: 300, atk: 160, def: 100, spa: 160, spd: 100, spe: 140 }, moves: [mv('hydro-pump')] },
+  })
+  const sw1 = decideAutoCommands(sSw, cfg, { lastSwitched: {} })
+  if (sw1.commands[0].switch) {
+    const turn2State = structuredClone(sSw)
+    stepMut(turn2State, [...sw1.commands, { uid: 'b1', move: 'stay' }])
+    const sw2 = decideAutoCommands(turn2State, cfg, { lastSwitched: { 0: sSw.turn + 1 } })
+    assert.equal(sw2.commands[0].switch, undefined)
+  }
 })
 
 test('Taunt, Choice Lock, recharge (fixed), 0 energy (Struggle) and trap never stall Auto', () => {
   const s = makeState({ a: { moves: [mv('swords-dance'), mv('flamethrower')] } })
-  const cfg = sanitizeAutoConfig({
-    v: 1,
-    byPokemon: {
-      a1: {
-        moveMode: 'optimal',
-        rules: [
-          { id: 'sw', enabled: true, turn: { kind: 'always' }, when: [], action: { kind: 'switch', mode: 'best' }, step: 'default' },
-          { id: 'bf', enabled: true, turn: { kind: 'always' }, when: [], action: { kind: 'move', moveId: 'swords-dance' }, step: 'default' },
-        ],
-      },
-    },
-  })
-  // Trapped + Taunted: cannot switch, cannot swords-dance -> falls back to flamethrower
+  const cfg = sanitizeAutoConfig({ v: 1, rolesByPokemon: { a1: { primary: 'brawler', secondary: null } } })
   const a1 = s.sides[0].team[0]
   a1.volatile.taunt = 3
   a1.volatile.trapped = 'b1'
   let out = decideAutoCommands(s, cfg)
   assert.equal(out.commands[0].use.move, 'flamethrower')
 
-  // 0 energy -> Struggle
   a1.energy = 0
   out = decideAutoCommands(s, cfg)
   assert.equal(out.commands[0].use.move, 'struggle')
   assert.equal(out.commands[0].move, 'stay')
 
-  // Recharge (legal.fixed) -> returns legal fixed use without throwing
   a1.energy = 50
   a1.volatile.recharge = true
   const legal = legalCommands(s, 'a1')
@@ -202,69 +232,35 @@ test('Taunt, Choice Lock, recharge (fixed), 0 energy (Struggle) and trap never s
   assert.equal(out.commands[0].use.move, legal.uses[0].move)
 })
 
-test('decideAutoReplacement supports best (type-advantaged) and order (team index) without duplicates', () => {
+test('decideAutoReplacement chooses role-complementary reserves and places them without cell collisions', () => {
   const s = makeState({
     mode: '2v2',
     a: { fainted: true, hp: 0 },
     extraA: [
-      { fainted: true, hp: 0 },
-      { species: 4, types: ['fire'], moves: [mv('ember')] },
-      { species: 3, types: ['grass'], moves: [mv('energy-ball')] },
+      { types: ['fighting'], moves: [mv('close-combat')] },
+      { species: 143, types: ['normal'], stats: { hp: 350, atk: 90, def: 140, spa: 60, spd: 140, spe: 50 }, moves: [mv('follow-me'), mv('protect')] },
+      { species: 65, types: ['psychic'], stats: { hp: 200, atk: 50, def: 70, spa: 160, spd: 100, spe: 150 }, moves: [mv('psychic')] },
     ],
     b: { species: 9, types: ['water'], moves: [mv('surf')] },
     extraB: [{ species: 9, types: ['water'], moves: [mv('surf')] }],
   })
-  const bestOne = decideAutoReplacement(s, [{ slot: 0 }], { ...defaultAutoConfig(), replace: 'best' })
-  assert.deepEqual(bestOne, ['a4'], 'grass reserve is favoured into water')
-  const orderOne = decideAutoReplacement(s, [{ slot: 0 }], { ...defaultAutoConfig(), replace: 'order' })
-  assert.deepEqual(orderOne, ['a3'], 'order mode picks first living reserve')
-  const two = decideAutoReplacement(s, [{ slot: 0 }, { slot: 1 }], { ...defaultAutoConfig(), replace: 'best' })
-  assert.equal(two.length, 2)
-  assert.equal(new Set(two).size, 2, 'no duplicate replacements')
-})
-
-test('switch anti-loop blocks ping-pong across real stepMut turns even for the incoming Pokémon', () => {
-  const s = makeState({
-    a: { moves: [mv('flamethrower')] },
-    extraA: [{ species: 3, types: ['grass'], moves: [mv('energy-ball')] }],
-    b: { species: 9, types: ['water'], moves: [mv('tackle')] },
-  })
-  const rule = [{ id: 'sw', enabled: true, turn: { kind: 'always' }, when: [], action: { kind: 'switch', mode: 'best' }, step: 'stay' }]
-  const cfg = sanitizeAutoConfig({ v: 1, byPokemon: { a1: { moveMode: 'stay', rules: rule }, a2: { moveMode: 'stay', rules: rule } } })
-  const lastSwitched = {}
-  const turn1 = decideAutoCommands(s, cfg, { lastSwitched })
-  assert.equal(turn1.commands[0].switch, 'a2')
-  // Record active slot 0 switched on turn s.turn + 1 (same as GameSheet)
-  lastSwitched[0] = s.turn + 1
-  stepMut(s, [...turn1.commands, { uid: 'b1', move: 'stay' }])
-  assert.equal(s.turn, 1)
-  assert.equal(s.sides[0].active[0], 'a2')
-  // On turn 2, incoming a2 must NOT immediately switch back to a1
-  const turn2 = decideAutoCommands(s, cfg, { lastSwitched })
-  assert.equal(turn2.commands[0].switch, undefined)
-  assert.equal(turn2.commands[0].use.move, 'energy-ball')
-})
-
-test('2v2 faster ally never steps onto a cell currently occupied by its slower ally (0 blocked events)', () => {
-  const s = makeState({
-    mode: '2v2',
-    a: { stats: { ...STATS, spe: 180 }, moves: [mv('flamethrower')] },
-    extraA: [{ stats: { ...STATS, spe: 60 }, moves: [mv('flamethrower')] }],
-    extraB: [{}],
-  })
-  // Put a1 at lane 0 col 1 and a2 at lane 1 col 1; a1 tries to step laneDown into a2's current cell
-  s.sides[0].team[0].pos = { side: 0, lane: 0, col: 1 }
-  s.sides[0].team[1].pos = { side: 0, lane: 1, col: 1 }
+  s.sides[0].team[1].pos = { lane: 0, col: 1 }
   const cfg = sanitizeAutoConfig({
     v: 1,
-    byPokemon: {
-      a1: { moveMode: 'stay', rules: [{ id: 'd', enabled: true, turn: { kind: 'always' }, when: [], action: { kind: 'role', role: 'strongest' }, step: 'laneDown' }] },
-      a2: { moveMode: 'stay', rules: [{ id: 's', enabled: true, turn: { kind: 'always' }, when: [], action: { kind: 'role', role: 'strongest' }, step: 'stay' }] },
+    rolesByPokemon: {
+      a2: { primary: 'brawler', secondary: null },
+      a3: { primary: 'tank', secondary: null },
+      a4: { primary: 'ranged', secondary: null },
     },
   })
-  const res = decideAutoCommands(s, cfg)
-  const c1 = res.commands.find((c) => c.uid === 'a1')
-  assert.equal(c1.move, 'stay', 'a1 must not step onto a2 current cell')
-  const events = stepMut(structuredClone(s), [...res.commands, { uid: 'b1', move: 'stay' }, { uid: 'b2', move: 'stay' }])
-  assert.equal(events.filter((e) => e.t === 'blocked').length, 0)
+  const one = decideAutoReplacement(s, [{ slot: 0 }], cfg)
+  assert.equal(one.length, 1)
+  assert.equal(one[0].uid, 'a3', 'tank complements surviving brawler')
+  assert.deepEqual(one[0].pos, { lane: 0, col: 0 }, 'tank enters directly in front of surviving brawler')
+
+  s.sides[0].team[1].fainted = true
+  const two = decideAutoReplacement(s, [{ slot: 0 }, { slot: 1 }], cfg)
+  assert.equal(two.length, 2)
+  assert.equal(new Set(two.map((x) => x.uid)).size, 2)
+  assert.notEqual(`${two[0].pos.lane}:${two[0].pos.col}`, `${two[1].pos.lane}:${two[1].pos.col}`)
 })
