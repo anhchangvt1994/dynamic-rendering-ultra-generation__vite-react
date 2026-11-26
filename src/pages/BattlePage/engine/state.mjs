@@ -74,6 +74,7 @@ export function createBattle({ seed, mode, sides, terrain = 'grass', weather = n
     over: null,
     started: false,
     phase: 'command',
+    emergencyMoves: {},
     pending: [],
   }
 }
