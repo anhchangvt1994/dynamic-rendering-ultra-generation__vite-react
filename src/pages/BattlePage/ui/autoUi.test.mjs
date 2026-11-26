@@ -4,17 +4,19 @@ import { readFileSync } from 'node:fs'
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')
 
-test('AutoSetupModal has dialog a11y, Esc close, A/B scope tabs, 3 presets, rule CRUD and save actions', () => {
+test('AutoSetupModal has dialog a11y, Esc/Tab trap, speed/toggle, formation summary, /dang-nhap link, and no rule builder', () => {
   const src = read('./AutoSetupModal.tsx')
   assert.match(src, /role="dialog"/)
   assert.match(src, /aria-modal="true"/)
   assert.match(src, /Escape/)
-  assert.match(src, /Theo Pokémon/)
-  assert.match(src, /Theo vị trí đội/)
-  assert.match(src, /AUTO_PRESETS/)
-  assert.match(src, /presetScript/)
+  assert.match(src, /onCloseRef/)
+  assert.match(src, /\}, \[\]\)/)
+  assert.match(src, /e\.key === 'Tab'/)
   assert.match(src, /Lưu mặc định/)
   assert.match(src, /prefers-reduced-motion/)
+  assert.match(src, /\/dang-nhap/)
+  assert.match(src, /selectOpeningFormation|ROLE_META/)
+  assert.ok(!src.includes('AUTO_PRESETS') && !src.includes('CONDITION_KINDS') && !src.includes('presetScript'))
 })
 
 test('BattlePage styles define compact in-battle Auto bar with 320px responsiveness and reduced-motion rule', () => {
@@ -32,7 +34,7 @@ test('Map InfoCard wires pre-battle Auto/speed controls and AutoSetupModal into 
   assert.match(card, /battleUrl\(\{[^}]*auto:\s*autoOn[^}]*speed/)
 })
 
-test('GameSheet runs deterministic Auto turns/replacements, cleans up timers, pauses on manual click, and passes timeScale', () => {
+test('GameSheet runs deterministic role-based Auto turns/replacements, cleans up timers, pauses on manual click, and passes timeScale', () => {
   const gs = read('./GameSheet.tsx')
   assert.match(gs, /decideAutoCommands/)
   assert.match(gs, /decideAutoReplacement/)
@@ -43,9 +45,13 @@ test('GameSheet runs deterministic Auto turns/replacements, cleans up timers, pa
   assert.match(gs, /AutoSetupModal/)
 })
 
-test('AutoSetupModal focus/Escape effect runs once on mount (uses ref for onClose) and traps Tab', () => {
-  const src = read('./AutoSetupModal.tsx')
-  assert.match(src, /onCloseRef/)
-  assert.match(src, /\}, \[\]\)/)
-  assert.match(src, /e\.key === 'Tab'/)
+test('TeamManager on /dang-nhap configures tactical roles and live 3x3 opening formation', () => {
+  const tm = read('../../MiniGamePage/trainer/TeamManager.tsx')
+  const ed = read('../../MiniGamePage/trainer/TeamRolesEditor.tsx')
+  const tc = read('../../AccountPage/TrainerCard.tsx')
+  assert.match(tm, /TeamRolesEditor/)
+  assert.match(ed, /TACTICAL_ROLES/)
+  assert.match(ed, /selectOpeningFormation/)
+  assert.match(ed, /Gợi ý/)
+  assert.match(tc, /saveAutoConfig/)
 })

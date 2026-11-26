@@ -98,7 +98,7 @@ export default function InfoCard({ picked, owned, nameOf, npcs, artOf, onClose, 
     let live = true
     void loadPlayerTeam().then((team) => {
       if (!live) return
-      setAutoTeam(team.map((c: any, idx: number) => ({ uid: c.uid, species: c.species, name: c.name ?? nameOf(c.species), slot: idx + 1, moves: c.moves ?? [] })))
+      setAutoTeam(team.map((c: any, idx: number) => ({ uid: c.uid, species: c.species, name: c.name ?? nameOf(c.species), slot: idx + 1, stats: c.stats, moves: c.moves ?? [] })))
     }).catch(() => {})
     return () => { live = false }
   }, [autoOpen, autoTeam.length, nameOf])

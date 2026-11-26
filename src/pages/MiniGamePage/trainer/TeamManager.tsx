@@ -12,6 +12,7 @@ import { getPokemonImage } from 'pages/PokemonPage/navigation.mjs'
 import { bondOf, slotsFor } from '../minigame.mjs'
 import { useSpeciesNames } from '../useSpeciesNames'
 import { teamCandidates } from './teamView.mjs'
+import TeamRolesEditor, { type RoleMap } from './TeamRolesEditor'
 import {
   NAME_MAX,
   TEAMS_MAX,
@@ -73,18 +74,23 @@ export function TeamSkeleton() {
 export const teamHue = (slot: number) => (slot * 47 + 8) % 360
 
 // levels already read, so a second open is instant
+type CachedBuild = { level: number; stats?: number[]; moves?: string[] }
 const levelCache = new Map<string, number>()
+const buildMetaCache = new Map<string, { stats?: number[]; moves?: string[] }>()
 /** Read the Pokémon's levels ahead of the sheet opening. */
 export const warmLevels = (
   ids: string[],
-  loadBuild: (id: string) => Promise<{ level: number }>
+  loadBuild: (id: string) => Promise<CachedBuild>
 ) =>
   Promise.all(
     ids
       .filter((id) => !levelCache.has(id))
       .map((id) =>
         loadBuild(id).then(
-          (b) => void levelCache.set(id, b.level),
+          (b) => {
+            levelCache.set(id, b.level)
+            if (b.stats || b.moves) buildMetaCache.set(id, { stats: b.stats, moves: b.moves })
+          },
           () => {}
         )
       )
@@ -93,19 +99,22 @@ export const warmLevels = (
 type Props = {
   /** teams already known by the caller: nothing to wait for */
   initial?: { teams: Team[]; active: number }
+  initialRoles?: RoleMap
   caresReady?: boolean
   individuals: Individual[]
   trainer: { level: number; team: string[] }
   cares: Record<string, { affection: number }>
-  loadBuild: (id: string) => Promise<{ level: number }>
+  loadBuild: (id: string) => Promise<CachedBuild>
   readTeams: () => Promise<{ rows: Team[]; active: number }>
   onSave: (teams: Team[], active: number) => Promise<void>
+  onSaveRoles?: (roles: RoleMap) => Promise<void>
   onDone: () => void
 }
 
 /** Up to ten named teams: tabs to switch, a roster to fill them, and a one-tap move between teams. */
 export default function TeamManager({
   initial,
+  initialRoles,
   caresReady = true,
   individuals,
   trainer,
@@ -113,6 +122,7 @@ export default function TeamManager({
   loadBuild,
   readTeams,
   onSave,
+  onSaveRoles,
   onDone,
 }: Props) {
   const nameOf = useSpeciesNames()
@@ -124,8 +134,16 @@ export default function TeamManager({
   const [active, setActive] = useState(() => initial?.active ?? 1)
   const [edit, setEdit] = useState(() => initial?.active ?? 1)
   const [moving, setMoving] = useState<string | null>(null)
+  const [roles, setRoles] = useState<RoleMap>(() => initialRoles ?? {})
+  const rolesTouched = useRef(false)
+  useEffect(() => {
+    if (!rolesTouched.current && initialRoles) setRoles(initialRoles)
+  }, [initialRoles])
   const [levels, setLevels] = useState<Record<string, number>>(() =>
     Object.fromEntries(levelCache)
+  )
+  const [buildMeta, setBuildMeta] = useState<Record<string, { stats?: number[]; moves?: string[] }>>(() =>
+    Object.fromEntries(buildMetaCache)
   )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -162,14 +180,21 @@ export default function TeamManager({
           loadBuild(i.id).then(
             (b) => {
               levelCache.set(i.id, b.level)
-              return [i.id, b.level] as const
+              if (b.stats || b.moves) buildMetaCache.set(i.id, { stats: b.stats, moves: b.moves })
+              return [i.id, b] as const
             },
-            () => [i.id, 1] as const
+            () => [i.id, { level: 1 } as CachedBuild] as const
           )
         )
       ).then(
-        (got) =>
-          live && setLevels((prev) => ({ ...prev, ...Object.fromEntries(got) }))
+        (got) => {
+          if (!live) return
+          setLevels((prev) => ({ ...prev, ...Object.fromEntries(got.map(([id, b]) => [id, b.level])) }))
+          setBuildMeta((prev) => ({
+            ...prev,
+            ...Object.fromEntries(got.filter(([, b]) => b.stats || b.moves).map(([id, b]) => [id, { stats: b.stats, moves: b.moves }])),
+          }))
+        }
       )
     return () => {
       live = false
@@ -418,6 +443,7 @@ export default function TeamManager({
     try {
       snap.current.saved = true
       await onSave(teams, active)
+      if (onSaveRoles) await onSaveRoles(roles)
       onDone()
     } catch (e: any) {
       snap.current.saved = false
@@ -594,6 +620,23 @@ export default function TeamManager({
           ? `Chạm một đội phía trên để chuyển ${label(moving)} sang đó.`
           : 'Kéo thả để đổi vị trí hoặc sang đội khác. Kéo ra ngoài hoặc bấm ✕ để bỏ khỏi đội.'}
       </p>
+
+      <TeamRolesEditor
+        members={current.members
+          .filter((id): id is string => Boolean(id && byId.get(id)))
+          .map((id) => ({
+            uid: id,
+            speciesId: byId.get(id)!.speciesId,
+            name: label(id),
+            stats: buildMeta[id]?.stats,
+            moves: buildMeta[id]?.moves,
+          }))}
+        roles={roles}
+        onChange={(next) => {
+          rolesTouched.current = true
+          setRoles(next)
+        }}
+      />
 
       <ul className="tm-roster">
         {rows.map(({ individual, ok, reason }) => {
