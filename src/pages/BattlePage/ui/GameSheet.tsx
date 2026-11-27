@@ -6,7 +6,7 @@ import { useSpeciesNames } from 'pages/MiniGamePage/useSpeciesNames'
 import { BattleStyle } from '../styles'
 import { initiative } from '../engine/preview.mjs'
 import { legalCommands } from '../engine/turn.mjs'
-import { decideAutoCommands, decideAutoReplacement } from '../engine/auto.mjs'
+import { decideAutoReplacement } from '../engine/auto.mjs'
 import { stepCost } from '../engine/mobility.mjs'
 import { useBattle } from '../session/useBattle'
 import { planEmergencyAuto } from '../session/emergencyAuto.mjs'
@@ -301,30 +301,39 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
       }
     }
   }, [autoOn, b.phase, b.state, b.learnsets, b.learnsetState, b.retryLearnset])
-  // Auto turn runner: submits deterministic legal commands after a brief speed-scaled pause; cancels on any state change.
+  // Auto turn runner: computes tactical search off-thread in Worker after a speed-scaled pause; cancels on any state/manual change.
   useEffect(() => {
     if (!autoOn || autoModalOpen || popup || b.phase !== 'choose' || b.thinking || b.state.over) return
+    let cancelled = false
     const delay = reduced ? 200 : speed === 4 ? 60 : speed === 2 ? 160 : 320
     const id = window.setTimeout(() => {
-      const overrides = new Map(Object.entries(b.learnsets).map(([k, v]) => [Number(k), v]))
-      for (const swap of planEmergencyAuto(b.session.state, overrides)) {
-        try { b.replaceMove(swap.uid, swap.slot, swap.moveId) } catch { /* deferred/invalid */ }
-      }
-      const currentState = b.session.state
-      const { commands: autoCmds } = decideAutoCommands(currentState, autoConfig, { lastSwitched: lastSwitchedRef.current })
-      const activeIds = currentState.sides[0]?.active ?? []
-      for (const cmd of autoCmds) {
-        if ('switch' in cmd && cmd.switch) {
-          const activeSlot = activeIds.indexOf(cmd.uid)
-          // stepMut increments state.turn by 1 during this turn, so next turn sees state.turn === currentState.turn + 1
-          if (activeSlot >= 0) lastSwitchedRef.current[activeSlot] = currentState.turn + 1
+      void (async () => {
+        if (cancelled) return
+        const overrides = new Map(Object.entries(b.learnsets).map(([k, v]) => [Number(k), v]))
+        for (const swap of planEmergencyAuto(b.session.state, overrides)) {
+          try { b.replaceMove(swap.uid, swap.slot, swap.moveId) } catch { /* deferred/invalid */ }
         }
-      }
-      setSkipping(false)
-      void b.choose(autoCmds)
+        if (cancelled) return
+        const turnAtDispatch = b.session.turn
+        const activeIdsAtDispatch = [...(b.session.state.sides[0]?.active ?? [])]
+        const res = await b.chooseAuto(autoConfig, { lastSwitched: lastSwitchedRef.current })
+        if (cancelled || !res?.commands) return
+        for (const cmd of res.commands) {
+          if ('switch' in cmd && cmd.switch) {
+            const activeSlot = activeIdsAtDispatch.indexOf(cmd.uid)
+            // stepMut increments state.turn by 1 during this turn, so next turn sees state.turn === turnAtDispatch + 1
+            if (activeSlot >= 0) lastSwitchedRef.current[activeSlot] = turnAtDispatch + 1
+          }
+        }
+        setSkipping(false)
+        void b.choose(res.commands)
+      })()
     }, delay)
-    return () => window.clearTimeout(id)
-  }, [autoOn, autoModalOpen, popup, b.phase, b.thinking, b.state, b.session, b.learnsets, b.replaceMove, autoConfig, speed, reduced, b.choose])
+    return () => {
+      cancelled = true
+      window.clearTimeout(id)
+    }
+  }, [autoOn, autoModalOpen, popup, b.phase, b.thinking, b.state, b.session, b.learnsets, b.replaceMove, b.chooseAuto, autoConfig, speed, reduced, b.choose])
   // Auto replacement runner: picks fainted replacements after a brief beat so the player sees the KO.
   useEffect(() => {
     if (!autoOn || autoModalOpen || b.phase !== 'replace' || !b.pending.length) return

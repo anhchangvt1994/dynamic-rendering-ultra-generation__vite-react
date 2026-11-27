@@ -1,6 +1,7 @@
 import { chooseCommands, mixUp } from '../ai/search.mjs'
 import { commandsForSide } from '../ai/policy.mjs'
 import { estimateWinrate } from '../ai/winrate.mjs'
+import { decideAutoCommands } from '../engine/auto.mjs'
 
 /**
  * Talks to the AI Worker with a deadline. `worker` is anything with postMessage and an onmessage slot (or null:
@@ -59,6 +60,20 @@ export function createAiClient({ worker = null, deadlineMs = 1200 } = {}) {
         }
       }
       return { commands: mixUp(state, side, commandsForSide(state, side), opts.seed ?? 1, opts.dodgeRate ?? 1, opts.maxDodgeStreak), source: 'fallback' }
+    },
+    /** Deep tactical Auto commands for side 0: runs off-thread in Worker, else locally; falls back cleanly. */
+    async chooseAuto(state, config, opts = {}) {
+      if (worker) {
+        const r = await ask({ type: 'auto', state, config, opts })
+        if (r.type === 'auto' && r.result?.commands) return { ...r.result, source: 'worker' }
+      } else {
+        try {
+          return { ...decideAutoCommands(state, config, opts), source: 'local' }
+        } catch {
+          /* fall through */
+        }
+      }
+      return { ...decideAutoCommands(state, config, { ...opts, maxJoints: 4, maxReplies: 1 }), source: 'fallback' }
     },
     /** Win-rate estimate, or null when it could not be had in time (the bar then stays where it was). */
     async winrate(state, { games = 150, seed = 1 } = {}) {

@@ -34,9 +34,12 @@ test('Map InfoCard wires pre-battle Auto/speed controls and AutoSetupModal into 
   assert.match(card, /battleUrl\(\{[^}]*auto:\s*autoOn[^}]*speed/)
 })
 
-test('GameSheet runs deterministic role-based Auto turns/replacements, cleans up timers, pauses on manual click, and passes timeScale', () => {
+test('GameSheet runs off-thread Auto turns with cancellation guard, cleanups, pause on manual click, and passes timeScale', () => {
   const gs = read('./GameSheet.tsx')
-  assert.match(gs, /decideAutoCommands/)
+  const ub = read('../session/useBattle.ts')
+  assert.match(ub, /chooseAuto/)
+  assert.match(gs, /b\.chooseAuto/)
+  assert.match(gs, /cancelled/)
   assert.match(gs, /decideAutoReplacement/)
   assert.match(gs, /useBattle\([^\n]*\{\s*timeScale:\s*speed\s*\}/)
   assert.match(gs, /timeScale:\s*speed/)

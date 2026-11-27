@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { beatsFromEvents } from '../fx/choreo.mjs'
 import { createPlayer } from '../fx/player.mjs'
 import { aiLevel } from '../ai/levels.mjs'
+import { decideAutoCommands } from '../engine/auto.mjs'
 import { createAiClient } from './aiClient.mjs'
 import { createSession } from './session.mjs'
 import { applyBeatToSnapshot, snapshotOf } from './playback.mjs'
@@ -179,6 +180,20 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
     return change
   }, [session, phase, learnsets, nameOf, aiFor, refreshWinrate])
 
+  const chooseAuto = useCallback(async (config: any, ctx: any = {}) => {
+    if (busy.current || phaseRef.current !== 'choose' || session.result()) return null
+    const turn = session.turn
+    const rev = session.revision
+    const snap = clone(session.state)
+    const res = ai.current
+      ? await ai.current.chooseAuto(snap, config, ctx)
+      : { ...decideAutoCommands(snap, config, ctx), source: 'local' }
+    if (!alive.current || phaseRef.current !== 'choose' || session.turn !== turn || session.revision !== rev || session.result()) {
+      return null
+    }
+    return res
+  }, [session])
+
   const setRoles = useCallback((cfg: any) => {
     session.setRoles?.(cfg)
     if (phaseRef.current === 'choose') {
@@ -250,6 +265,7 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
     retryLearnset,
     replaceMove,
     setRoles,
+    chooseAuto,
     choose,
     replace,
     advancePlayback,

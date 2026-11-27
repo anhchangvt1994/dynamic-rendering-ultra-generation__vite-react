@@ -264,3 +264,40 @@ test('session replaceMove rejects side-1, inactive, replace-phase, over-state, a
   assert.ok(rev1 > rev0)
 })
 
+test('aiProtocol and aiClient chooseAuto run off-thread via worker and fall back locally on error/missing worker', async () => {
+  const s = createSession(setup(mine(2), { kind: 'gym', id: 'kanto-brock' }), 20)
+  const r = handle({ id: 7, type: 'auto', state: s.state, config: { v: 1 }, opts: { maxJoints: 6, maxReplies: 2 } })
+  assert.equal(r.id, 7)
+  assert.equal(r.type, 'auto')
+  assert.ok(Array.isArray(r.result?.commands) && r.result.commands.length === 2)
+
+  // Local client (no worker)
+  const localAi = createAiClient()
+  const loc = await localAi.chooseAuto(s.state, { v: 1 }, { maxJoints: 6, maxReplies: 2 })
+  assert.equal(loc.source, 'local')
+  assert.equal(loc.commands.length, 2)
+
+  // Worker client + error fallback
+  let disposed = false
+  let failNext = false
+  const fakeWorker = {
+    onmessage: null,
+    onerror: null,
+    postMessage(msg) {
+      if (failNext) queueMicrotask(() => this.onerror?.(new Error('boom')))
+      else queueMicrotask(() => this.onmessage?.({ data: handle(msg) }))
+    },
+    terminate() { disposed = true },
+  }
+  const workerAi = createAiClient({ worker: fakeWorker, deadlineMs: 500 })
+  const wRes = await workerAi.chooseAuto(s.state, { v: 1 }, { maxJoints: 6, maxReplies: 2 })
+  assert.equal(wRes.source, 'worker')
+  assert.deepEqual(wRes.commands, loc.commands)
+  failNext = true
+  const fbRes = await workerAi.chooseAuto(s.state, { v: 1 }, { maxJoints: 6, maxReplies: 2 })
+  assert.equal(fbRes.source, 'fallback')
+  assert.equal(fbRes.commands.length, 2)
+  workerAi.dispose()
+  assert.equal(disposed, true)
+})
+
