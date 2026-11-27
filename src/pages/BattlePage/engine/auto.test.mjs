@@ -391,6 +391,17 @@ test('double-KO replacement yields a complementary formation: ranged at col 2, e
   assert.notDeepEqual(ranged.pos, tank.pos)
 })
 
+test('defensive setup (Defense Curl) stops once its own stat reached +2 instead of repeating forever', () => {
+  const s = makeState({
+    mode: '1v1',
+    a: { stats: { hp: 340, atk: 170, def: 120, spa: 100, spd: 210, spe: 78 }, moves: [mv('defense-curl'), mv('tackle')] },
+    b: { types: ['normal'], stats: { hp: 400, atk: 90, def: 140, spa: 60, spd: 140, spe: 60 }, moves: [mv('tackle')] },
+  })
+  const cfg = sanitizeAutoConfig({ v: 1, rolesByPokemon: { a1: { primary: 'tank', secondary: null } } })
+  s.sides[0].team[0].boosts.def = 2
+  assert.equal(decideAutoCommands(s, cfg).commands[0].use.move, 'tackle')
+})
+
 test('2v2 melee allies converging from lanes 0 and 2 never collide onto lane 1', () => {
   const s = makeState({
     mode: '2v2',

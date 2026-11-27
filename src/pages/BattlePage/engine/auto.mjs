@@ -106,7 +106,8 @@ function statusMoveScore(state, c, move, target, allies, foes, role, safeHere, w
     return urgency * (0.6 + wTank * 0.6 + wSup * 0.4 + wDis * 0.3)
   }
   if (isSetupMove(move)) {
-    const mainBoost = Math.max(c.boosts?.atk ?? 0, c.boosts?.spa ?? 0, c.boosts?.spe ?? 0)
+    const boosted = Object.keys(move.effect?.boosts ?? {}).filter((k) => (move.effect.boosts[k] ?? 0) > 0)
+    const mainBoost = Math.max(c.boosts?.atk ?? 0, c.boosts?.spa ?? 0, c.boosts?.spe ?? 0, ...boosted.map((k) => c.boosts?.[k] ?? 0))
     if (mainBoost >= 2 || myPct < 45 || !safeHere) return -25
     const behindCover = partner && c.pos.lane === partner.pos.lane && c.pos.col > partner.pos.col
     const lowFoe = foes.some((f) => hpPct(f) <= 30)

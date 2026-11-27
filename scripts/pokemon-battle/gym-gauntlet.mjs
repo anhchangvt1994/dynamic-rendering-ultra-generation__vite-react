@@ -15,7 +15,7 @@ import { decideAutoCommands, decideAutoReplacement } from '../../src/pages/Battl
 import { defaultAutoConfig } from '../../src/pages/BattlePage/auto/schema.mjs'
 import { selectOpeningFormation } from '../../src/pages/BattlePage/auto/formation.mjs'
 import { SPECIES } from '../../src/pages/BattlePage/data/battle-data.mjs'
-import { computeStats, usableMoves } from '../../src/pages/BattlePage/engine/teamAdapter.mjs'
+import { combatantFromBuild, computeStats, usableMoves } from '../../src/pages/BattlePage/engine/teamAdapter.mjs'
 import { makeCombatant } from '../../src/pages/BattlePage/engine/state.mjs'
 import { createRng } from '../../src/pages/BattlePage/engine/rng.mjs'
 import { AUTO_WEIGHTS } from '../../src/pages/BattlePage/engine/autoWeights.mjs'
@@ -44,7 +44,9 @@ const realTeam = () => SPECIES_IDS.map((id, i) => {
   const stats = { hp, atk, def, spa, spd, spe }
   return makeCombatant({ uid: `p${i + 1}`, side: 0, species: id, level, types: sp.types, stats, moves: usableMoves(pickMoves(sp.types, level, stats, createRng(i + 3))), ability: sp.abilities[0] ?? null, item: null })
 })
-const playerTeam = PROFILE === 'real' ? realTeam() : generateNpcTeam({ seed: 7, species: SPECIES_IDS, playerLevel: LEVEL, count: SPECIES_IDS.length, side: 0, prefix: 'p', item: false })
+const TEAM_FILE = arg('team')
+const fileTeam = () => JSON.parse(readFileSync(TEAM_FILE, 'utf8')).map((m, i) => combatantFromBuild(m.build, m.species, { uid: `p${i + 1}`, side: 0 }))
+const playerTeam = TEAM_FILE ? fileTeam() : PROFILE === 'real' ? realTeam() : generateNpcTeam({ seed: 7, species: SPECIES_IDS, playerLevel: LEVEL, count: SPECIES_IDS.length, side: 0, prefix: 'p', item: false })
 const cfg = defaultAutoConfig()
 const targets = GYMS.filter((g, i) => KINDS.has(g.kind) && (SUBSET === 'all' || (SUBSET === 'even') === (i % 2 === 0)) && Math.floor(i / 2) % SHARDS === SHARD)
 
