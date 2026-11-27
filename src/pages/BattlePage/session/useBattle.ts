@@ -22,6 +22,8 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
   const ai = useRef<ReturnType<typeof createAiClient> | null>(null)
   const alive = useRef(true)
   const [phase, setPhase] = useState<Phase>('choose')
+  const phaseRef = useRef(phase)
+  phaseRef.current = phase
   const [view, setView] = useState<{ before: Snapshot; after: Snapshot; display: Snapshot }>(() => {
     const state = clone(session.state)
     return { before: state, after: state, display: snapshotOf(state) }
@@ -177,6 +179,18 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
     return change
   }, [session, phase, learnsets, nameOf, aiFor, refreshWinrate])
 
+  const setRoles = useCallback((cfg: any) => {
+    session.setRoles?.(cfg)
+    if (phaseRef.current === 'choose') {
+      const snap = clone(session.state)
+      const next = { before: snap, after: snap, display: snapshotOf(snap) }
+      latest.current = next
+      setView(next)
+      if (ai.current && !session.result()) void aiFor(session.turn, session.revision)
+      refreshWinrate()
+    }
+  }, [session, aiFor, refreshWinrate])
+
   /** `picks`: one uid (or `{ uid, pos }`) per empty slot of the player's side, in slot order. */
   const replace = useCallback((picks: string | (string | { uid: string; pos?: { lane: number; col: number } })[]) => {
     if (busy.current || phase !== 'replace') return
@@ -235,6 +249,7 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
     learnsetState,
     retryLearnset,
     replaceMove,
+    setRoles,
     choose,
     replace,
     advancePlayback,

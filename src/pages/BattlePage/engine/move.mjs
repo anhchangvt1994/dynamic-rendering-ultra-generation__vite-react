@@ -7,6 +7,7 @@ import { blockReason, hasStatus } from './statuses.mjs'
 import { applyBoosts, chip, confuse, cureStatus, damageTo, healTo, inflictStatus } from './effects.mjs'
 import { applyFieldEffect, blocksPriority, defenseMod, screenMod, terrainPowerMod, terrainTargetMod, weatherDamageMod } from './field.mjs'
 import { lineTarget, spatialFactors } from './grid.mjs'
+import { guardFor } from './bodyguard.mjs'
 import { runHook, modifyStat } from './hooks.mjs'
 import { applyStage, chain, mod4096 } from './math.mjs'
 import { chance, nextInt } from './rng.mjs'
@@ -70,6 +71,8 @@ function pickTargets(state, user, move, targetUid) {
   if (!wanted) return { list: [] }
   if (move.spatial === 'line' || move.spatial === 'long') {
     const aimLane = aimOf(wanted).lane
+    const bodyguard = guardFor(state,user,wanted,move)
+    if (bodyguard) return { list: [{c:wanted,aim:aimOf(wanted)}],lane:aimLane,wanted }
     const hit = lineTarget(state, user, aimLane)
     if (hit) return { list: [{ c: hit, aim: { lane: aimLane, col: hit.pos.col } }], lane: aimLane, wanted }
     // Aimed lane emptied because `wanted` sidestepped before this shot:
@@ -132,16 +135,45 @@ export function calcDamage(state, user, move, t, sp, { crit, rand, spread = fals
   })
 }
 
-function damagingHit(state, user, move, t, sp, spread, events, grazePct = null) {
-  const eff = moveEffectiveness(state, move, t)
-  let dealt = 0
-  const rule = SPECIAL[move.id]
-  const ctx = { state, user, target: t, move, events, hit: 0, dealt: 0 }
-  const hits = rule?.hits ? rule.hits(ctx) : hitsFor(state, move)
+function damagingHit(state, user, move, initialTarget, initialSp, spread, events, grazePct = null, originalAlly = null, suppressLanePierce = false) {
+  const hits = SPECIAL[move.id]?.hits ? SPECIAL[move.id].hits({ state, user, target: initialTarget, move, events, hit: 0, dealt: 0 }) : hitsFor(state, move)
   const grazed = grazePct !== null
   const scaleGraze = (amt) => (grazed ? Math.max(1, Math.floor((amt * grazePct) / 100)) : amt)
-  for (let i = 0; i < hits && !t.fainted; i++) {
-    ctx.hit = i
+  let dealt = 0
+  let curGuard = originalAlly ? initialTarget : null
+  const receivers = []
+  let lastReceiver = initialTarget
+  for (let i = 0; i < hits; i++) {
+    let fellBack = false
+    if (originalAlly && i > 0) {
+      const nextG = guardFor(state, user, originalAlly, move)
+      if (curGuard && !nextG) fellBack = true
+      curGuard = nextG
+    }
+    const t = originalAlly ? (curGuard && !curGuard.fainted ? curGuard : originalAlly) : initialTarget
+    if (!t || t.fainted) break
+    // Fallback target on multi-hit must still undergo its own Protect, Guard, Terrain, and Ability checks
+    if (fellBack) {
+      if (t.volatile.protect && move.flags.includes('protect')) {
+        miss(events, user, t, 'protect')
+        protectPunish(state, user, t, move, events)
+        break
+      }
+      if (guardBlocks(state, user, t, move, Boolean(spread))) { miss(events, user, t, 'protect'); break }
+      if (blocksPriority(state, user, t, move)) { miss(events, user, t, 'terrain'); break }
+      if (t.uid !== user.uid && runHook(state, 'onTryHit', { user, target: t, move, events, immune: false }, [[t, 'target']]).immune) {
+        events.push({ t: 'immune', uid: t.uid })
+        continue
+      }
+    }
+    const eff = moveEffectiveness(state, move, t)
+    if (eff === 0) {
+      if (fellBack) events.push({ t: 'immune', uid: t.uid })
+      continue
+    }
+    const sp = t.uid === initialTarget.uid ? initialSp : spatialFactors(move, user, t, { aim: t.pos })
+    const rule = SPECIAL[move.id]
+    const ctx = { state, user, target: t, move, events, hit: i, dealt }
     let d = 0
     let m = rule?.power ? { ...move, power: Math.max(1, rule.power(ctx)) } : move
     if (user.volatile.helped) m = { ...m, power: Math.floor(m.power * 1.5) }
@@ -155,8 +187,8 @@ function damagingHit(state, user, move, t, sp, spread, events, grazePct = null) 
       delete user.volatile.laser
       const rand = nextInt(state.rng, 16)
       const amount = scaleGraze(calcDamage(state, user, m, t, sp, { crit, rand, spread }))
-      // a straight shot carries on through the Pokémon behind (not when grazing a sidestepper)
-      const through = !grazed && (move.spatial === 'line' || move.spatial === 'long') ? behindInLane(state, t) : []
+      const piercedAlly = originalAlly && curGuard && !curGuard.fainted && !originalAlly.fainted ? [originalAlly] : []
+      const through = piercedAlly.length ? piercedAlly : !suppressLanePierce && !grazed && (move.spatial === 'line' || move.spatial === 'long') ? behindInLane(state, t) : []
       const share = through.length ? pierceFactor(state, user, m, t, crit) : 0
       d = damageTo(state, t, amount, events, { by: user.uid, crit, effectiveness: eff, cls: move.cls, ...(grazed ? { grazed: true } : {}) })
       if (share > 0) for (const back of through) {
@@ -164,13 +196,18 @@ function damagingHit(state, user, move, t, sp, spread, events, grazePct = null) 
         if (back.fainted || effBack === 0) continue
         const spBack = spatialFactors(m, user, back, { aim: back.pos })
         const part = Math.floor(calcDamage(state, user, m, back, spBack, { crit, rand, spread }) * share)
-        if (part > 0) damageTo(state, back, part, events, { by: user.uid, crit, effectiveness: effBack, cls: move.cls, reason: 'pierce', shield: t.uid })
+        if (part > 0) {
+          damageTo(state, back, part, events, { by: user.uid, crit, effectiveness: effBack, cls: move.cls, reason: 'pierce', shield: t.uid })
+          receivers.push(back)
+        }
       }
     }
     dealt += d
+    lastReceiver = t
+    receivers.push(t)
     runHook(state, 'onDamagingHit', { user, target: t, move, damage: d, effectiveness: eff, events }, [[t, 'target'], [user, 'user']])
   }
-  return dealt
+  return { dealt, lastReceiver, receivers }
 }
 
 function secondaries(state, user, move, t, events) {
@@ -346,9 +383,15 @@ function useMoveInner(state, user, moveId, targetUid, events, opts) {
   let dealt = 0
   let hitAny = false
   const landed = new Set()
+  const actualReceivers = []
   if (special?.pre) special.pre({ state, user, target: list[0]?.c, move, events })
-  for (const { c: t, aim, sidestepped } of list) {
-    if (t.fainted) continue
+  for (const { c: original, aim: originalAim, sidestepped: originalSidestep } of list) {
+    if (original.fainted) continue
+    const guard = guardFor(state, user, original, move)
+    const t = guard ?? original
+    const aim = guard ? t.pos : originalAim
+    const sidestepped = guard ? false : originalSidestep
+    if (guard) events.push({ t: 'guard', uid: guard.uid, target: original.uid, move: move.id })
     if (move.cls === 'status') {
       if (!self && t.volatile.protect && move.flags.includes('protect')) {
         miss(events, user, t, 'protect')
@@ -446,12 +489,15 @@ function useMoveInner(state, user, moveId, targetUid, events, opts) {
       continue
     }
     special?.beforeHit?.({ state, user, target: t, move, events })
-    const d = damagingHit(state, user, move, t, sp, Boolean(spread) && SPREAD !== 4096, events, grazePct)
+    const res = damagingHit(state, user, move, t, sp, Boolean(spread) && SPREAD !== 4096, events, grazePct, guard ? original : null, Boolean(guard) || Boolean(spread))
+    const d = res.dealt
+    const finalT = res.lastReceiver ?? t
+    actualReceivers.push(...res.receivers)
     dealt += d
-    if (d > 0) landed.add(t.uid)
+    if (d > 0) landed.add(finalT.uid)
     hitAny = true
-    if (d > 0) secondaries(state, user, move, t, events)
-    if (d > 0 && move.effect.volatile === 'partiallytrapped' && !t.fainted && !t.volatile.trap) { t.volatile.trap = 5 + nextInt(state.rng, 2); t.volatile.trapBy = move.id.replace(/-/g, '') }
+    if (d > 0 && !finalT.fainted) secondaries(state, user, move, finalT, events)
+    if (d > 0 && move.effect.volatile === 'partiallytrapped' && !finalT.fainted && !finalT.volatile.trap) { finalT.volatile.trap = 5 + nextInt(state.rng, 2); finalT.volatile.trapBy = move.id.replace(/-/g, '') }
   }
 
   if (hitAny && move.cls !== 'status') {
@@ -466,10 +512,10 @@ function useMoveInner(state, user, moveId, targetUid, events, opts) {
     }
     if (move.effect.selfBoosts && !user.fainted) applyBoosts(state, user, move.effect.selfBoosts, events)
     if (move.flags.includes('recharge') && !user.fainted) user.volatile.recharge = 1
-    const koed = list.some(({ c }) => c.fainted && c.uid !== user.uid)
+    const koed = [...list.map((x) => x.c), ...actualReceivers].some((c) => c.fainted && c.uid !== user.uid)
     runHook(state, 'onAfterMove', { user, move, dealt, koed, events }, [[user, 'user']])
   }
-  if (special?.after && move.cls !== 'status') special.after({ state, user, target: list[0]?.c, move, events, hit: landed.size > 0, dealt })
+  if (special?.after && move.cls !== 'status') special.after({ state, user, target: actualReceivers[0] ?? list[0]?.c, move, events, hit: landed.size > 0, dealt })
   if (user.volatile.charged && move.type === 'electric' && move.cls !== 'status') delete user.volatile.charged
   if (user.volatile.lockOn && move.id !== 'lock-on') delete user.volatile.lockOn
 }

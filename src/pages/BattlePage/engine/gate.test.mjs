@@ -16,7 +16,7 @@ const rateOf = (setup, pred, n = 400) => rate(n, (seed) => pred(turn(setup, seed
 const between = (r, lo, hi) => assert.ok(r > lo && r < hi, String(r))
 
 test('the gate table holds the agreed odds', () => {
-  assert.deepEqual(GATE, { par: 25, trapStep: 50, flinchLose: 10, flinchSelf: 25, confusionSelf: 50, flinchTurns: [2, 5] })
+  assert.deepEqual(GATE, { par: 50, trapStep: 50, flinchLose: 10, flinchSelf: 25, confusionSelf: 50, flinchTurns: [2, 5] })
 })
 test('frozen or asleep: the whole turn is lost, every time, with the reason', () => {
   for (const [st, reason] of [['frz', 'frz'], ['slp', 'slp']]) {
@@ -33,12 +33,11 @@ test('a defrost move thaws and acts; Sleep Talk is used but no step is taken', (
   assert.ok(has(ev2, 'move', { uid: 'a', move: 'sleep-talk' }))
   assert.ok(!has(ev2, 'step', { uid: 'a' }))
 })
-test('paralysis loses the whole turn about 25% of the time', () => {
-  between(rateOf((s) => (A(s).statuses.par = 7), (ev) => has(ev, 'blocked', { uid: 'a', what: 'turn', reason: 'par' }) && !has(ev, 'step', { uid: 'a' })), 0.18, 0.32)
+test('paralysis loses the whole turn about 50% of the time', () => {
+  between(rateOf((s) => (A(s).statuses.par = 7), (ev) => has(ev, 'blocked', { uid: 'a', what: 'turn', reason: 'par' }) && !has(ev, 'step', { uid: 'a' })), 0.42, 0.58)
 })
-test('a trapped Pokémon fails its step about half the time but still attacks', () => {
-  between(rateOf((s) => (A(s).volatile.trap = 5), (ev) => has(ev, 'blocked', { uid: 'a', what: 'step', reason: 'trap' }) && dealt(ev, 'b') > 0), 0.42, 0.58)
-  assert.equal(rateOf((s) => (A(s).volatile.trap = 5), (ev) => has(ev, 'move', { uid: 'a' })), 1)
+test('a trapped Pokémon loses its entire action about half the time', () => {
+  between(rateOf((s) => (A(s).volatile.trap = 5), (ev) => has(ev, 'blocked', { uid: 'a', what: 'turn', reason: 'trap' }) && !has(ev,'move',{uid:'a'})), 0.42, 0.58)
 })
 test('confusion hits itself or an ally about half the time; the step still happens', () => {
   between(rateOf((s) => (A(s).volatile.confusion = 4), (ev) => has(ev, 'selfHit', { uid: 'a', reason: 'confusion' }) && has(ev, 'step', { uid: 'a' }) && !has(ev, 'move', { uid: 'a' })), 0.42, 0.58)
@@ -111,7 +110,7 @@ test('Sleep Talk and a defrost move still face paralysis, flinch and confusion; 
     if (has(ev, 'blocked', { uid: 'a', what: 'turn', reason: 'par' })) par++
     assert.ok(!has(ev, 'step', { uid: 'a' }))
   }
-  assert.ok(par > 40 && par < 110, String(par))
+  assert.ok(par > 120 && par < 180, String(par))
 })
 test('a defrost cure is credited to the move that thawed it', () => {
   const s = open(duel({ a: { moves: mvs(['flame-wheel']) } }))

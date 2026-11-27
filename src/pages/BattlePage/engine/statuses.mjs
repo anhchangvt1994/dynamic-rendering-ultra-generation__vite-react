@@ -3,7 +3,7 @@
 //  - brn, par, slp, frz and one poison (psn or tox) may be held at the same time; the same status never stacks.
 //  - each lasts 2–7 end-of-turn ticks (the landing turn counts as the first), rolled from the engine's seeded RNG when it lands, then it ends with a `cure` event.
 //  - brn takes 1/16 of max HP, psn 1/8, tox 1/16 × its counter, at the end of every turn; par halves speed and skips the
-//    action 1 time in 4; slp and frz stop both stepping and moves; confusion (volatile) hits itself 1 time in 3.
+//    action half the time; slp and frz stop both stepping and moves; confusion (volatile) hits itself 1 time in 3.
 import { nextInt } from './rng.mjs'
 
 export const STATUS_IDS = ['brn', 'par', 'psn', 'tox', 'slp', 'frz']

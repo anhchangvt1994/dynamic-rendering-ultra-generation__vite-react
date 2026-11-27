@@ -165,6 +165,15 @@ test('two of your Pokémon fainting together: both slots are filled, whatever th
   assert.equal(new Set(s.state.sides[0].active).size, 2)
 })
 
+test('session initializes tacticalRoles and updates them on setRoles', () => {
+  const s = createSession(setup(mine(2)), 14)
+  assert.ok(s.state.tacticalRoles?.p1?.primary)
+  const r0 = s.revision
+  s.setRoles({ rolesByPokemon: { p1: { primary: 'tank', secondary: null } } })
+  assert.equal(s.state.tacticalRoles.p1.primary, 'tank')
+  assert.ok(s.revision > r0)
+})
+
 test('session submitReplacement places entrants at requested non-colliding role coordinates', () => {
   const s = createSession(setup(mine(4), { kind: 'gym', id: 'kanto-brock' }), 15)
   s.submit(s.turn, commandsForSide(s.state, 0), commandsForSide(s.state, 1))

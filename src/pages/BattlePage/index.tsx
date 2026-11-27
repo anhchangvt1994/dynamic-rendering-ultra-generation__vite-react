@@ -76,7 +76,7 @@ export default function BattlePage() {
           ? selectOpeningFormation(built.sides[0].team, built.sides[1].team, built.mode, autoCfg, { startCol: 1 })
           : null
         const opening = form?.activeUids?.length ? [{ active: form.activeUids, positions: form.positions }, null] : null
-        setLoaded({ ...built, ...(opening ? { opening } : {}), pick, seed })
+        setLoaded({ ...built, ...(opening ? { opening } : {}), autoConfig: autoCfg, pick, seed })
       }
     }).catch((e) => {
       if (live) setProblem(e?.message || 'Không tải được đội hình. Hãy đăng nhập lại rồi thử tiếp.')

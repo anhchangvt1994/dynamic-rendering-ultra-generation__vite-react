@@ -50,7 +50,7 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
   const navigate = useNavigate()
   const account = useAccount()
   const speciesName = useSpeciesNames()
-  const [autoConfig, setAutoConfig] = useState(() => readCachedAutoConfig())
+  const [autoConfig, setAutoConfig] = useState(() => encounter?.autoConfig ?? readCachedAutoConfig())
   const [autoOn, setAutoOn] = useState<boolean>(() => initialAuto.enabled ?? readCachedAutoConfig().enabled)
   const [speed, setSpeed] = useState<Speed>(() => (initialAuto.speed ?? readCachedAutoConfig().speed ?? 1) as Speed)
   const [autoModalOpen, setAutoModalOpen] = useState(false)
@@ -259,6 +259,13 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
       return changed ? next : prev
     })
   }, [b.revision, b.state.sides])
+  // Sync live tactical roles on the battle session whenever Auto config updates
+  const appliedAutoCfgRef = useRef(autoConfig)
+  useEffect(() => {
+    if (appliedAutoCfgRef.current === autoConfig) return
+    appliedAutoCfgRef.current = autoConfig
+    b.setRoles(autoConfig)
+  }, [b, autoConfig])
   // Hydrate account Auto Battle defaults once signed in without overwriting explicit URL/user choices.
   useEffect(() => {
     if (account.status !== 'signed-in') return

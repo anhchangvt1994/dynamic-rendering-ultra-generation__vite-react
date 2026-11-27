@@ -1,5 +1,6 @@
 import { bestReplacement } from '../ai/policy.mjs'
 import { START_COL } from '../engine/constants.mjs'
+import { rolesForMember } from '../auto/roles.mjs'
 import { replaceEmergencyMove } from '../engine/emergencyMove.mjs'
 import { createBattle, findCombatant } from '../engine/state.mjs'
 import { legalCommands, result, stepMut } from '../engine/turn.mjs'
@@ -23,6 +24,7 @@ export function createSession(setup, seed = 1) {
     startCol: START_COL,
     opening: cloned.opening ?? null,
   })
+  state.tacticalRoles = Object.fromEntries(state.sides.flatMap(s=>s.team).map(c=>[c.uid, rolesForMember(c.side===0 ? cloned.autoConfig : null,c.uid,c)]))
   let revision = 0
   const positions = () => Object.fromEntries(allActive(state).map((c) => [c.uid, { side: c.side, lane: c.pos.lane, col: c.pos.col }]))
 
@@ -56,6 +58,10 @@ export function createSession(setup, seed = 1) {
       const change = replaceEmergencyMove(state, uid, slot, moveId, learnset)
       revision++
       return change
+    },
+    setRoles(cfg) {
+      state.tacticalRoles = Object.fromEntries(state.sides.flatMap((s) => s.team).map((c) => [c.uid, rolesForMember(c.side === 0 ? cfg : null, c.uid, c)]))
+      revision++
     },
     /** The player's slots that still need a replacement, with who could come in. */
     pending() {

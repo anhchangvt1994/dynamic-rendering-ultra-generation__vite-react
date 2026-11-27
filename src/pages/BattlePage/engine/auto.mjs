@@ -7,6 +7,8 @@ import { moveEffectiveness } from './conditions.mjs'
 import { DODGE_STREAK_LIMIT, MELEE_REACH } from './constants.mjs'
 import { canInflict } from './effects.mjs'
 import { cellAfterPath, distance, normalizePath, spatialFactors } from './grid.mjs'
+import { pathCost } from './mobility.mjs'
+import { guardFor } from './bodyguard.mjs'
 import { getMove, movePriority } from './move.mjs'
 import { actsBefore } from './order.mjs'
 import { incoming, previewMove } from './preview.mjs'
@@ -151,16 +153,12 @@ function positionScore(state, c, moved, path, allies, foes, role, canHitNow, has
   let score = 0
 
   if (!hasRangedOption) {
-    // Melee-only combatants should advance toward foes rather than camping at col 2
     score += col === 0 ? 18 : col === 1 ? 8 : -16
     if (foes.length) {
       const minNow = Math.min(...foes.map((f) => distance(c, f)))
       const minAfter = Math.min(...foes.map((f) => distance(moved, f)))
       if (minNow > MELEE_REACH) score += (minNow - minAfter) * 52
     }
-  } else if (effRole === 'tank' || (effRole === 'support' && partner && !['tank', 'support'].includes(partnerRole))) {
-    score += col === 0 ? 32 : col === 1 ? 10 : -15
-    if (partner?.pos && lane === partner.pos.lane && col < partner.pos.col) score += 26
   } else if (effRole === 'brawler') {
     if (partner?.pos && ['tank', 'support'].includes(partnerRole) && !canHitNow) {
       if (lane === partner.pos.lane && col > partner.pos.col) score += 24
@@ -171,6 +169,19 @@ function positionScore(state, c, moved, path, allies, foes, role, canHitNow, has
     if (partner?.pos && lane !== partner.pos.lane) score += 10
   } else if (effRole === 'disruptor') {
     score += col === 1 ? 14 : col === 2 ? 6 : -6
+  }
+
+  if (effRole === 'tank' || (effRole === 'support' && partner && !['tank', 'support'].includes(partnerRole))) {
+    score += col === 0 ? 32 : col === 1 ? 10 : -15
+    if (partner?.pos) {
+      const testState = { ...state, tacticalRoles: { ...(state.tacticalRoles ?? {}), [c.uid]: { primary: effRole }, [partner.uid]: { primary: partnerRole } }, sides: state.sides.map((sd, idx) => idx === c.side ? { ...sd, team: sd.team.map((m) => m.uid === c.uid ? moved : m) } : sd) }
+      if (guardFor(testState, foes[0] ?? { side: 1 - c.side }, partner, { cls: 'special', target: 'normal' })?.uid === c.uid) score += 34
+      else if (col < partner.pos.col) {
+        const dBefore = Math.abs(c.pos.lane - partner.pos.lane) + Math.abs(c.pos.col - partner.pos.col)
+        const dAfter = Math.abs(lane - partner.pos.lane) + Math.abs(col - partner.pos.col)
+        score += (dBefore - dAfter) * 20
+      }
+    }
   }
 
   const sideways = normalizePath(path).some((d) => d === 'left' || d === 'right')
@@ -265,7 +276,7 @@ function rankRoleCandidates(state, c, activeSlot, allies, foes, cfg, blockedCell
   for (const path of paths) {
     const dest = cellKey(c, path)
     if (blockedCells.has(dest)) continue
-    const moved = { ...c, pos: cellAfterPath(c.pos, path) }
+    const moved = { ...c, pos: cellAfterPath(c.pos, path), energy: Math.max(0, c.energy - pathCost(state, c, path)) }
     const inc = incoming(state, c.uid, path)
     const takeMax = inc.worst?.max ?? 0
     const safeHere = takeMax < c.hp * 0.55

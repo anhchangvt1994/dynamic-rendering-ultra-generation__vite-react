@@ -8,7 +8,7 @@ import { src, withSource } from './source.mjs'
 import { hasStatus } from './statuses.mjs'
 
 /** Odds (%) of what holds a Pokémon back; project rules, not the official ones. */
-export const GATE = { par: 25, trapStep: 50, flinchLose: 10, flinchSelf: 25, confusionSelf: 50, flinchTurns: [2, 5] }
+export const GATE = { par: 50, trapStep: 50, flinchLose: 10, flinchSelf: 25, confusionSelf: 50, flinchTurns: [2, 5] }
 
 /** Flinch the target for 2–5 turns (seeded). Inner Focus is checked by the caller. */
 export function flinch(state, t) {
@@ -34,7 +34,7 @@ const lose = (c, what, reason, events) => events.push({ t: 'blocked', uid: c.uid
 /**
  * Checked when the Pokémon's own action comes up, before it walks. One roll decides the turn, in this order:
  * sleep/freeze → paralysis → flinch → confusion; the first that lands is the only explanation of the turn.
- * Trapping is separate: it may stop the walk, never the move. Returns what may still happen.
+ * Trapping is separate: it may stop the entire action, even without walking. Returns what may still happen.
  */
 export function gate(state, c, { path = [], use = null } = {}, events) {
   const out = { step: path.length > 0, move: Boolean(use) }
@@ -78,9 +78,9 @@ export function gate(state, c, { path = [], use = null } = {}, events) {
     selfHit(state, c, 'confusion', events)
     out.move = false
   }
-  if (out.step && c.volatile.trap > 0 && chance(state.rng, GATE.trapStep, 100)) {
-    lose(c, 'step', 'trap', events)
-    out.step = false
+  if ((out.step || out.move) && c.volatile.trap > 0 && chance(state.rng, GATE.trapStep, 100)) {
+    lose(c, 'turn', 'trap', events)
+    return { step: false, move: false }
   }
   if (c.fainted) return { step: false, move: false }
   if (recharging && use) lose(c, 'move', 'recharge', events)

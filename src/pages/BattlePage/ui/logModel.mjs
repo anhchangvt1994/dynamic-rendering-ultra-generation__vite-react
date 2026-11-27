@@ -6,7 +6,7 @@ import { boostFactor } from '../engine/source.mjs'
 export const LOG_MAX_TURNS = 200
 const STAT = { atk: 'Công', def: 'Thủ', spa: 'Công ĐB', spd: 'Thủ ĐB', spe: 'Tốc độ', acc: 'Chính xác', eva: 'Né tránh' }
 const STATUS = { brn: 'Bỏng', par: 'Tê liệt', psn: 'Độc', tox: 'Độc nặng', slp: 'Ngủ', frz: 'Đóng băng', confusion: 'Rối loạn', flinch: 'Choáng' }
-const BLOCK = { slp: 'Ngủ', frz: 'Đóng băng', par: 'Tê liệt 25%', flinch: 'Choáng', trap: 'Bị trói 50%', recharge: 'Đang nạp lại sức', occupied: 'Đồng đội chắn ô' }
+const BLOCK = { slp: 'Ngủ', frz: 'Đóng băng', par: 'Tê liệt 50%', flinch: 'Choáng', trap: 'Bị trói 50%', recharge: 'Đang nạp lại sức', occupied: 'Đồng đội chắn ô' }
 const MISS = { accuracy: 'Trượt', dodged: 'Bị né', outOfReach: 'Ngoài tầm', protect: 'Bị chặn', ohko: 'Không thể trúng', terrain: 'Sân chặn', noTarget: 'Không có mục tiêu' }
 const ARROW = { up: 'tiến', down: 'lùi', left: 'sang trái', right: 'sang phải' }
 const factorText = (f) => `×${Number.isInteger(f) ? f : f.toFixed(2).replace(/0$/, '')}`
@@ -45,6 +45,7 @@ export function logEntries(events, { nameOf, sideOf, turn: lastTurn = 0 }) {
     if (e.t === 'residual') { residual = true; continue }
     switch (e.t) {
       case 'step': entry(i, e, e.uid).lines.push({ icon: '🦶', text: `Đi ${ARROW[e.dir] ?? e.dir} 1 ô` }); break
+      case 'guard': entry(i, e, e.uid).lines.push({ icon: '🛡️', text: `${nameOf(e.uid)} chắn đòn thay ${nameOf(e.target)}` }); break
       case 'move': {
         const x = entry(i, e, e.uid)
         x.title = `${nameOf(e.uid)} · ${moveName(e.move)}`

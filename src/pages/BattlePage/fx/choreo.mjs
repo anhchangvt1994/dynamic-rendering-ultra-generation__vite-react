@@ -11,7 +11,7 @@ export const IGNORED = new Set(['turnEnd', 'energy', 'unsupported', 'needReplace
 /** Everything the engine can emit that choreo turns into beats. */
 export const HANDLED = new Set([
   'turn', 'step', 'move', 'miss', 'damage', 'status', 'cure', 'boost', 'heal', 'faint', 'weather', 'weatherEnd', 'terrain', 'terrainEnd',
-  'field', 'switchIn', 'over', 'noEnergy', 'immune', 'protect', 'charge', 'fail', 'cant', 'confusedHit', 'volatile', 'item', 'blocked', 'selfHit', 'volatileEnd', 'fieldEnd',
+  'field', 'switchIn', 'over', 'noEnergy', 'immune', 'protect', 'charge', 'fail', 'cant', 'confusedHit', 'volatile', 'item', 'blocked', 'selfHit', 'volatileEnd', 'fieldEnd', 'guard',
 ])
 
 const STAT = { atk: 'Công', def: 'Thủ', spa: 'Công đặc biệt', spd: 'Thủ đặc biệt', spe: 'Tốc độ', acc: 'Chính xác', eva: 'Né tránh' }
@@ -26,7 +26,7 @@ const CANT = {
 const BLOCKED = {
   occupied: 'bị đồng đội chắn đường, đứng lại',
   slp: 'đang ngủ say, mất lượt', frz: 'bị đóng băng, mất lượt', par: 'tê liệt, mất lượt',
-  flinch: 'choáng, mất lượt', trap: 'bị trói, không nhúc nhích được', recharge: 'đang nạp lại sức, không ra chiêu',
+  flinch: 'choáng, mất lượt', trap: 'bị trói, mất lượt', recharge: 'đang nạp lại sức, không ra chiêu',
 }
 const SELF_HIT = { confusion: 'rối loạn', flinch: 'choáng' }
 const MISS = { accuracy: 'Trượt!', dodged: 'Trượt vì đã né sang bên!', outOfReach: 'Ngoài tầm từ đầu lượt — phải tiến lên trước!', protect: 'Bị chặn lại!', ohko: 'Không thể trúng!', terrain: 'Sân tâm linh chặn đòn ưu tiên!', noTarget: 'Không có mục tiêu!' }
@@ -70,6 +70,7 @@ export function textFor(e, ctx = {}) {
     case 'fail': return 'Nhưng thất bại!'
     case 'selfHit': return e.target === e.uid ? `${name(e.uid)} ${SELF_HIT[e.reason] ?? ''} và tự đánh mình!` : `${name(e.uid)} ${SELF_HIT[e.reason] ?? ''} và đánh nhầm ${name(e.target)}!`
     case 'blocked': return `${name(e.uid)} ${BLOCKED[e.reason] ?? CANT[e.reason] ?? 'không thể hành động'}!`
+    case 'guard': return `${name(e.uid)} chắn đòn thay ${name(e.target)}!`
     case 'cant': return `${name(e.uid)} ${CANT[e.reason] ?? 'không thể hành động'}!`
     case 'confusedHit': return `${name(e.uid)} rối loạn và tự đánh mình!`
     case 'status': return `${name(e.uid)} ${STATUS[e.status] ?? e.status}!`

@@ -152,10 +152,10 @@ test("the preview's expected range matches what the engine deals over the rolls"
     assert.ok(hit.amount >= p.expected.min && hit.amount <= p.expected.max, `${hit.amount} in ${p.expected.min}..${p.expected.max}`)
   }
 })
-test('preview reports a 25% stuck chance for paralysis and 100 for sleep', () => {
+test('preview reports a 50% stuck chance for paralysis and 100 for sleep', () => {
   const s = duel()
   A(s).statuses.par = 5
-  assert.deepEqual(incoming(s, 'a', 'left').stuck, { chance: 25, reason: 'par' })
+  assert.deepEqual(incoming(s, 'a', 'left').stuck, { chance: 50, reason: 'par' })
   A(s).statuses = { slp: 3 }
   assert.deepEqual(incoming(s, 'a', 'left').stuck, { chance: 100, reason: 'slp' })
   A(s).statuses = {}
