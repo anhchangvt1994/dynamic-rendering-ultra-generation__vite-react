@@ -5,6 +5,7 @@ import { DODGE_STREAK_LIMIT, energyCost } from './constants.mjs'
 import { legalCommands, stepMut } from './turn.mjs'
 import { MOVES } from '../data/battle-data.mjs'
 import { defaultAutoConfig, sanitizeAutoConfig } from '../auto/schema.mjs'
+import { AUTO_WEIGHTS } from './autoWeights.mjs'
 import { decideAutoCommands, decideAutoReplacement } from './auto.mjs'
 
 const STATS = { hp: 300, atk: 120, def: 100, spa: 120, spd: 100, spe: 110 }
@@ -363,4 +364,72 @@ test('2v2 melee allies converging from lanes 0 and 2 never collide onto lane 1',
   s.sides[0].team[1].pos = { lane: 2, col: 0 }
   const out = decideAutoCommands(s, defaultAutoConfig())
   assert.doesNotThrow(() => stepMut(structuredClone(s), [...out.commands, { uid: 'b1', move: 'stay' }, { uid: 'b2', move: 'stay' }]))
+})
+
+test('tank does NOT blindly switch out into a frail reserve that would get OHKOd on switch-in', () => {
+  const s = makeState({
+    mode: '1v1',
+    a: {
+      species: 143,
+      hp: 170,
+      types: ['normal'],
+      stats: { hp: 360, atk: 120, def: 130, spa: 65, spd: 130, spe: 50 },
+      moves: [mv('body-slam'), mv('protect'), mv('recover'), mv('earthquake')],
+    },
+    extraA: [{
+      species: 65,
+      hp: 110,
+      types: ['psychic'],
+      stats: { hp: 110, atk: 50, def: 45, spa: 170, spd: 80, spe: 150 },
+      moves: [mv('psychic')],
+    }],
+    b: {
+      species: 68,
+      hp: 300,
+      types: ['fighting', 'dark'],
+      stats: { hp: 300, atk: 100, def: 100, spa: 175, spd: 90, spe: 90 },
+      moves: [mv('dark-pulse'), mv('aura-sphere')],
+    },
+  })
+  const cfg = sanitizeAutoConfig({
+    v: 1,
+    rolesByPokemon: {
+      a1: { primary: 'tank', secondary: null },
+      a2: { primary: 'ranged', secondary: null },
+    },
+  })
+  // Snorlax is at 47% HP (<55%) vs Fighting, so old bestRoleSwitch (+18) forced switching into Alakazam, who eats Crunch and dies instantly!
+  const out = decideAutoCommands(s, cfg, { lastSwitched: {} })
+  assert.equal(out.commands[0].switch, undefined, `must not sacrifice frail reserve: ${JSON.stringify(out.commands[0])}`)
+})
+
+test('decideAutoReplacement avoids frail reserve that gets OHKOd before acting, preferring a bulky survivor', () => {
+  const s = makeState({
+    mode: '1v1',
+    a: { fainted: true, hp: 0 },
+    extraA: [
+      {
+        // Frail, slower than foe, dies immediately to Crunch despite super-effective Psychic!
+        species: 65, hp: 90, types: ['psychic'],
+        stats: { hp: 90, atk: 40, def: 40, spa: 170, spd: 70, spe: 80 },
+        moves: [mv('psychic')],
+      },
+      {
+        // Bulky survivor that easily tanks hits and strikes back
+        species: 143, hp: 360, types: ['normal'],
+        stats: { hp: 360, atk: 140, def: 150, spa: 60, spd: 140, spe: 60 },
+        moves: [mv('body-slam'), mv('earthquake')],
+      },
+    ],
+    b: {
+      species: 1002, hp: 300, types: ['fighting', 'dark'],
+      stats: { hp: 300, atk: 120, def: 90, spa: 185, spd: 80, spe: 160 },
+      moves: [mv('dark-pulse'), mv('aura-sphere')],
+    },
+  })
+  const cfg = defaultAutoConfig()
+  const picks = decideAutoReplacement(s, [{ slot: 0 }], cfg)
+  assert.equal(picks.length, 1)
+  assert.equal(picks[0].uid, 'a3', 'must pick bulky survivor over frail reserve OHKOd before moving')
+  assert.ok(AUTO_WEIGHTS.evalHp > 0 && AUTO_WEIGHTS.moveKoMin > 0 && AUTO_WEIGHTS.posCover > 0)
 })
