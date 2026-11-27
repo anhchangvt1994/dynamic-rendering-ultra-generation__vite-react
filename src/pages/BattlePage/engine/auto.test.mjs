@@ -352,6 +352,45 @@ test('proactive tactical switch pivots out of terrible full-HP 4x disadvantage w
   assert.equal(out.commands[0].switch, 'a2')
 })
 
+test('Protect variants (King\'s Shield, Baneful Bunker, Silk Trap…) are recognised as protection against a lethal threat and never spammed', () => {
+  for (const id of ['kings-shield', 'baneful-bunker', 'silk-trap', 'burning-bulwark', 'obstruct', 'spiky-shield']) {
+    const s = makeState({
+      mode: '1v1',
+      a: { hp: 60, stats: { hp: 300, atk: 60, def: 60, spa: 60, spd: 60, spe: 40 }, moves: [mv(id), mv('tackle')] },
+      b: { stats: { hp: 300, atk: 220, def: 100, spa: 220, spd: 100, spe: 150 }, moves: [mv('earthquake'), mv('surf')] },
+    })
+    const cfg = sanitizeAutoConfig({ v: 1, rolesByPokemon: { a1: { primary: 'tank', secondary: null } } })
+    const out = decideAutoCommands(s, cfg)
+    assert.equal(out.commands[0].use.move, id, `${id} must be chosen against a lethal hit`)
+    s.sides[0].team[0].volatile.stall = 1
+    const again = decideAutoCommands(s, cfg)
+    assert.notEqual(again.commands[0].use.move, id, `${id} must not be spammed on consecutive turns`)
+  }
+})
+
+test('double-KO replacement yields a complementary formation: ranged at col 2, either off the tank lane or shielded by the tank at col 0', () => {
+  const s = makeState({
+    mode: '2v2',
+    a: { fainted: true, hp: 0 },
+    extraA: [
+      { fainted: true, hp: 0 },
+      { species: 143, types: ['normal'], stats: { hp: 350, atk: 90, def: 140, spa: 60, spd: 140, spe: 50 }, moves: [mv('body-slam')] },
+      { species: 65, types: ['psychic'], stats: { hp: 200, atk: 50, def: 70, spa: 160, spd: 100, spe: 150 }, moves: [mv('psychic')] },
+    ],
+    b: { species: 9, types: ['water'], moves: [mv('surf')] },
+    extraB: [{ species: 9, types: ['water'], moves: [mv('surf')] }],
+  })
+  const cfg = sanitizeAutoConfig({ v: 1, rolesByPokemon: { a3: { primary: 'tank', secondary: null }, a4: { primary: 'ranged', secondary: null } } })
+  const picks = decideAutoReplacement(s, [{ slot: 0 }, { slot: 1 }], cfg)
+  assert.equal(picks.length, 2)
+  const tank = picks.find((p) => p.uid === 'a3')
+  const ranged = picks.find((p) => p.uid === 'a4')
+  assert.ok(tank && ranged)
+  assert.equal(ranged.pos.col, 2)
+  assert.ok(ranged.pos.lane !== tank.pos.lane || tank.pos.col === 0, 'ranged is off the tank lane or sits behind the tank')
+  assert.notDeepEqual(ranged.pos, tank.pos)
+})
+
 test('2v2 melee allies converging from lanes 0 and 2 never collide onto lane 1', () => {
   const s = makeState({
     mode: '2v2',

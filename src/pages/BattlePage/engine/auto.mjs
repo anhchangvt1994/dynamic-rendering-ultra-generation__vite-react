@@ -26,7 +26,9 @@ const hpPct = (c) => (c?.maxHp ? (100 * c.hp) / c.maxHp : 0)
 const hasAnyStatus = (c) => Object.keys(c?.statuses ?? {}).length > 0
 
 const REDIRECT_IDS = new Set(['follow-me', 'rage-powder'])
-const PROTECT_IDS = new Set(['protect', 'detect', 'endure', 'spiky-shield', 'baneful-bunker', 'king-s-shield', 'obstruct', 'silk-trap', 'burning-bulwark'])
+const PROTECT_IDS = new Set(['protect', 'detect', 'endure', 'spiky-shield', 'baneful-bunker', 'kings-shield', 'obstruct', 'silk-trap', 'burning-bulwark'])
+const PROTECT_VOLATILES = new Set(['protect', 'endure', 'spikyshield', 'banefulbunker', 'kingsshield', 'obstruct', 'silktrap', 'burningbulwark'])
+const isProtectMove = (m) => PROTECT_IDS.has(m?.id) || PROTECT_VOLATILES.has(m?.effect?.volatile)
 const SCREEN_IDS = new Set(['reflect', 'light-screen', 'aurora-veil', 'tailwind', 'safeguard', 'mist'])
 const TEAM_HEAL_IDS = new Set(['jungle-healing', 'lunar-blessing', 'life-dew', 'floral-healing', 'heal-pulse'])
 const CURE_TEAM_IDS = new Set(['heal-bell', 'aromatherapy'])
@@ -66,7 +68,7 @@ function statusMoveScore(state, c, move, target, allies, foes, role, safeHere, w
     const partnerFragile = hpPct(partner) < 65 || ['brawler', 'ranged'].includes(role.partnerRole)
     return (partnerFragile ? 95 : 55) * (0.4 + wTank + wSup * 0.6)
   }
-  if (move.effect?.volatile === 'protect' || PROTECT_IDS.has(id)) {
+  if (isProtectMove(move)) {
     if ((c.volatile?.stall ?? 0) > 0) return -80
     if (!safeHere && myPct > 15) return w.moveProtectThreat + wTank * 35
     if (myPct < 35 && hasAnyStatus(c)) return 40
@@ -277,6 +279,7 @@ function rankRoleCandidates(state, c, activeSlot, allies, foes, cfg, blockedCell
     return !t || moveEffectiveness(state, m, t) > 0
   })
 
+  const hasNonProtectUse = legal.uses.some((u) => !isProtectMove(MOVES[u.move]))
   const out = []
   const paths = [[], ...legal.paths]
   for (const path of paths) {
@@ -298,6 +301,8 @@ function rankRoleCandidates(state, c, activeSlot, allies, foes, cfg, blockedCell
 
     for (const use of stepUses) {
       const move = MOVES[use.move] ?? { id: use.move, cls: 'physical', power: 50, spatial: 'homing', target: 'normal' }
+      // consecutive protection mostly fails: never offered while another legal move exists
+      if (isProtectMove(move) && (c.volatile?.stall ?? 0) > 0 && hasNonProtectUse) continue
       const target = use.target ? findCombatant(state, use.target) : null
       let moveScore = 0
       let lethalBypass = 1
@@ -333,7 +338,7 @@ function rankRoleCandidates(state, c, activeSlot, allies, foes, cfg, blockedCell
 
       const riskMult = effRole === 'tank' ? 0.25 : effRole === 'ranged' ? 0.65 : 0.45
       const effTake = takeMax * lethalBypass
-      const riskPenalty = (effTake / Math.max(1, c.maxHp)) * w.riskScale * riskMult + (effTake >= c.hp && move.effect?.volatile !== 'protect' && !PROTECT_IDS.has(move.id) ? w.riskLethalPenalty : 0)
+      const riskPenalty = (effTake / Math.max(1, c.maxHp)) * w.riskScale * riskMult + (effTake >= c.hp && !isProtectMove(move) ? w.riskLethalPenalty : 0)
       const total = moveScore + posScore - riskPenalty - path.length * 1.5
       const moveDir = path.length === 0 ? 'stay' : path.length === 1 ? path[0] : path
       out.push({ cmd: { uid: c.uid, move: moveDir, use }, score: total, role: effRole })
@@ -729,9 +734,21 @@ export function decideAutoReplacement(state, pendingSlots, config = defaultAutoC
   let bestPicks = null, bestVal = -Infinity
   for (const r1 of sorted) {
     const pos1 = planReplacementPlacement(state, r1.uid, slots[0].slot, cfg, [])
+    // the second entrant is placed as if the first were already on the field, so roles complement each other
+    const withFirst = {
+      ...state,
+      sides: [
+        {
+          ...state.sides[0],
+          active: state.sides[0].active.map((u, i) => (i === slots[0].slot ? r1.uid : u)),
+          team: state.sides[0].team.map((m) => (m.uid === r1.uid ? { ...m, pos: pos1 } : m)),
+        },
+        ...state.sides.slice(1),
+      ],
+    }
     for (const r2 of sorted) {
       if (r2.uid === r1.uid) continue
-      const pos2 = planReplacementPlacement(state, r2.uid, slots[1].slot, cfg, [pos1])
+      const pos2 = planReplacementPlacement(withFirst, r2.uid, slots[1].slot, cfg, [pos1])
       if (pos1.lane === pos2.lane && pos1.col === pos2.col) continue
       const picks = [{ uid: r1.uid, pos: pos1 }, { uid: r2.uid, pos: pos2 }]
       const v = evalEntryPlan(picks)
