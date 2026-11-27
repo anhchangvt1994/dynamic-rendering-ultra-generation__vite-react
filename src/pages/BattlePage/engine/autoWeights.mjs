@@ -4,10 +4,10 @@
  */
 export const AUTO_WEIGHTS = {
   // Move selection weights
-  moveDmgScale: 95,
-  moveKoMin: 130,
+  moveDmgScale: 142.5,
+  moveKoMin: 162.5,
   moveKoAvg: 85,
-  moveSetupBase: 72,
+  moveSetupBase: 54,
   moveSetupCover: 26,
   moveHealUrgent: 115,
   moveProtectThreat: 85,
@@ -28,7 +28,7 @@ export const AUTO_WEIGHTS = {
 
   // Board evaluation & switching weights
   evalHp: 85,
-  evalAlive: 42,
+  evalAlive: 63,
   evalType: 6,
   evalBoost: 1.1,
   evalScreen: 4,
