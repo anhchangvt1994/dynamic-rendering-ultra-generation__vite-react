@@ -4,7 +4,7 @@
  * them (buildEncounter + aiLevel), and writes per-battle diagnostics so weak spots of Auto can be read from data.
  * Usage: node gym-gauntlet.mjs [--level 60] [--species 143,65,68] [--shard k/n] [--out file.json] [--kind gym,elite4]
  */
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { GYMS } from '../../src/pages/MapPage/data/gyms.mjs'
 import { buildEncounter } from '../../src/pages/BattlePage/encounter.mjs'
 import { generateNpcTeam, pickMoves } from '../../src/pages/BattlePage/engine/npcTeams.mjs'
@@ -18,6 +18,7 @@ import { SPECIES } from '../../src/pages/BattlePage/data/battle-data.mjs'
 import { computeStats, usableMoves } from '../../src/pages/BattlePage/engine/teamAdapter.mjs'
 import { makeCombatant } from '../../src/pages/BattlePage/engine/state.mjs'
 import { createRng } from '../../src/pages/BattlePage/engine/rng.mjs'
+import { AUTO_WEIGHTS } from '../../src/pages/BattlePage/engine/autoWeights.mjs'
 import { createBattle } from '../../src/pages/BattlePage/engine/state.mjs'
 import { stepMut } from '../../src/pages/BattlePage/engine/turn.mjs'
 import { START_COL } from '../../src/pages/BattlePage/engine/constants.mjs'
@@ -29,6 +30,8 @@ const PROFILE = arg('profile', 'base')
 const [SHARD, SHARDS] = arg('shard', '0/1').split('/').map(Number)
 const KINDS = new Set(arg('kind', 'gym,kahuna,elite4,champion').split(','))
 const POLICY = arg('policy', 'auto')
+const WEIGHTS = arg('weights') ? { ...AUTO_WEIGHTS, ...JSON.parse(readFileSync(arg('weights'), 'utf8')) } : AUTO_WEIGHTS
+const SUBSET = arg('subset', 'all')
 const OUT = arg('out', `/tmp/gauntlet-${SHARD}.json`)
 
 // 'real' = what a trained player carries: IV 31, EV 252 on the main attack + speed (6 stats × 252/4 rule), level just above the gym floor
@@ -43,7 +46,7 @@ const realTeam = () => SPECIES_IDS.map((id, i) => {
 })
 const playerTeam = PROFILE === 'real' ? realTeam() : generateNpcTeam({ seed: 7, species: SPECIES_IDS, playerLevel: LEVEL, count: SPECIES_IDS.length, side: 0, prefix: 'p', item: false })
 const cfg = defaultAutoConfig()
-const targets = GYMS.filter((g, i) => KINDS.has(g.kind) && i % SHARDS === SHARD)
+const targets = GYMS.filter((g, i) => KINDS.has(g.kind) && (SUBSET === 'all' || (SUBSET === 'even') === (i % 2 === 0)) && Math.floor(i / 2) % SHARDS === SHARD)
 
 function playOne(gym) {
   const enc = buildEncounter({
@@ -84,13 +87,13 @@ function playOne(gym) {
       const p0 = s.pending.filter((p) => p.side === 0)
       const p1 = s.pending.filter((p) => p.side === 1)
       const cmds = []
-      if (p0.length && POLICY === 'auto') decideAutoReplacement(s, p0, cfg).forEach((pk) => cmds.push({ replace: { side: 0, uid: pk.uid, pos: pk.pos } }))
+      if (p0.length && POLICY === 'auto') decideAutoReplacement(s, p0, cfg, { weights: WEIGHTS }).forEach((pk) => cmds.push({ replace: { side: 0, uid: pk.uid, pos: pk.pos } }))
       else if (p0.length) cmds.push(...replacementCommands({ ...s, pending: p0 }))
       if (p1.length) cmds.push(...replacementCommands({ ...s, pending: p1 }))
       note(stepMut(s, cmds))
       continue
     }
-    const c0 = POLICY === 'auto' ? decideAutoCommands(s, cfg, { lastSwitched }).commands
+    const c0 = POLICY === 'auto' ? decideAutoCommands(s, cfg, { lastSwitched, weights: WEIGHTS }).commands
       : POLICY === 'search' ? chooseCommands(s, 0, { ...lvl, seed: 5 * 977 + turn })
       : commandsForSide(s, 0)
     const c1 = chooseCommands(s, 1, { ...lvl, seed: 11 * 977 + turn })
@@ -114,6 +117,6 @@ for (const gym of targets) {
   const t0 = Date.now()
   try { results.push(playOne(gym)) } catch (e) { results.push({ id: gym.id, kind: gym.kind, error: String(e?.message ?? e) }) }
   const r = results[results.length - 1]
-  console.log(`[${SHARD}] ${gym.id} ${r.winner ?? r.error ?? r.blocked} turns=${r.turns} ${(Date.now() - t0) / 1000}s`)
+  if (!process.argv.includes('--quiet')) console.log(`[${SHARD}] ${gym.id} ${r.winner ?? r.error ?? r.blocked} turns=${r.turns} ${(Date.now() - t0) / 1000}s`)
 }
 writeFileSync(OUT, JSON.stringify({ level: LEVEL, species: SPECIES_IDS, profile: PROFILE, results }, null, 1))
