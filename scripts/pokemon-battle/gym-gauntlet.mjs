@@ -7,26 +7,41 @@
 import { writeFileSync } from 'node:fs'
 import { GYMS } from '../../src/pages/MapPage/data/gyms.mjs'
 import { buildEncounter } from '../../src/pages/BattlePage/encounter.mjs'
-import { generateNpcTeam } from '../../src/pages/BattlePage/engine/npcTeams.mjs'
+import { generateNpcTeam, pickMoves } from '../../src/pages/BattlePage/engine/npcTeams.mjs'
 import { aiLevel } from '../../src/pages/BattlePage/ai/levels.mjs'
 import { chooseCommands } from '../../src/pages/BattlePage/ai/search.mjs'
 import { commandsForSide, replacementCommands } from '../../src/pages/BattlePage/ai/policy.mjs'
 import { decideAutoCommands, decideAutoReplacement } from '../../src/pages/BattlePage/engine/auto.mjs'
 import { defaultAutoConfig } from '../../src/pages/BattlePage/auto/schema.mjs'
 import { selectOpeningFormation } from '../../src/pages/BattlePage/auto/formation.mjs'
+import { SPECIES } from '../../src/pages/BattlePage/data/battle-data.mjs'
+import { computeStats, usableMoves } from '../../src/pages/BattlePage/engine/teamAdapter.mjs'
+import { makeCombatant } from '../../src/pages/BattlePage/engine/state.mjs'
+import { createRng } from '../../src/pages/BattlePage/engine/rng.mjs'
 import { createBattle } from '../../src/pages/BattlePage/engine/state.mjs'
 import { stepMut } from '../../src/pages/BattlePage/engine/turn.mjs'
 import { START_COL } from '../../src/pages/BattlePage/engine/constants.mjs'
 
 const arg = (name, def) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : def }
 const LEVEL = Number(arg('level', 60))
-const SPECIES = arg('species', '143,65,68').split(',').map(Number)
+const SPECIES_IDS = arg('species', arg('profile', 'base') === 'real' ? '143,65,68,94,6,130' : '143,65,68').split(',').map(Number)
+const PROFILE = arg('profile', 'base')
 const [SHARD, SHARDS] = arg('shard', '0/1').split('/').map(Number)
 const KINDS = new Set(arg('kind', 'gym,kahuna,elite4,champion').split(','))
 const POLICY = arg('policy', 'auto')
 const OUT = arg('out', `/tmp/gauntlet-${SHARD}.json`)
 
-const playerTeam = generateNpcTeam({ seed: 7, species: SPECIES, playerLevel: LEVEL, count: SPECIES.length, side: 0, prefix: 'p', item: false })
+// 'real' = what a trained player carries: IV 31, EV 252 on the main attack + speed (6 stats × 252/4 rule), level just above the gym floor
+const realTeam = () => SPECIES_IDS.map((id, i) => {
+  const sp = SPECIES[id]
+  const phys = sp.base[1] >= sp.base[3]
+  const ev = [0, phys ? 252 : 0, 0, phys ? 0 : 252, 0, 252]
+  const level = LEVEL + 3
+  const [hp, atk, def, spa, spd, spe] = computeStats(sp.base, level, { iv: 31, ev })
+  const stats = { hp, atk, def, spa, spd, spe }
+  return makeCombatant({ uid: `p${i + 1}`, side: 0, species: id, level, types: sp.types, stats, moves: usableMoves(pickMoves(sp.types, level, stats, createRng(i + 3))), ability: sp.abilities[0] ?? null, item: null })
+})
+const playerTeam = PROFILE === 'real' ? realTeam() : generateNpcTeam({ seed: 7, species: SPECIES_IDS, playerLevel: LEVEL, count: SPECIES_IDS.length, side: 0, prefix: 'p', item: false })
 const cfg = defaultAutoConfig()
 const targets = GYMS.filter((g, i) => KINDS.has(g.kind) && i % SHARDS === SHARD)
 
@@ -101,4 +116,4 @@ for (const gym of targets) {
   const r = results[results.length - 1]
   console.log(`[${SHARD}] ${gym.id} ${r.winner ?? r.error ?? r.blocked} turns=${r.turns} ${(Date.now() - t0) / 1000}s`)
 }
-writeFileSync(OUT, JSON.stringify({ level: LEVEL, species: SPECIES, results }, null, 1))
+writeFileSync(OUT, JSON.stringify({ level: LEVEL, species: SPECIES_IDS, profile: PROFILE, results }, null, 1))
