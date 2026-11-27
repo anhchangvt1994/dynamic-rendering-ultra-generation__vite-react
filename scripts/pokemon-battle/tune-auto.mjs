@@ -31,7 +31,7 @@ function buildSuite(offset, count) {
     const kind = kinds[i % kinds.length]
     const useStruct = i % 3 === 0
     const aSp = useStruct
-      ? STRUCTURED[i % STRUCTURED.length].filter((id) => POOL.includes(id))
+      ? STRUCTURED[Math.floor(i / 3) % STRUCTURED.length].filter((id) => POOL.includes(id))
       : [0, 1, 2, 3].map((k) => POOL[(g * (7 + k * 6) + k * 5) % POOL.length])
     const finalA = aSp.length >= 4 ? aSp.slice(0, 4) : [0, 1, 2, 3].map((k) => POOL[(g * (7 + k * 6) + k * 5) % POOL.length])
     const bSp = [0, 1, 2, 3].map((k) => POOL[(g * (11 + k * 4) + k * 3 + 1) % POOL.length])

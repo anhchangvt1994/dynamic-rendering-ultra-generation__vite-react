@@ -317,7 +317,9 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
         const turnAtDispatch = b.session.turn
         const activeIdsAtDispatch = [...(b.session.state.sides[0]?.active ?? [])]
         const res = await b.chooseAuto(autoConfig, { lastSwitched: lastSwitchedRef.current })
-        if (cancelled || !res?.commands) return
+        if (cancelled || !res?.commands || b.thinking) return
+        setSkipping(false)
+        void b.choose(res.commands)
         for (const cmd of res.commands) {
           if ('switch' in cmd && cmd.switch) {
             const activeSlot = activeIdsAtDispatch.indexOf(cmd.uid)
@@ -325,8 +327,6 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
             if (activeSlot >= 0) lastSwitchedRef.current[activeSlot] = turnAtDispatch + 1
           }
         }
-        setSkipping(false)
-        void b.choose(res.commands)
       })()
     }, delay)
     return () => {

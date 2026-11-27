@@ -10,6 +10,7 @@ import { decideAutoCommands } from '../engine/auto.mjs'
  */
 export function createAiClient({ worker = null, deadlineMs = 1200 } = {}) {
   let next = 1
+  let disposed = false
   const waiting = new Map()
   if (worker) {
     worker.onmessage = (e) => {
@@ -63,8 +64,10 @@ export function createAiClient({ worker = null, deadlineMs = 1200 } = {}) {
     },
     /** Deep tactical Auto commands for side 0: runs off-thread in Worker, else locally; falls back cleanly. */
     async chooseAuto(state, config, opts = {}) {
+      if (disposed) return null
       if (worker) {
         const r = await ask({ type: 'auto', state, config, opts })
+        if (disposed) return null
         if (r.type === 'auto' && r.result?.commands) return { ...r.result, source: 'worker' }
       } else {
         try {
@@ -73,7 +76,11 @@ export function createAiClient({ worker = null, deadlineMs = 1200 } = {}) {
           /* fall through */
         }
       }
-      return { ...decideAutoCommands(state, config, { ...opts, maxJoints: 4, maxReplies: 1 }), source: 'fallback' }
+      try {
+        return { ...decideAutoCommands(state, config, { ...opts, maxJoints: 4, maxReplies: 1 }), source: 'fallback' }
+      } catch {
+        return null
+      }
     },
     /** Win-rate estimate, or null when it could not be had in time (the bar then stays where it was). */
     async winrate(state, { games = 150, seed = 1 } = {}) {
@@ -88,6 +95,7 @@ export function createAiClient({ worker = null, deadlineMs = 1200 } = {}) {
       }
     },
     dispose() {
+      disposed = true
       for (const [id, w] of waiting) {
         waiting.delete(id)
         w({ type: 'error' })

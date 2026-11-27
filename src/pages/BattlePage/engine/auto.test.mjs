@@ -433,3 +433,36 @@ test('decideAutoReplacement avoids frail reserve that gets OHKOd before acting, 
   assert.equal(picks[0].uid, 'a3', 'must pick bulky survivor over frail reserve OHKOd before moving')
   assert.ok(AUTO_WEIGHTS.evalHp > 0 && AUTO_WEIGHTS.moveKoMin > 0 && AUTO_WEIGHTS.posCover > 0)
 })
+
+test('decideAutoReplacement evaluates fastestKo against newly replaced side-1 foes on mutual KO', () => {
+  const s = makeState({
+    mode: '1v1',
+    a: { fainted: true, hp: 0 },
+    extraA: [
+      {
+        // Fast glass cannon that outspeeds and 100%-OHKOs incoming b2 (Hydro Pump/Water vs Fire/Charizard) even if b2 would OHKO it if slower!
+        species: 65, hp: 90, types: ['electric'],
+        stats: { hp: 90, atk: 40, def: 40, spa: 190, spd: 70, spe: 180 },
+        moves: [mv('thunderbolt')],
+      },
+      {
+        // Slow Rock/Ground tank that loses 4x to incoming b2 Water pulse
+        species: 76, hp: 200, types: ['rock', 'ground'],
+        stats: { hp: 200, atk: 100, def: 130, spa: 40, spd: 80, spe: 40 },
+        moves: [mv('tackle')],
+      },
+    ],
+    b: { fainted: true, hp: 0 },
+    extraB: [
+      {
+        species: 6, hp: 80, types: ['water', 'flying'],
+        stats: { hp: 80, atk: 80, def: 70, spa: 170, spd: 70, spe: 120 },
+        moves: [mv('hydro-pump')],
+      },
+    ],
+  })
+  s.phase = 'replace'
+  s.pending = [{ side: 0, slot: 0 }, { side: 1, slot: 0 }]
+  const picks = decideAutoReplacement(s, [{ slot: 0 }], defaultAutoConfig())
+  assert.equal(picks[0].uid, 'a2', 'fast electric sweeper KOs incoming side-1 replacement b2 before it can act')
+})

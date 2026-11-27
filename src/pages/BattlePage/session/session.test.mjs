@@ -297,6 +297,20 @@ test('aiProtocol and aiClient chooseAuto run off-thread via worker and fall back
   const fbRes = await workerAi.chooseAuto(s.state, { v: 1 }, { maxJoints: 6, maxReplies: 2 })
   assert.equal(fbRes.source, 'fallback')
   assert.equal(fbRes.commands.length, 2)
+
+  // Disposing mid-flight returns null without running synchronous fallback
+  let pendingTrigger = null
+  const slowWorker = {
+    onmessage: null,
+    onerror: null,
+    postMessage() { pendingTrigger = () => {} },
+    terminate() {},
+  }
+  const slowAi = createAiClient({ worker: slowWorker, deadlineMs: 500 })
+  const pendingP = slowAi.chooseAuto(s.state, { v: 1 }, { maxJoints: 6, maxReplies: 2 })
+  assert.ok(pendingTrigger !== null)
+  slowAi.dispose()
+  assert.equal(await pendingP, null)
   workerAi.dispose()
   assert.equal(disposed, true)
 })

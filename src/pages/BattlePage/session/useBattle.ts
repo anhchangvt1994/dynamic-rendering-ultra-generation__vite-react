@@ -188,7 +188,7 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
     const res = ai.current
       ? await ai.current.chooseAuto(snap, config, ctx)
       : { ...decideAutoCommands(snap, config, ctx), source: 'local' }
-    if (!alive.current || phaseRef.current !== 'choose' || session.turn !== turn || session.revision !== rev || session.result()) {
+    if (!res || !alive.current || busy.current || phaseRef.current !== 'choose' || session.turn !== turn || session.revision !== rev || session.result()) {
       return null
     }
     return res

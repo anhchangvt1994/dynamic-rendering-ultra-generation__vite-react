@@ -670,14 +670,15 @@ export function decideAutoReplacement(state, pendingSlots, config = defaultAutoC
       return -Infinity
     }
 
-    // Immediate survival + speed-KO check using post-replacement board (includes bodyguard cover!)
+    // Immediate survival + speed-KO check using post-replacement board (includes bodyguard cover and side-1 entrants!)
+    const simFoes = activeOf(sim, 1).filter((f) => !f.fainted)
     let entryRisk = 0
     for (const pk of picks) {
       const mon = findCombatant(sim, pk.uid)
       if (!mon || mon.fainted) return -900
       const inc = incoming(sim, mon.uid, 'stay')
       const takeMax = inc.worst?.max ?? 0
-      const fastestKo = foes.some((f) => {
+      const fastestKo = simFoes.some((f) => {
         if (!actsBefore(sim, mon, f, 0)) return false
         return (mon.moves ?? []).some((m) => {
           const pv = previewMove(sim, mon.uid, { move: m.id, target: f.uid }, 'stay')
