@@ -33,7 +33,10 @@ const byType = () => {
   return damaging
 }
 
-const STATUS_BOOST = { physical: 'swords-dance', special: 'nasty-plot' }
+const SETUP_BY_CLS = {
+  physical: ['swords-dance', 'bulk-up', 'dragon-dance', 'work-up', 'hone-claws'],
+  special: ['nasty-plot', 'calm-mind', 'quiver-dance', 'work-up'],
+}
 const ROLE_UTILITY = {
   tank: ['protect', 'recover', 'roost', 'slack-off', 'reflect', 'light-screen', 'follow-me', 'will-o-wisp', 'toxic'],
   support: ['reflect', 'light-screen', 'helping-hand', 'life-dew', 'heal-pulse', 'tailwind', 'thunder-wave', 'protect', 'recover'],
@@ -81,15 +84,17 @@ export function pickMoves(types, level, stats, rng, species = null, role = null)
     }
   }
 
-  // Add role-appropriate utility/setup move from canonical learnset when a role is supplied, else classic setup boost
+  // Add role-appropriate utility/setup move from canonical learnset when a role is supplied, else canonical setup boost
   if (role && level >= 20 && chosen.length < 4) {
-    for (const uid of (ROLE_UTILITY[role] ?? [STATUS_BOOST[cls], 'protect'])) {
+    for (const uid of (ROLE_UTILITY[role] ?? [...SETUP_BY_CLS[cls], 'protect'])) {
       const m = MOVES[uid]
       if (m && !m.unsupported && (!canSet || canSet.has(uid)) && add(m)) break
     }
-  } else {
-    const boost = MOVES[STATUS_BOOST[cls]]
-    if (level >= 25 && boost && (!canSet || canSet.has(boost.id)) && chosen.length < 4) add(boost)
+  } else if (level >= 25 && chosen.length < 4) {
+    for (const uid of SETUP_BY_CLS[cls]) {
+      const m = MOVES[uid]
+      if (m && !m.unsupported && (!canSet || canSet.has(uid)) && add(m)) break
+    }
   }
   for (const t of types) chosen.length < 4 && add(best(t, ids, false))
   if (canSet) {
@@ -110,7 +115,7 @@ export function pickMoves(types, level, stats, rng, species = null, role = null)
 const ITEM_POOL = ['leftovers', 'lifeorb', null, 'expertbelt', 'sitrusberry', 'focussash']
 
 /** `count` distinct Pokémon around the player's level, fixed by `seed`. */
-export function generateNpcTeam({ seed, species, playerLevel, count, side, prefix, iv = null, item = true, roles = [] }) {
+export function generateNpcTeam({ seed, species, playerLevel, count, side, prefix, iv = null, item = true, roles = [], canonical = true }) {
   const rng = createRng(seed ^ 0x9e3779b9)
   return shuffle(rng, species)
     .slice(0, count)
@@ -127,7 +132,7 @@ export function generateNpcTeam({ seed, species, playerLevel, count, side, prefi
         level,
         types: sp.types,
         stats,
-        moves: usableMoves(pickMoves(sp.types, level, stats, rng, id, roles[i] ?? null)),
+        moves: usableMoves(pickMoves(sp.types, level, stats, rng, canonical ? id : null, roles[i] ?? null)),
         ability: sp.abilities.length ? sp.abilities[nextInt(rng, sp.abilities.length)] : null,
         item: item ? ITEM_POOL[Math.floor(nextFloat(rng) * ITEM_POOL.length)] : null,
       })

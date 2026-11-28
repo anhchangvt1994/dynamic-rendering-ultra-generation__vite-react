@@ -7,7 +7,7 @@ import { activeOf } from '../engine/state.mjs'
 import { commandsForSide, finalCell, replacementCommands } from './policy.mjs'
 
 export const team = (species, level, side, seed = 1, count = species.length) =>
-  generateNpcTeam({ seed, species, playerLevel: level, count, side, prefix: side === 0 ? 'p' : 'n', item: false })
+  generateNpcTeam({ seed, species, playerLevel: level, count, side, prefix: side === 0 ? 'p' : 'n', item: false, canonical: false })
 
 export const battle = ({ a, b, seed = 1, mode = '1v1' }) =>
   createBattle({ seed, mode, sides: [{ name: 'A', team: a }, { name: 'B', team: b }], terrain: 'grass' })
