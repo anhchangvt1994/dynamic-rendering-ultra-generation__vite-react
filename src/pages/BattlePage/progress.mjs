@@ -57,7 +57,8 @@ export async function finishTicket(supabase, ticket, winner, turns, { waits = [8
   for (let attempt = 0; ; attempt++) {
     try {
       const data = await rpc(supabase, 'battle_finish', args)
-      if (data?.status === 'won') void refreshDefeated(supabase).catch(() => {})
+      void refreshDefeated(supabase).catch(() => {})
+      void fetchRematchCounts(supabase).catch(() => {})
       return data
     } catch (e) {
       const retryable = e?.code === 'network' || e?.code === 'too_fast'
@@ -102,12 +103,32 @@ export function subscribeDefeated(listener) {
   }
 }
 
-/** Drop beaten opponents from a map draw: { npcs, pokemon, gyms } with pokemon = [{ id, zone, regionId }]. */
+let rematchCounts = new Map()
+const rematchListeners = new Set()
+export const getRematchCounts = () => rematchCounts
+export async function fetchRematchCounts(supabase) {
+  const raw = await rpc(supabase, 'battle_rematch_counts', {})
+  rematchCounts = new Map(Object.entries(raw && typeof raw === 'object' ? raw : {}).map(([k, v]) => [k, Number(v) || 0]))
+  rematchListeners.forEach((l) => l())
+  return rematchCounts
+}
+export function clearRematchCounts() {
+  rematchCounts = new Map()
+  rematchListeners.forEach((l) => l())
+}
+export function subscribeRematchCounts(listener) {
+  rematchListeners.add(listener)
+  return () => {
+    rematchListeners.delete(listener)
+  }
+}
+
+/** Persistent residents: keep all NPCs and leaders visible on the map; filter only wild Pokémon in the active spawn slot. */
 export function withoutDefeated({ npcs, pokemon, gyms }, slot, beaten = getDefeated()) {
   return {
-    npcs: npcs.filter((n) => !beaten.has(defeatedKey({ kind: 'npc', id: n.id }))),
+    npcs,
     pokemon: pokemon.filter((p) => !beaten.has(defeatedKey({ kind: 'pokemon', id: p.id, region: p.regionId, slot }))),
-    gyms: gyms.filter((g) => !beaten.has(defeatedKey({ kind: 'gym', id: g.id }))),
+    gyms,
   }
 }
 

@@ -4,7 +4,7 @@ import { SPACING, approach, clampIndex, settle, slotAt } from '../carousel.mjs'
 import { REGIONS } from '../data/regions.mjs'
 import { REGION_R, TRAY, layoutRegion } from '../layout.mjs'
 import { GYMS } from '../data/gyms.mjs'
-import { getDefeated, rolledWithoutDefeated, withoutDefeated } from '../../BattlePage/progress.mjs'
+import { getDefeated, rolledWithoutDefeated } from '../../BattlePage/progress.mjs'
 import { challengeStates } from '../data/unlock.mjs'
 import { NPC_COUNT, gymLeaderLook, generateNpcs } from '../npc.mjs'
 import { rollRegion, slotOf } from '../spawn.mjs'
@@ -72,9 +72,9 @@ export function createWorld(opts: WorldOptions): World {
   scene.background = new Color('#cfeeff')
   scene.fog = new Fog('#e9f6ff', 2400, 6000)
   const camera = new PerspectiveCamera(FOV, 1, 4, 9000)
-  scene.add(new HemisphereLight('#ffffff', '#ffc2de', 0.62))
+  scene.add(new HemisphereLight('#e6f2ff', '#ffd9b0', 0.7))
   scene.add(new AmbientLight('#fff4ff', 0.12))
-  const sun = new DirectionalLight('#fff6dd', 0.85)
+  const sun = new DirectionalLight('#fff0d2', 1.0)
   sun.position.set(-300, 600, 400)
   scene.add(sun)
 
@@ -86,7 +86,7 @@ export function createWorld(opts: WorldOptions): World {
   for (const r of REGIONS) {
     const layout = layoutRegion(r)
     const island = createIsland(r, layout)
-    layouts.set(r.id, layout)
+    layouts.set(r.id, island.layout ?? layout)
     islands.push(island)
     islandBy.set(r.id, island)
     scene.add(island.root)
@@ -175,12 +175,11 @@ export function createWorld(opts: WorldOptions): World {
     const layout = layouts.get(id)!
     const slot = slotOf(Date.now())
     const beaten = getDefeated()
-    // beaten gym leaders, Elite Four, champions, trainers and wild Pokémon are no longer on the map
+    // Only beaten wild Pokémon in this slot disappear; all trainers & leaders remain on the map with earned emblems.
     const rolled = rolledWithoutDefeated(rollRegion({ regionId: id, zones: layout.zones, slot, owned }), id, slot, beaten)
-    const left = withoutDefeated({ npcs: generateNpcs({ regionId: id, zones: layout.zones, towns: layout.towns, seed: 1, count: NPC_COUNT }), pokemon: [], gyms: GYMS.filter((g: any) => g.region === id) }, slot, beaten)
-    const npcs = left.npcs
-    const gyms = left.gyms.map((g: any) => ({ ...g, look: gymLeaderLook(g) }))
-    boards.setChallengeState(challengeStates([...beaten]))
+    const npcs = generateNpcs({ regionId: id, zones: layout.zones, towns: layout.towns, seed: 1, count: NPC_COUNT })
+    const gyms = GYMS.filter((g: any) => g.region === id).map((g: any) => ({ ...g, look: gymLeaderLook(g) }))
+    boards.setChallengeState(challengeStates([...beaten]), beaten)
     boards.populate(r.id, rolled, npcs, gyms)
     boards.setFilters(filters)
   }
@@ -498,7 +497,7 @@ export function createWorld(opts: WorldOptions): World {
       boards.setFilters(f)
     },
     setChallengeState(keys) {
-      boards.setChallengeState(challengeStates(keys))
+      boards.setChallengeState(challengeStates(keys), keys)
     },
     setOwned(next) {
       const same = next.size === owned.size && [...next].every((i) => owned.has(i))

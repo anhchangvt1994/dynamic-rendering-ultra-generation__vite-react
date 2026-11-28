@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { claimTicket, finishTicket, getDefeated, issueTicket, refreshDefeated, releaseTicket, rolledWithoutDefeated, withoutDefeated } from './progress.mjs'
+import { claimTicket, fetchRematchCounts, finishTicket, getDefeated, getRematchCounts, issueTicket, refreshDefeated, releaseTicket, rolledWithoutDefeated, withoutDefeated } from './progress.mjs'
 
 let n = 0
 // a stand-in for supabase.rpc with the server's rules (see 20261125000000_battle_tickets.sql)
@@ -65,18 +65,25 @@ test('errors arrive as codes with Vietnamese messages', async () => {
   await assert.rejects(issueTicket(null, { kind: 'gym', id: 'x' }), { code: 'not_signed_in' })
 })
 
-test('beaten opponents are filtered out of a map draw', () => {
+test('beaten wild pokemon are filtered out of a map draw, while beaten NPCs and gyms persist on the map', () => {
   const beaten = new Set(['gym:kanto-brock', 'npc:n-3', 'pokemon:kanto:25:100'])
   const left = withoutDefeated({
     npcs: [{ id: 'n-3' }, { id: 'n-4' }],
     gyms: [{ id: 'kanto-brock' }, { id: 'kanto-misty' }],
     pokemon: [{ id: 25, zone: 'z', regionId: 'kanto' }, { id: 25, zone: 'z', regionId: 'johto' }],
   }, 100, beaten)
-  assert.deepEqual(left.npcs.map((n) => n.id), ['n-4'])
-  assert.deepEqual(left.gyms.map((g) => g.id), ['kanto-misty'])
+  assert.deepEqual(left.npcs.map((n) => n.id), ['n-3', 'n-4'])
+  assert.deepEqual(left.gyms.map((g) => g.id), ['kanto-brock', 'kanto-misty'])
   assert.deepEqual(left.pokemon.map((p) => p.regionId), ['johto'])
   assert.deepEqual(rolledWithoutDefeated({ grass: [25, 16] }, 'kanto', 100, beaten), { grass: [16] })
   assert.deepEqual(rolledWithoutDefeated({ grass: [25, 16] }, 'kanto', 101, beaten), { grass: [25, 16] }, 'the next spawn window rolls anew')
+})
+
+test('fetchRematchCounts caches daily per-opponent counts from server', async () => {
+  const sb = { rpc: async (name) => name === 'battle_rematch_counts' ? { data: { 'gym:kanto-brock': 2 }, error: null } : { data: [], error: null } }
+  const map = await fetchRematchCounts(sb)
+  assert.equal(map.get('gym:kanto-brock'), 2)
+  assert.equal(getRematchCounts().get('gym:kanto-brock'), 2)
 })
 
 // battle_finish replays its stored result, so asking again after a lost answer is safe

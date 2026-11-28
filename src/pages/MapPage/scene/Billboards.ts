@@ -10,6 +10,8 @@ import { challengeCueGeometry, challengeMarker, challengeVisual, markerGlyph } f
 import { declutter, pickNearest, spriteLimits, spriteScale } from '../framing.mjs'
 import { scheduleSpread } from './spreadScheduler.mjs'
 import { portraitSvg } from '../portrait.mjs'
+import { characterSticker } from '../characterStickers.mjs'
+import { CHIBI_H, chibiModel, disposeChibi } from './diorama/chibi'
 import { hashSeed, makeRng } from '../rng.mjs'
 import { tierOf } from '../tiers.mjs'
 import { INK, biasDepth, outlineMaterial, pillTexture } from './flat'
@@ -31,7 +33,9 @@ type Item = {
   aura?: Sprite
   challengeRing?: Mesh
   challengeIcon?: Sprite
-  challenge: 'open' | 'locked' | null
+  challenge?: 'open' | 'locked' | 'won' | null
+  gymKind?: string
+  accentColour?: string
   pos: [number, number, number]
   size: number
   ratio: number
@@ -73,6 +77,7 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
   let hovered: Item | null = null
   let selected: Item | null = null
   let challengeStates = new Map<string, { need: string } | null>()
+  let defeatedSet = new Set<string>()
   const challengeRingGeo = new RingGeometry(0.78, 1, 40)
   const shadowGeo = new PlaneGeometry(1, 1)
   const glowTex = (() => {
@@ -189,6 +194,16 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
     })
   }
 
+  /** diorama islands draw trainers as soft 3D chibi figures; the flat sticker stays for the other islands */
+  const addModel = (it: Item, look: any) => {
+    const m = chibiModel(look)
+    m.visible = false
+    it.group.add(m)
+    ;(it as any).model = m
+    ;(it.sprite.material as SpriteMaterial).visible = false
+    ;(it.line.material as SpriteMaterial).visible = false
+    it.ratio = 0.62
+  }
   const skin = (it: Item, tex: Texture | null) => {
     if (!alive) return
     const t = tex ?? placeholder
@@ -197,11 +212,87 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
     ;(it.sprite.material as SpriteMaterial).needsUpdate = true
     ;(it.line.material as SpriteMaterial).needsUpdate = true
     const img = t.image as { width: number; height: number }
-    it.ratio = img.width / img.height
+    it.ratio = (it as any).model ? 0.62 : img.width / img.height
     it.want = 1
   }
 
-  const make = (kind: Kind, id: string, island: Island, pos: [number, number, number], size: number, extra: { pokemonId?: number; priority: number; ring?: boolean; aura?: string; colours: string[] }) => {
+  const enamelPinTexture = (glyph: string, accent: string) => {
+    const iconKey = `enamel:${glyph}:${accent}`
+    let iconTex = cache.get(iconKey)
+    if (iconTex) return iconTex
+    const c = document.createElement('canvas')
+    c.width = c.height = 96
+    const ctx = c.getContext('2d')!
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    const drawStar = (cx: number, cy: number, r: number, pts: number, fill: string) => {
+      ctx.fillStyle = fill
+      ctx.beginPath()
+      for (let i = 0; i < pts * 2; i++) {
+        const rad = i % 2 === 0 ? r : r * 0.48
+        const a = (i * Math.PI) / pts - Math.PI / 2
+        if (i === 0) ctx.moveTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad)
+        else ctx.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad)
+      }
+      ctx.closePath()
+      ctx.fill()
+    }
+    if (glyph === 'medal') {
+      // Earned NPC victory ribbon medal (never a fake title)
+      ctx.fillStyle = '#2fa872'
+      ctx.strokeStyle = '#3b2a52'
+      ctx.lineWidth = 5
+      ctx.beginPath(); ctx.moveTo(30, 56); ctx.lineTo(24, 84); ctx.lineTo(42, 74); ctx.lineTo(48, 56); ctx.closePath(); ctx.fill(); ctx.stroke()
+      ctx.beginPath(); ctx.moveTo(66, 56); ctx.lineTo(72, 84); ctx.lineTo(54, 74); ctx.lineTo(48, 56); ctx.closePath(); ctx.fill(); ctx.stroke()
+      ctx.fillStyle = '#ffd24a'
+      ctx.beginPath(); ctx.arc(48, 42, 24, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+      ctx.fillStyle = '#fff8dc'
+      ctx.beginPath(); ctx.arc(48, 42, 16, 0, Math.PI * 2); ctx.fill()
+      drawStar(48, 42, 11, 5, '#f29f24')
+    } else if (glyph === 'badge' || glyph === 'stamp') {
+      // Earned Gym badge or Elite4/Champion gold seal
+      const fill = glyph === 'stamp' ? '#e8505b' : accent
+      ctx.fillStyle = '#ffd24a'
+      ctx.strokeStyle = '#3b2a52'
+      ctx.lineWidth = 5
+      ctx.beginPath()
+      for (let i = 0; i < 8; i++) {
+        const r = i % 2 === 0 ? 32 : 27
+        const a = (i * Math.PI) / 4 - Math.PI / 8
+        if (i === 0) ctx.moveTo(48 + Math.cos(a) * r, 48 + Math.sin(a) * r)
+        else ctx.lineTo(48 + Math.cos(a) * r, 48 + Math.sin(a) * r)
+      }
+      ctx.closePath(); ctx.fill(); ctx.stroke()
+      ctx.fillStyle = fill
+      ctx.beginPath(); ctx.arc(48, 48, 19, 0, Math.PI * 2); ctx.fill()
+      ctx.strokeStyle = '#fff8e6'; ctx.lineWidth = 3; ctx.stroke()
+      drawStar(48, 48, glyph === 'stamp' ? 12 : 10, glyph === 'stamp' ? 6 : 4, '#fff9db')
+    } else if (glyph === 'subdued') {
+      // Subdued muted enamel pin for locked leaders (no lock icon)
+      ctx.fillStyle = '#8b8399'
+      ctx.strokeStyle = '#474054'
+      ctx.lineWidth = 5
+      ctx.beginPath(); ctx.arc(48, 48, 22, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+      ctx.fillStyle = '#d2ccd8'
+      ctx.beginPath(); ctx.roundRect(36, 45, 24, 6, 3); ctx.fill()
+    } else {
+      // Open challenge: warm gold-rimmed enamel emblem with profession/type color core
+      ctx.fillStyle = accent
+      ctx.strokeStyle = '#fff8dc'
+      ctx.lineWidth = 6
+      ctx.beginPath(); ctx.arc(48, 48, 24, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+      ctx.strokeStyle = '#3b2a52'
+      ctx.lineWidth = 3.5
+      ctx.stroke()
+      drawStar(48, 48, glyph === 'type' ? 12 : 10, 4, '#ffffff')
+    }
+    iconTex = new CanvasTexture(c)
+    iconTex.colorSpace = SRGBColorSpace
+    remember(iconKey, iconTex)
+    return iconTex
+  }
+
+  const make = (kind: Kind, id: string, island: Island, pos: [number, number, number], size: number, extra: { pokemonId?: number; priority: number; ring?: boolean; aura?: string; colours: string[]; gymKind?: string }) => {
     const group = new Group()
     group.position.set(pos[0], pos[1], pos[2])
     const sprite = new Sprite(new SpriteMaterial({ map: placeholder, transparent: true, depthWrite: false, alphaTest: 0.02, opacity: 0 }))
@@ -217,46 +308,26 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
     shadow.rotation.x = -Math.PI / 2
     shadow.position.y = 0.2
     group.add(line, sprite, shadow)
-    const challenge = challengeMarker(kind, id, challengeStates)
+    const challenge = challengeMarker(kind, id, challengeStates, defeatedSet)
+    const accentColour = extra.colours?.[0] ?? '#ffd24a'
     const it: Item = {
       kind, id, island, group, sprite, line, shadow, bias, pos, size, ratio: 1, priority: extra.priority, phase: makeRng(hashSeed(id))() * 6.28,
       fade: 0, want: 0, hover: 0, age: 9, pokemonId: extra.pokemonId, colours: extra.colours, px: 40, sx: 0, sy: 0, depth: 0, challenge,
+      gymKind: extra.gymKind, accentColour,
     }
     if (challenge) {
-      // a small 2D pictogram is drawn once per marker-state and then shared by every billboard
-      const glyph = markerGlyph(challenge)!
-      const iconKey = `challenge-icon:${glyph}`
-      let iconTex = cache.get(iconKey)
-      if (!iconTex) {
-        const c = document.createElement('canvas')
-        c.width = c.height = 64
-        const ctx = c.getContext('2d')!
-        ctx.strokeStyle = glyph === 'sword' ? '#fff4c2' : '#eee8f3'
-        ctx.fillStyle = glyph === 'sword' ? '#fff4c2' : '#504557'
-        ctx.lineWidth = 6
-        ctx.lineCap = 'round'
-        ctx.lineJoin = 'round'
-        if (glyph === 'sword') {
-          ctx.beginPath(); ctx.moveTo(16, 48); ctx.lineTo(41, 21); ctx.lineTo(52, 9); ctx.lineTo(46, 27); ctx.lineTo(22, 51); ctx.stroke()
-          ctx.beginPath(); ctx.moveTo(12, 42); ctx.lineTo(22, 52); ctx.moveTo(15, 50); ctx.lineTo(10, 55); ctx.stroke()
-        } else {
-          ctx.beginPath(); ctx.arc(32, 26, 13, Math.PI, 0); ctx.stroke()
-          ctx.beginPath(); ctx.roundRect(13, 26, 38, 29, 6); ctx.fill(); ctx.stroke()
-          ctx.fillStyle = '#eee8f3'; ctx.beginPath(); ctx.arc(32, 38, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.fillRect(30, 38, 4, 8)
-        }
-        iconTex = new CanvasTexture(c)
-        iconTex.colorSpace = SRGBColorSpace
-        remember(iconKey, iconTex)
-      }
-      const ring = new Mesh(challengeRingGeo, new MeshBasicMaterial({ color: challenge === 'open' ? '#ffd24a' : '#51485a', transparent: true, opacity: 0.52, depthWrite: false, side: DoubleSide }))
+      const glyph = markerGlyph(challenge, kind, extra.gymKind)!
+      const iconTex = enamelPinTexture(glyph, accentColour)
+      const ringColor = challenge === 'locked' ? '#625b69' : challenge === 'won' ? '#58c98a' : '#ffd24a'
+      const ring = new Mesh(challengeRingGeo, new MeshBasicMaterial({ color: ringColor, transparent: true, opacity: challenge === 'locked' ? 0.18 : 0.48, depthWrite: false, side: DoubleSide }))
       ring.rotation.x = -Math.PI / 2
       ring.position.y = 0.28
       ring.scale.setScalar(size * 1.04)
       ring.renderOrder = 4
-      const marker = new Sprite(new SpriteMaterial({ map: iconTex, transparent: true, depthWrite: false, depthTest: false, alphaTest: 0.02, opacity: 0.9 }))
+      const marker = new Sprite(new SpriteMaterial({ map: iconTex, transparent: true, depthWrite: false, depthTest: false, alphaTest: 0.02, opacity: 0.94 }))
       marker.userData.challengeMark = challenge
-      marker.position.set(0, size * 1.0, 0)
-      marker.scale.setScalar(size * 0.55)
+      marker.position.set(size * 0.34, size * 0.92, 0)
+      marker.scale.setScalar(size * 0.48)
       marker.renderOrder = 8
       group.add(ring, marker)
       it.challengeRing = ring
@@ -330,7 +401,9 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
     sp.npcs.forEach((n) => {
       const it = make('npc', n.id, island, [n.x, island.groundAt(n.x, n.z), n.z], 24, { priority: 10, colours: ['#ff7aa8', '#ffd24a', '#5fe3b4', '#7ac8ff'] })
       it.group.visible = shown.has('npc')
-      portrait(n.look).then((t) => skin(it, t))
+      const url = characterSticker('npc', n.cls ?? n.look?.cls)
+      if (url) load(`character:npc:${n.cls ?? n.look?.cls}`, [url]).then(async t => skin(it, t ?? await portrait(n.look)))
+      else portrait(n.look).then((t) => skin(it, t))
       made.push(it)
     })
     sp.gyms.forEach((g, i) => {
@@ -340,9 +413,11 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
       const x = town.x + 34 + side * 8
       const z = town.z + 8 + side * 4
       const c = (TYPE_DATA as any)[g.type]?.color ?? '#ffd24a'
-      const it = make('gym', g.id, island, [x, island.groundAt(x, z), z], 27, { priority: 100 - (g.kind === 'gym' || g.kind === 'kahuna' ? 0 : 30), colours: [c, '#ffffff'] })
+      const it = make('gym', g.id, island, [x, island.groundAt(x, z), z], 27, { priority: 100 - (g.kind === 'gym' || g.kind === 'kahuna' ? 0 : 30), colours: [c, '#ffffff'], gymKind: g.kind })
       it.group.visible = shown.has('gym')
-      portrait(g.look).then((t) => skin(it, t))
+      const url = characterSticker('gym', g.id)
+      if (url) load(`character:gym:${g.id}`, [url]).then(async t => skin(it, t ?? await portrait(g.look)))
+      else portrait(g.look).then((t) => skin(it, t))
       made.push(it)
     })
     // town name pills
@@ -398,23 +473,23 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
       shown = visibleKinds(f)
       for (const it of items.values()) if (it.kind !== 'town') it.group.visible = shown.has(it.kind)
     },
-    setChallengeState(next: Map<string, { need: string } | null>) {
+    setChallengeState(next: Map<string, { need: string } | null>, defeatedKeys?: Iterable<string>) {
       challengeStates = next
+      if (defeatedKeys) defeatedSet = new Set(defeatedKeys)
       for (const it of items.values()) {
-        if (it.kind !== 'gym') continue
-        it.challenge = challengeMarker(it.kind, it.id, challengeStates)
+        if (it.kind !== 'gym' && it.kind !== 'npc') continue
+        it.challenge = challengeMarker(it.kind, it.id, challengeStates, defeatedSet)
         if (it.challengeRing) {
-          const locked = it.challenge === 'locked'
           const mat = it.challengeRing.material as MeshBasicMaterial
-          mat.color.set(locked ? '#625b69' : '#ffd24a')
-          mat.opacity = locked ? 0.18 : 0.52
+          mat.color.set(it.challenge === 'locked' ? '#625b69' : it.challenge === 'won' ? '#58c98a' : '#ffd24a')
+          mat.opacity = it.challenge === 'locked' ? 0.18 : 0.48
         }
         if (it.challengeIcon) {
-          const glyph = markerGlyph(it.challenge)!
-          const tex = cache.get(`challenge-icon:${glyph}`)
+          const glyph = markerGlyph(it.challenge, it.kind, it.gymKind)!
+          const tex = enamelPinTexture(glyph, it.accentColour ?? '#ffd24a')
           const mat = it.challengeIcon.material as SpriteMaterial
           if (tex && mat.map !== tex) { mat.map = tex; mat.needsUpdate = true }
-          mat.opacity = it.challenge === 'locked' ? 0.56 : 0.96
+          mat.opacity = it.challenge === 'locked' ? 0.62 : 0.98
           it.challengeIcon.userData.challengeMark = it.challenge
         }
       }
@@ -504,6 +579,14 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
         const grow = 1.1 + Math.max(hv, sel) * 0.1 + sel * 0.06
         it.line.scale.set(wd * flipX * grow, h * grow, 1)
         it.sprite.position.y = it.line.position.y = jump + lift + idle + (it.kind === 'town' ? w * 1.4 : 0)
+        const model = (it as any).model as Group | undefined
+        if (model) {
+          const k = (h / CHIBI_H) * 1.02 * Math.max(0.001, it.fade)
+          model.visible = it.fade > 0.02 && it.group.visible
+          model.scale.set(k, k * squash, k)
+          model.position.y = jump + lift + idle
+          model.rotation.y = opts.reduced ? 0 : Math.sin(t * 0.9 + it.phase) * 0.18 + (hv ? Math.sin(age * 10) * 0.25 * Math.exp(-age * 1.6) : 0)
+        }
         const lm = it.line.material as SpriteMaterial
         ;(lm.userData.uOutline.value as Color).set(sel ? '#ffb800' : hv ? '#ffe27a' : '#ffffff')
         const pulse = sel ? 1 + (opts.reduced ? 0 : Math.sin(t * 5) * 0.08) : 1
@@ -518,7 +601,7 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
           it.challengeRing.scale.setScalar(cue.ringScale)
           it.challengeRing.position.y = 0.28 + (it.challenge === 'open' && !opts.reduced ? Math.sin(t * 2.5 + it.phase) * 0.08 : 0)
           ;(it.challengeRing.material as MeshBasicMaterial).opacity = visual.ringOpacity * it.fade
-          it.challengeIcon.position.y = cue.iconY
+          it.challengeIcon.position.set(cue.iconX, cue.iconY, 0)
           it.challengeIcon.scale.setScalar(cue.iconScale)
           ;(it.challengeIcon.material as SpriteMaterial).opacity = visual.iconOpacity * it.fade
         }
@@ -562,6 +645,7 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
       placeholder.dispose()
       glowTex.dispose()
       shadowGeo.dispose()
+      disposeChibi()
     },
     colourOf,
   }

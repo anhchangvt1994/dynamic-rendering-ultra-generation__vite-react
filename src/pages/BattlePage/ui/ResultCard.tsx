@@ -14,18 +14,24 @@ type Rewards = {
     shards?: { pokemon: number; count: number } | null
     badge?: string | null
     titles?: string[]
+    rematch?: boolean
+    rewardScale?: number
+    rematchOrdinal?: number
     growth?: { exp: number; tp: number; team: GrowthMember[] } | null
   }
 } | null
 
 function Growth({ rewards, won, nameOf }: { rewards: Rewards; won: boolean; nameOf: (id: number) => string }) {
-  const g = rewards?.state === 'ready' ? rewards.data?.growth : null
+  const d = rewards?.state === 'ready' ? rewards.data : null
+  const g = d?.growth
   if (!g?.team?.length) return null
+  const isPractice = Boolean(d?.rematch && (d?.rewardScale ?? 1) === 0)
+  const isReduced = Boolean(d?.rematch && (d?.rewardScale ?? 1) > 0 && (d?.rewardScale ?? 1) < 1)
   return (
     <section className="bt-growth" aria-label="Kinh nghiệm và điểm huấn luyện">
       <h3>
         Kinh nghiệm đội hình{' '}
-        {!won && <small>Nhận 10% EXP kinh nghiệm chiến đấu</small>}
+        {isPractice ? <small>Trận luyện tập (0 thưởng)</small> : isReduced ? <small>{won ? 'Tái đấu · 25% thưởng' : 'Tái đấu thua · 25% EXP thua'}</small> : !won ? <small>Nhận 10% EXP kinh nghiệm chiến đấu</small> : null}
       </h3>
       <ul>
         {g.team.map((m) => (
@@ -79,17 +85,25 @@ function Loot({ rewards, nameOf }: { rewards: Rewards; nameOf: (id: number) => s
   )
 }
 
-/** End-of-battle overlay. The result is final: no rematch; a beaten opponent leaves the map and pays out. */
+/** End-of-battle overlay. First win pays 100%; up to 3 rematches/day pay 25%, then practice (0). */
 const ResultCard = memo(function ResultCard({ state, rewards = null, nameOf, onMap, onRetry }: { state: any; rewards?: Rewards; nameOf: (id: number) => string; onMap: () => void; onRetry?: () => void }) {
   const outcome = resultView(state.over, state.sides[1].name)
   const draw = state.over?.winner === 'draw'
   const won = state.over?.winner === 0
+  const rd = rewards?.state === 'ready' ? rewards.data : null
+  const note = rd?.rematch
+    ? (rd.rewardScale ?? 0) > 0
+      ? `Tái đấu · nhận 25% phần thưởng (lượt ${rd.rematchOrdinal ?? 1}/3 hôm nay).`
+      : 'Trận luyện tập — đã hết 3 lượt tái đấu có thưởng hôm nay.'
+    : won
+      ? 'Đối thủ vẫn ở trên bản đồ — bạn có thể tái đấu mỗi ngày.'
+      : null
   return (
     <div className="bt-result" role="dialog" aria-modal="true" aria-labelledby="bt-result-title">
       <div className="bt-result-card" data-lose={!won && !draw}>
         <h2 id="bt-result-title">{outcome.title}</h2>
         <p className="bt-result-message">{outcome.message}</p>
-        {won && <p className="bt-result-message">Đối thủ đã rời khỏi bản đồ.</p>}
+        {note && <p className="bt-result-message">{note}</p>}
         <Growth rewards={rewards} won={won} nameOf={nameOf} />
         {won && <Loot rewards={rewards} nameOf={nameOf} />}
         {rewards?.state === 'failed' && (

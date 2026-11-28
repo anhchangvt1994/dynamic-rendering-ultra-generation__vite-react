@@ -8,7 +8,8 @@ import { tierOf } from '../tiers.mjs'
 import { getPokemonSprite } from 'pages/PokemonPage/navigation.mjs'
 import { useNavigate } from 'react-router'
 import { battleUrl, safeZone } from 'pages/BattlePage/route.mjs'
-import { getDefeated, issueTicket, subscribeDefeated } from 'pages/BattlePage/progress.mjs'
+import { badgeLabel } from 'pages/BattlePage/rewards.mjs'
+import { getDefeated, getRematchCounts, issueTicket, subscribeDefeated, subscribeRematchCounts } from 'pages/BattlePage/progress.mjs'
 import { AUTO_SPEEDS } from 'pages/BattlePage/auto/schema.mjs'
 import { loadAutoConfig, readCachedAutoConfig, saveAutoConfig } from 'pages/BattlePage/auto/store.mjs'
 import { loadPlayerTeam } from 'pages/BattlePage/loadTeam.mjs'
@@ -120,7 +121,14 @@ export default function InfoCard({ picked, owned, nameOf, npcs, artOf, onClose, 
   }
   // the ladder: a leader opens when the one before is beaten (the server checks the same rule)
   const [beaten, setBeaten] = useState(() => getDefeated())
+  const [rematches, setRematches] = useState(() => getRematchCounts())
   useEffect(() => subscribeDefeated(() => setBeaten(getDefeated())), [])
+  useEffect(() => subscribeRematchCounts(() => setRematches(getRematchCounts())), [])
+  const opponentKey = picked.kind === 'gym' || picked.kind === 'npc' ? `${picked.kind}:${picked.id}` : null
+  const isBeaten = Boolean(opponentKey && beaten.has(opponentKey))
+  const todayRematches = opponentKey ? (rematches.get(opponentKey) ?? 0) : 0
+  const rematchesLeft = Math.max(0, 3 - todayRematches)
+  const gymEntry = picked.kind === 'gym' ? GYMS.find((g: any) => g.id === picked.id) : null
   const lock = picked.kind === 'gym' ? lockOf(picked.id, new Set([...beaten].filter((k: string) => k.startsWith('gym:')).map((k: string) => k.slice(4)))) : null
   const need = lock ? GYMS.find((g: any) => g.id === lock.need) : null
   const free = picked.kind === 'gym' && FREE.includes(picked.id)
@@ -172,8 +180,14 @@ export default function InfoCard({ picked, owned, nameOf, npcs, artOf, onClose, 
         <strong>{d.title}</strong>
         <span>{d.sub}</span>
         <p>{d.tags.map((t) => <i key={t}>{t}</i>)}</p>
-        {picked.kind !== 'gym' ? <em>Sắp có thêm</em> : null}
-        {free && !lock && <i className="mp-free">Mở sẵn</i>}
+        {isBeaten && (
+          <em className="mp-earned">
+            {gymEntry ? `🏅 ${badgeLabel(gymEntry)}` : '🎖 Đã đánh bại'}
+            {' · '}
+            {rematchesLeft > 0 ? `Tái đấu còn ${rematchesLeft}/3 lượt thưởng 25% hôm nay` : 'Hết lượt thưởng hôm nay (luyện tập 0 thưởng)'}
+          </em>
+        )}
+        {!isBeaten && free && !lock && <i className="mp-free">Mở sẵn</i>}
         {canBattle && !lock && (
           <div className="mp-auto-row" role="group" aria-label="Cài đặt nhanh chế độ tự đánh">
             <button type="button" className="mp-auto-pill" data-on={autoOn} aria-pressed={autoOn} onClick={() => { userTouchedAuto.current = true; setAutoOn((v) => !v) }}>
@@ -187,7 +201,11 @@ export default function InfoCard({ picked, owned, nameOf, npcs, artOf, onClose, 
             <button type="button" className="mp-auto-pill" onClick={() => { setAutoMsg(null); setAutoErr(null); setAutoOpen(true) }}>⚙ Kịch bản</button>
           </div>
         )}
-        {canBattle && <button type="button" className="mp-battle" onClick={challenge} disabled={busy || !!lock} aria-busy={busy} aria-label={lock ? `${d.title} chưa mở khoá` : `Thách đấu với ${d.title}`}>{lock ? '🔒 Chưa mở khoá' : busy ? 'Đang chuẩn bị…' : 'Thách đấu ⚔'}</button>}
+        {canBattle && (
+          <button type="button" className="mp-battle" onClick={challenge} disabled={busy || !!lock} aria-busy={busy} aria-label={lock ? `${d.title} chưa mở khoá` : `${isBeaten ? 'Tái đấu' : 'Thách đấu'} với ${d.title}`}>
+            {lock ? 'Chưa mở khoá' : busy ? 'Đang chuẩn bị…' : !isBeaten ? 'Thách đấu' : rematchesLeft > 0 ? 'Tái đấu (25% thưởng)' : 'Luyện tập'}
+          </button>
+        )}
         {lock && need && <em>Cần đánh bại {need.leader} trước.</em>}
         {err && <em role="alert">{err}</em>}
       </div>

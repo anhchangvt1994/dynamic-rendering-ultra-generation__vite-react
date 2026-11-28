@@ -7,7 +7,7 @@ import { GYMS } from './data/gyms.mjs'
 import { REGIONS } from './data/regions.mjs'
 import { slotOf } from './spawn.mjs'
 import { mapData } from './mapData.mjs'
-import { clearDefeated, getDefeated, refreshDefeated, subscribeDefeated } from '../BattlePage/progress.mjs'
+import { clearDefeated, clearRematchCounts, fetchRematchCounts, getDefeated, refreshDefeated, subscribeDefeated } from '../BattlePage/progress.mjs'
 import { useAccount } from 'app/supabase/account'
 import { getSupabase } from 'app/supabase/client'
 import { MapStyle } from './styles'
@@ -79,10 +79,13 @@ export default function MapPage() {
   const account = useAccount()
   useEffect(() => {
     if (account.status !== 'signed-in') {
-      if (account.status !== 'checking') clearDefeated()
+      if (account.status !== 'checking') { clearDefeated(); clearRematchCounts() }
       return
     }
-    void getSupabase().then(refreshDefeated).catch(() => {})
+    void getSupabase().then((sb) => {
+      void refreshDefeated(sb).catch(() => {})
+      void fetchRematchCounts(sb).catch(() => {})
+    }).catch(() => {})
   }, [account.status, account.user?.id])
   useEffect(() => {
     setNow(Date.now())
@@ -163,13 +166,14 @@ export default function MapPage() {
   useEffect(() => world.current?.setFilters(filters), [filters, ready])
   const beatenKey = [...beaten].sort().join('|')
   useEffect(() => world.current?.setChallengeState([...beaten]), [beatenKey, ready])
-  // redraw the island only when the beaten list really changed (a redraw mid-build used to race the first one)
-  const drawnBeaten = useRef(beatenKey)
+  // Only redraw wild spawns when pokemon keys in beaten change (trainers/gyms stay and update markers in place!)
+  const pokemonBeatenKey = [...beaten].filter((k) => k.startsWith('pokemon:')).sort().join('|')
+  const drawnBeaten = useRef(pokemonBeatenKey)
   useEffect(() => {
-    if (!ready || drawnBeaten.current === beatenKey) return
-    drawnBeaten.current = beatenKey
+    if (!ready || drawnBeaten.current === pokemonBeatenKey) return
+    drawnBeaten.current = pokemonBeatenKey
     world.current?.refreshDefeated()
-  }, [beatenKey, ready])
+  }, [pokemonBeatenKey, ready])
 
   const focus = (hit: { kind: string; id: string; regionId: string }) => {
     if (hit.kind === 'region') return goRegion(hit.id)

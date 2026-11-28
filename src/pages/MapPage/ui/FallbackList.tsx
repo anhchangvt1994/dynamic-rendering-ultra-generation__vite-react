@@ -16,6 +16,7 @@ export default function FallbackList({
   onPick: (kind: string, id: string) => void
 }) {
   const states = challengeStates(beaten)
+  const beatenSet = new Set(beaten)
   return (
     <div className="mp-fallback">
       <p className="mp-note">Thiết bị này chưa hiển thị được bản đồ 3D. Đây là danh sách các vùng.</p>
@@ -23,13 +24,19 @@ export default function FallbackList({
         <section key={r.id} style={{ ['--c' as string]: r.palette.glow }}>
           <h3>{r.name}</h3>
           <ul>
-            {gyms.filter((g) => g.region === r.id && (g.kind === 'gym' || g.kind === 'kahuna')).map((g) => (
-              <li key={g.id}>
-                <button type="button" onClick={() => onPick('gym', g.id)} data-challenge={states.get(g.id) ? 'locked' : 'open'}>
-                  {g.leader}<small aria-label={states.get(g.id) ? 'Chưa mở khoá' : 'Có thể thách đấu'}>{states.get(g.id) ? ' 🔒 Chưa mở khoá' : ' ⚔ Có thể thách đấu'}</small>
-                </button>
-              </li>
-            ))}
+            {gyms.filter((g) => g.region === r.id && (g.kind === 'gym' || g.kind === 'kahuna')).map((g) => {
+              const won = beatenSet.has(`gym:${g.id}`)
+              const locked = Boolean(states.get(g.id))
+              const status = won ? 'won' : locked ? 'locked' : 'open'
+              const label = won ? 'Đã giành huy hiệu · Tái đấu' : locked ? 'Chưa mở khoá' : 'Có thể thách đấu'
+              return (
+                <li key={g.id}>
+                  <button type="button" onClick={() => onPick('gym', g.id)} data-challenge={status}>
+                    {g.leader}<small aria-label={label}> · {label}</small>
+                  </button>
+                </li>
+              )
+            })}
           </ul>
           <p>
             {pokemon
