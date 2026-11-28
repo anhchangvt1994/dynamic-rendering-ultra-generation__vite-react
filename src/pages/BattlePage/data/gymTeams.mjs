@@ -18,6 +18,6 @@ export const GYM_TEAMS = {
  * The gym's Pokémon as combatants for `side`: the canon roster when we have it (levels as in the games),
  * otherwise a team of the gym's type around the player's level. Leaders get perfect IVs.
  */
-export function teamForGym(gym, { playerLevel, seed, side }) {
-  return leaderTeam(gym, { playerLevel, seed, side, canon: GYM_TEAMS[gym.id] ?? null })
+export function teamForGym(gym, { playerLevel, seed, side, roles = [] }) {
+  return leaderTeam(gym, { playerLevel, seed, side, canon: GYM_TEAMS[gym.id] ?? null, roles })
 }

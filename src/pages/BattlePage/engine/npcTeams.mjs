@@ -1,4 +1,5 @@
 import { MOVES, SPECIES } from '../data/battle-data.mjs'
+import { learnsetFor } from '../data/canonicalLearnsets.mjs'
 import { createRng, nextFloat, nextInt, shuffle } from './rng.mjs'
 import { computeStats, usableMoves } from './teamAdapter.mjs'
 import { makeCombatant } from './state.mjs'
@@ -33,13 +34,27 @@ const byType = () => {
 }
 
 const STATUS_BOOST = { physical: 'swords-dance', special: 'nasty-plot' }
+const ROLE_UTILITY = {
+  tank: ['protect', 'recover', 'roost', 'slack-off', 'reflect', 'light-screen', 'follow-me', 'will-o-wisp', 'toxic'],
+  support: ['reflect', 'light-screen', 'helping-hand', 'life-dew', 'heal-pulse', 'tailwind', 'thunder-wave', 'protect', 'recover'],
+  disruptor: ['will-o-wisp', 'thunder-wave', 'toxic', 'stealth-rock', 'protect', 'taunt', 'nasty-plot'],
+  brawler: ['swords-dance', 'dragon-dance', 'bulk-up', 'nasty-plot', 'protect'],
+  ranged: ['nasty-plot', 'calm-mind', 'quiver-dance', 'protect', 'thunder-wave'],
+}
 
-/** Up to four moves: the best of each own type, one coverage move, then a boost or another attack. */
-export function pickMoves(types, level, stats, rng) {
+/** Up to four canonical supported moves: STAB attacks, legal coverage, and role utility/setup. */
+export function pickMoves(types, level, stats, rng, species = null, role = null) {
   const cap = 40 + level * 1.1
   const cls = stats.atk >= stats.spa ? 'physical' : 'special'
+  const canonical = species ? learnsetFor(species).filter((id) => MOVES[id] && !MOVES[id].unsupported && !AVOID.has(id)) : null
+  const canSet = canonical?.length ? new Set(canonical) : null
+
+  const poolFor = (type, exclude) => {
+    const raw = (byType()[type] ?? []).filter((m) => !exclude.has(m.id) && (!canSet || canSet.has(m.id)))
+    return raw
+  }
   const best = (type, exclude, preferClass = true) => {
-    const pool = (byType()[type] ?? []).filter((m) => !exclude.has(m.id))
+    const pool = poolFor(type, exclude)
     const fit = pool.filter((m) => m.power <= cap)
     const list = fit.length ? fit : pool.slice(-1)
     return (preferClass && list.find((m) => m.cls === cls)) || list[0] || null
@@ -49,23 +64,42 @@ export function pickMoves(types, level, stats, rng) {
   const add = (m) => m && !ids.has(m.id) && chosen.length < 4 && (ids.add(m.id), chosen.push(m))
   for (const t of types) add(best(t, ids))
   if (chosen.length < 2) add(best(types[0], ids, false))
-  const others = Object.keys(byType()).filter((t) => !types.includes(t))
-  for (let tries = 0; tries < 6 && chosen.length < 3; tries++) {
-    const m = best(others[nextInt(rng, others.length)], ids)
-    if (m && m.acc !== true && m.acc >= 90 && m.power >= 60) add(m)
-    else if (m && m.acc === true) add(m)
+
+  // Coverage move from canonical learnset (or general pool if species omitted)
+  const others = shuffle(rng, Object.keys(byType()).filter((t) => !types.includes(t)))
+  for (let tries = 0; tries < others.length && chosen.length < 3; tries++) {
+    const m = best(others[tries], ids)
+    if (m && (m.acc === true || (m.acc >= 85 && m.power >= 55))) add(m)
   }
-  const boost = MOVES[STATUS_BOOST[cls]]
-  if (level >= 25 && boost && chosen.length < 4) add(boost)
+
+  // Add role-appropriate utility/setup move from canonical learnset at level >= 20
+  if (level >= 20 && chosen.length < 4) {
+    const utilList = ROLE_UTILITY[role] ?? [STATUS_BOOST[cls], 'protect']
+    for (const uid of utilList) {
+      const m = MOVES[uid]
+      if (m && !m.unsupported && (!canSet || canSet.has(uid)) && add(m)) break
+    }
+  }
   for (const t of types) chosen.length < 4 && add(best(t, ids, false))
-  if (!chosen.some((m) => m.cls !== 'status')) add(best('normal', ids, false))
+  if (canSet) {
+    for (const id of canonical) {
+      if (chosen.length >= 4) break
+      const m = MOVES[id]
+      if (m && m.cls !== 'status' && m.power > 0) add(m)
+    }
+  }
+  if (!chosen.some((m) => m.cls !== 'status' && m.power > 0)) {
+    const fallback = (canonical ?? []).map((id) => MOVES[id]).find((m) => m && !m.unsupported && m.cls !== 'status' && m.power > 0)
+    if (fallback) chosen[0] = fallback
+    else add(best('normal', ids, false))
+  }
   return chosen.map((m) => m.id)
 }
 
 const ITEM_POOL = ['leftovers', 'lifeorb', null, 'expertbelt', 'sitrusberry', 'focussash']
 
 /** `count` distinct Pokémon around the player's level, fixed by `seed`. */
-export function generateNpcTeam({ seed, species, playerLevel, count, side, prefix, iv = null, item = true }) {
+export function generateNpcTeam({ seed, species, playerLevel, count, side, prefix, iv = null, item = true, roles = [] }) {
   const rng = createRng(seed ^ 0x9e3779b9)
   return shuffle(rng, species)
     .slice(0, count)
@@ -82,7 +116,7 @@ export function generateNpcTeam({ seed, species, playerLevel, count, side, prefi
         level,
         types: sp.types,
         stats,
-        moves: usableMoves(pickMoves(sp.types, level, stats, rng)),
+        moves: usableMoves(pickMoves(sp.types, level, stats, rng, id, roles[i] ?? null)),
         ability: sp.abilities.length ? sp.abilities[nextInt(rng, sp.abilities.length)] : null,
         item: item ? ITEM_POOL[Math.floor(nextFloat(rng) * ITEM_POOL.length)] : null,
       })

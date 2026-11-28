@@ -59,7 +59,7 @@ function legends(rng, n, type, kind, taken) {
  * The leader's team as combatants for `side`. `canon` ({ species: [{ id }] }) keeps its final forms; the rest is
  * drawn by seed from final forms of the leader's type. The legendary ace comes last.
  */
-export function leaderTeam(gym, { playerLevel, seed, side, canon = null }) {
+export function leaderTeam(gym, { playerLevel, seed, side, canon = null, roles = [] }) {
   const rng = createRng((seed ^ 0x51ed270b) >>> 0)
   const [size, legend] = sizeOf(gym)
   const taken = new Set()
@@ -85,7 +85,7 @@ export function leaderTeam(gym, { playerLevel, seed, side, canon = null }) {
       types: sp.types,
       legendary: sp.legendary,
       stats: s,
-      moves: usableMoves(pickMoves(sp.types, level, s, rng)),
+      moves: usableMoves(pickMoves(sp.types, level, s, rng, id, roles[i] ?? null)),
       ability: sp.abilities[0] ?? null,
       item: i === picked.length - 1 ? 'lifeorb' : ITEMS[nextInt(rng, ITEMS.length)],
     })
