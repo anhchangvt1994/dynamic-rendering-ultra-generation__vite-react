@@ -65,20 +65,31 @@ export function pickMoves(types, level, stats, rng, species = null, role = null)
   for (const t of types) add(best(t, ids))
   if (chosen.length < 2) add(best(types[0], ids, false))
 
-  // Coverage move from canonical learnset (or general pool if species omitted)
-  const others = shuffle(rng, Object.keys(byType()).filter((t) => !types.includes(t)))
-  for (let tries = 0; tries < others.length && chosen.length < 3; tries++) {
-    const m = best(others[tries], ids)
-    if (m && (m.acc === true || (m.acc >= 85 && m.power >= 55))) add(m)
+  // Coverage move from canonical learnset (or 6 random types when unconstrained)
+  if (canSet) {
+    const covTypes = [...new Set(canonical.map((id) => MOVES[id]).filter((m) => m && !types.includes(m.type) && m.cls !== 'status' && m.power >= 55 && (m.acc === true || m.acc >= 85)).map((m) => m.type))]
+    for (let tries = 0; tries < covTypes.length && chosen.length < 3; tries++) {
+      const m = best(covTypes[nextInt(rng, covTypes.length)], ids)
+      if (m) add(m)
+    }
+  } else {
+    const others = Object.keys(byType()).filter((t) => !types.includes(t))
+    for (let tries = 0; tries < 6 && chosen.length < 3; tries++) {
+      const m = best(others[nextInt(rng, others.length)], ids)
+      if (m && m.acc !== true && m.acc >= 90 && m.power >= 60) add(m)
+      else if (m && m.acc === true) add(m)
+    }
   }
 
-  // Add role-appropriate utility/setup move from canonical learnset at level >= 20
-  if (level >= 20 && chosen.length < 4) {
-    const utilList = ROLE_UTILITY[role] ?? [STATUS_BOOST[cls], 'protect']
-    for (const uid of utilList) {
+  // Add role-appropriate utility/setup move from canonical learnset when a role is supplied, else classic setup boost
+  if (role && level >= 20 && chosen.length < 4) {
+    for (const uid of (ROLE_UTILITY[role] ?? [STATUS_BOOST[cls], 'protect'])) {
       const m = MOVES[uid]
       if (m && !m.unsupported && (!canSet || canSet.has(uid)) && add(m)) break
     }
+  } else {
+    const boost = MOVES[STATUS_BOOST[cls]]
+    if (level >= 25 && boost && (!canSet || canSet.has(boost.id)) && chosen.length < 4) add(boost)
   }
   for (const t of types) chosen.length < 4 && add(best(t, ids, false))
   if (canSet) {
