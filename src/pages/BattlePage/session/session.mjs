@@ -30,6 +30,18 @@ export function createSession(setup, seed = 1) {
   const enemyConfig = { rolesByPokemon: cloned.enemyRoles ?? {} }
   state.tacticalRoles = Object.fromEntries(state.sides.flatMap((s) => s.team).map((c) => [c.uid, rolesForMember(c.side === 0 ? cloned.autoConfig : enemyConfig, c.uid, c)]))
   let revision = 0
+  const enemyLastSwitched = {}
+  /** Side 1's once-per-Pokémon emergency swap is applied as the command phase opens, before the AI picks its commands. */
+  const enemySwap = () => {
+    if (cloned.ai === 'wild' || state.phase !== 'command' || state.over) return
+    for (const swap of planEmergencyAuto(state, null, { side: 1 })) {
+      const c = findCombatant(state, swap.uid)
+      if (c) {
+        try { replaceEmergencyMove(state, swap.uid, swap.slot, swap.moveId, learnsetRowsFor(c.species), { allowSide1: true }) } catch { /* ignore */ }
+      }
+    }
+  }
+  enemySwap()
   const positions = () => Object.fromEntries(allActive(state).map((c) => [c.uid, { side: c.side, lane: c.pos.lane, col: c.pos.col }]))
 
   /** The AI answers its own replacements with tactical survival & role placement: the player is only asked when one of their Pokémon fell. */
@@ -81,15 +93,10 @@ export function createSession(setup, seed = 1) {
     submit(turn, playerCommands, aiCommands) {
       if (turn !== state.turn) return { stale: true, events: [] }
       if (state.phase !== 'command') throw bad(`not accepting turn commands in phase ${state.phase}`)
-      if (cloned.ai !== 'wild') {
-        for (const swap of planEmergencyAuto(state, null, { side: 1 })) {
-          const c = findCombatant(state, swap.uid)
-          if (c) {
-            try { replaceEmergencyMove(state, swap.uid, swap.slot, swap.moveId, learnsetRowsFor(c.species), { allowSide1: true }) } catch { /* ignore */ }
-          }
-        }
-      }
+      const switchedSlots = aiCommands.filter((c) => c.switch !== undefined).map((c) => state.sides[1].active.indexOf(c.uid)).filter((s) => s >= 0)
       const events = aiReplaces(stepMut(state, [...playerCommands, ...aiCommands]))
+      for (const s of switchedSlots) enemyLastSwitched[s] = state.turn
+      enemySwap()
       revision++
       return { stale: false, events }
     },
@@ -125,8 +132,11 @@ export function createSession(setup, seed = 1) {
         }
       }
       const events = aiReplaces(stepMut(state, commands))
+      enemySwap()
       revision++
       return { stale: false, events }
     },
+    /** Side 1 slots that switched, by active slot -> the turn they switched into (stops switch ping-pong). */
+    enemyLastSwitched: () => ({ ...enemyLastSwitched }),
   }
 }

@@ -19,6 +19,8 @@ test('preferred player species lead NPC pools so repeat opponents can be counter
   const pool = speciesPool({ types: [], level: 40, prefer })
   assert.deepEqual(pool.slice(0, 3), prefer)
   assert.ok(pool.length > prefer.length)
+  const deduped = speciesPool({ types: [], level: 40, prefer: [25, 25, 1, 25] })
+  assert.equal(deduped.filter((id) => id === 25).length, 1, 'overlapping prefer entries are deduplicated')
 })
 
 test('an NPC team is fixed by its seed', () => {

@@ -425,7 +425,7 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
     isLand: (x: number, z: number) => T.inside(x, z),
     keepOnLand: (x: number, z: number, water = false) => T.settle(x, z, water),
     update(dt: number, t: number, focus: number) {
-      base.update(dt, t, focus)
+      base.update(dt, reduced ? 0 : t, focus)
       hideOld()
       const animT = reduced ? 0 : t
       timeU.value = animT

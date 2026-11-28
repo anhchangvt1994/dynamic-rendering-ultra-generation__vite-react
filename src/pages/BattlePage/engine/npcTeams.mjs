@@ -15,7 +15,7 @@ export function speciesPool({ types = [], level, exclude = [], prefer = [] }) {
     .map(Number)
     .filter((id) => !SPECIES[id].legendary && !skip.has(id) && (!types.length || SPECIES[id].types.some((t) => types.includes(t))) && Math.abs(bst(id) - target) <= 110)
   const wanted = new Set(prefer)
-  return wanted.size ? [...prefer.filter((id) => pool.includes(id)), ...pool.filter((id) => !wanted.has(id))] : pool
+  return wanted.size ? [...wanted].filter((id) => pool.includes(id)).concat(pool.filter((id) => !wanted.has(id))) : pool
 }
 
 // moves whose real effect depends on conditions the engine data does not carry

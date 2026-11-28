@@ -13,7 +13,7 @@ export function handle(message) {
     if (message?.type === 'choose') {
       const opts = message.opts ?? {}
       if (opts.tactical) {
-        const res = decideAutoCommands(message.state, opts.config ?? { rolesByPokemon: message.state?.tacticalRoles }, { side: message.side, maxJoints: opts.maxJoints ?? 10, maxReplies: opts.maxReplies ?? 3 })
+        const res = decideAutoCommands(message.state, opts.config ?? { rolesByPokemon: message.state?.tacticalRoles }, { side: message.side, lastSwitched: opts.lastSwitched, maxJoints: opts.maxJoints ?? 10, maxReplies: opts.maxReplies ?? 3 })
         return { id, type: 'commands', commands: res.commands }
       }
       return { id, type: 'commands', commands: chooseCommands(message.state, message.side, opts) }

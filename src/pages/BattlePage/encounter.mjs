@@ -43,7 +43,7 @@ export function buildEncounter({ pick, playerTeam, playerLevel, seed, mapContext
     const gym = mapContext.gyms.find((g) => g.id === pick.id)
     if (!gym) return blocked('Không tìm thấy thủ lĩnh này.')
     const prof = opponentProfile('gym', gym.id)
-    const foes = teamForGym(gym, { playerLevel, seed: rosterSeed, side: 1, roles: prof.roles })
+    const foes = teamForGym(gym, { playerLevel, seed: rosterSeed, side: 1, roles: prof.roles, prefer: prof.prefer })
     const mode = team.length >= 2 && foes.length >= 2 ? '2v2' : '1v1'
     return finish({ name: gym.leader, team: foes }, {
       mode, ai: gym.kind, arena: arenaForGym(gym),
@@ -84,5 +84,5 @@ export function buildEncounter({ pick, playerTeam, playerLevel, seed, mapContext
     else note = 'Pokémon huyền thoại rất mạnh — cần ít nhất 2 Pokémon để đấu 2 chọi 1. Lần này đấu 1 chọi 1.'
   }
   const arena = arenaForZone(HABITAT_ZONE[mapContext.zoneKind] ?? 'grass', mapContext.regionId)
-  return finish({ name: 'Pokémon hoang dã', team: foes }, { mode, arena, note, subtitle: `#${String(id).padStart(4, '0')}` })
+  return finish({ name: 'Pokémon hoang dã', team: foes }, { mode, ai: 'wild', arena, note, subtitle: `#${String(id).padStart(4, '0')}` })
 }

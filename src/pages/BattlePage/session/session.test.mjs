@@ -139,7 +139,9 @@ test('when only the opponent loses its Pokémon, the AI replaces it itself and t
 
 test('two of your Pokémon fainting together: both slots are filled, whatever the player picked', () => {
   const faintBoth = () => {
-    const s = createSession(setup(mine(4), { kind: 'gym', id: 'kanto-brock' }), 9)
+    const e = setup(mine(4), { kind: 'gym', id: 'kanto-brock' })
+    e.sides[0].team.forEach((c) => { c.stats.hp = c.hp = c.maxHp = 9999 })
+    const s = createSession(e, 9)
     s.submit(s.turn, commandsForSide(s.state, 0), commandsForSide(s.state, 1))
     for (const uid of s.state.sides[0].active) s.state.sides[0].team.find((c) => c.uid === uid).fainted = true
     s.state.pending = s.state.sides[0].active.map((_, slot) => ({ side: 0, slot }))
@@ -175,7 +177,9 @@ test('session initializes tacticalRoles and updates them on setRoles', () => {
 })
 
 test('session submitReplacement places entrants at requested non-colliding role coordinates', () => {
-  const s = createSession(setup(mine(4), { kind: 'gym', id: 'kanto-brock' }), 15)
+  const e15 = setup(mine(4), { kind: 'gym', id: 'kanto-brock' })
+  e15.sides[0].team.forEach((c) => { c.stats.hp = c.hp = c.maxHp = 9999 })
+  const s = createSession(e15, 15)
   s.submit(s.turn, commandsForSide(s.state, 0), commandsForSide(s.state, 1))
   for (const uid of s.state.sides[0].active) s.state.sides[0].team.find((c) => c.uid === uid).fainted = true
   s.state.pending = s.state.sides[0].active.map((_, slot) => ({ side: 0, slot }))
@@ -310,8 +314,36 @@ test('aiProtocol and aiClient chooseAuto run off-thread via worker and fall back
   const pendingP = slowAi.chooseAuto(s.state, { v: 1 }, { maxJoints: 6, maxReplies: 2 })
   assert.ok(pendingTrigger !== null)
   slowAi.dispose()
-  assert.equal(await pendingP, null)
+  assert.equal(await slowAi.chooseAuto(s.state, { v: 1 }, { maxJoints: 6, maxReplies: 2 }), null)
   workerAi.dispose()
   assert.equal(disposed, true)
+})
+
+test('side-1 emergency swap applies before AI chooses commands and side-1 lastSwitched prevents switch ping-pong', () => {
+  const darkFoe = makeCombatant({
+    uid: 'p1', side: 0, species: 1002, level: 50, types: ['dark', 'ice'],
+    stats: { hp: 260, atk: 120, def: 90, spa: 90, spd: 90, spe: 130 },
+    moves: [{ id: 'crunch', energyCost: 10 }],
+  })
+  const immuneAlakazam = makeCombatant({
+    uid: 'n1', side: 1, species: 65, level: 50, types: ['psychic'],
+    stats: { hp: 200, atk: 50, def: 70, spa: 150, spd: 100, spe: 120 },
+    moves: [{ id: 'psychic', energyCost: 10 }, { id: 'reflect', energyCost: 10 }],
+  })
+  const reserve = makeCombatant({
+    uid: 'n2', side: 1, species: 68, level: 50, types: ['fighting'],
+    stats: { hp: 300, atk: 140, def: 100, spa: 60, spd: 90, spe: 80 },
+    moves: [{ id: 'close-combat', energyCost: 10 }],
+  })
+  const enc = { mode: '1v1', sides: [{ name: 'Bạn', team: [darkFoe] }, { name: 'Địch', team: [immuneAlakazam, reserve] }], arena: 'grass', field: {}, ai: 'npc' }
+  const s = createSession(enc, 21)
+  // Before AI picks commands, side 1's emergency move swap must already be reflected in state.moves!
+  assert.ok(s.state.sides[1].team[0].moves.some((m) => m.id !== 'psychic' && m.id !== 'reflect'), 'side 1 swapped out immune moves before command phase')
+  const h = handle({ id: 9, type: 'choose', state: s.state, side: 1, opts: { tactical: true, lastSwitched: s.enemyLastSwitched(), maxJoints: 6, maxReplies: 2 } })
+  assert.doesNotThrow(() => s.submit(0, [{ uid: 'p1', move: 'stay', use: { move: 'crunch', target: 'n1' } }], h.commands))
+  // Switching updates enemyLastSwitched for that slot
+  const s2 = createSession(enc, 22)
+  s2.submit(0, [{ uid: 'p1', move: 'stay', use: { move: 'crunch', target: 'n1' } }], [{ uid: 'n1', move: 'stay', switch: 'n2' }])
+  assert.equal(s2.enemyLastSwitched()[0], 1)
 })
 

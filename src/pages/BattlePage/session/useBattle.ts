@@ -116,6 +116,7 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
         answer: ai.current!.choose(clone(session.state), 1, {
           ...level,
           tactical: true,
+          lastSwitched: session.enemyLastSwitched(),
           config: { rolesByPokemon: session.state.tacticalRoles },
           seed: seed + turn,
         }),

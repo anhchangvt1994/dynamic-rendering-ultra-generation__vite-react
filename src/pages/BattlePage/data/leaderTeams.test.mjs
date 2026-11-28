@@ -63,3 +63,16 @@ test('the BST floor climbs along a region, and every gym team clears it', () => 
   assert.ok(floors[7] > floors[0])
   for (const g of kanto) assert.ok(build(g).filter((c) => bst(c.species) >= floorOf(g) - 30).length >= 3, g.id)
 })
+
+test('Kanto Brock and E4/Champion field their signature aces when passed prefer', async () => {
+  const { buildEncounter } = await import('../encounter.mjs')
+  const { makeCombatant } = await import('../engine/state.mjs')
+  const { GYMS: allGyms } = await import('../../MapPage/data/gyms.mjs')
+  const p = makeCombatant({ uid: 'p1', side: 0, species: 6, level: 50, types: ['fire'], stats: { hp: 200, atk: 100, def: 100, spa: 130, spd: 100, spe: 120 }, moves: [{ id: 'flamethrower', energyCost: 10 }] })
+  const brockEnc = buildEncounter({ pick: { kind: 'gym', id: 'kanto-brock', rosterSeed: 123 }, playerTeam: [p], playerLevel: 40, seed: 1, mapContext: { gyms: allGyms, npcs: [] } })
+  assert.ok(brockEnc.sides[1].team.some((c) => c.species === 248), 'Brock includes Tyranitar ace')
+  const loreleiEnc = buildEncounter({ pick: { kind: 'gym', id: 'kanto-lorelei', rosterSeed: 123 }, playerTeam: [p], playerLevel: 50, seed: 1, mapContext: { gyms: allGyms, npcs: [] } })
+  assert.ok(loreleiEnc.sides[1].team.some((c) => c.species === 131), 'Lorelei includes Lapras ace')
+  const wildEnc = buildEncounter({ pick: { kind: 'pokemon', id: '19' }, playerTeam: [p], playerLevel: 20, seed: 1, mapContext: { gyms: allGyms, npcs: [], zoneKind: 'grass', regionId: 'kanto' } })
+  assert.equal(wildEnc.ai, 'wild')
+})

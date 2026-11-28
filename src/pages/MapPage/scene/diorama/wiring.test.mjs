@@ -21,3 +21,11 @@ test('diorama builder keeps the Island contract by wrapping the base island and 
   assert.match(src, /layoutKanto\(/)
   assert.match(src, /keepOnLand/)
 })
+
+test('reduced-motion gates Island/Billboards ambient motion and Billboards removes dead chibi import', () => {
+  const dio = read('./DioramaIsland.ts')
+  const bb = read('../Billboards.ts')
+  assert.match(dio, /base\.update\(dt,\s*reduced \? 0 : t,\s*focus\)/)
+  assert.ok(!bb.includes("from './diorama/chibi'"), 'unused chibi import removed from Billboards')
+  assert.match(bb, /opts\.reduced\s*\?\s*0\s*:\s*it\.kind === 'npc'/)
+})

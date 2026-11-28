@@ -11,7 +11,6 @@ import { declutter, pickNearest, spriteLimits, spriteScale } from '../framing.mj
 import { scheduleSpread } from './spreadScheduler.mjs'
 import { portraitSvg } from '../portrait.mjs'
 import { characterSticker } from '../characterStickers.mjs'
-import { CHIBI_H, chibiModel, disposeChibi } from './diorama/chibi'
 import { hashSeed, makeRng } from '../rng.mjs'
 import { tierOf } from '../tiers.mjs'
 import { INK, biasDepth, outlineMaterial, pillTexture } from './flat'
@@ -194,16 +193,6 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
     })
   }
 
-  /** diorama islands draw trainers as soft 3D chibi figures; the flat sticker stays for the other islands */
-  const addModel = (it: Item, look: any) => {
-    const m = chibiModel(look)
-    m.visible = false
-    it.group.add(m)
-    ;(it as any).model = m
-    ;(it.sprite.material as SpriteMaterial).visible = false
-    ;(it.line.material as SpriteMaterial).visible = false
-    it.ratio = 0.62
-  }
   const skin = (it: Item, tex: Texture | null) => {
     if (!alive) return
     const t = tex ?? placeholder
@@ -212,7 +201,7 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
     ;(it.sprite.material as SpriteMaterial).needsUpdate = true
     ;(it.line.material as SpriteMaterial).needsUpdate = true
     const img = t.image as { width: number; height: number }
-    it.ratio = (it as any).model ? 0.62 : img.width / img.height
+    it.ratio = img.width / img.height
     it.want = 1
   }
 
@@ -579,14 +568,6 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
         const grow = 1.1 + Math.max(hv, sel) * 0.1 + sel * 0.06
         it.line.scale.set(wd * flipX * grow, h * grow, 1)
         it.sprite.position.y = it.line.position.y = jump + lift + idle + (it.kind === 'town' ? w * 1.4 : 0)
-        const model = (it as any).model as Group | undefined
-        if (model) {
-          const k = (h / CHIBI_H) * 1.02 * Math.max(0.001, it.fade)
-          model.visible = it.fade > 0.02 && it.group.visible
-          model.scale.set(k, k * squash, k)
-          model.position.y = jump + lift + idle
-          model.rotation.y = opts.reduced ? 0 : Math.sin(t * 0.9 + it.phase) * 0.18 + (hv ? Math.sin(age * 10) * 0.25 * Math.exp(-age * 1.6) : 0)
-        }
         const lm = it.line.material as SpriteMaterial
         ;(lm.userData.uOutline.value as Color).set(sel ? '#ffb800' : hv ? '#ffe27a' : '#ffffff')
         const pulse = sel ? 1 + (opts.reduced ? 0 : Math.sin(t * 5) * 0.08) : 1
@@ -594,7 +575,7 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
         const shm = it.shadow.material as MeshBasicMaterial
         shm.color.set(sel ? '#ffb800' : '#3b2a52')
         shm.opacity = sel ? 0.55 : 0.28 * (1 - Math.min(1, jump / (w * 0.7)) * 0.5)
-        it.sprite.rotation.z = hv && !opts.reduced ? Math.sin(age * 14) * 0.14 * Math.exp(-age * 2) : it.kind === 'npc' ? Math.sin(t * 1.4 + it.phase) * 0.025 : 0
+        it.sprite.rotation.z = hv && !opts.reduced ? Math.sin(age * 14) * 0.14 * Math.exp(-age * 2) : opts.reduced ? 0 : it.kind === 'npc' ? Math.sin(t * 1.4 + it.phase) * 0.025 : 0
         if (it.challengeRing && it.challengeIcon) {
           const visual = challengeVisual(it.challenge!, opts.reduced, t * 2.5 + it.phase)
           const cue = challengeCueGeometry(w, h, it.challenge!)
@@ -645,7 +626,6 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
       placeholder.dispose()
       glowTex.dispose()
       shadowGeo.dispose()
-      disposeChibi()
     },
     colourOf,
   }

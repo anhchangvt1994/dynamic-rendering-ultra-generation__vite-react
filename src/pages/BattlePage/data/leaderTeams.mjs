@@ -59,13 +59,13 @@ function legends(rng, n, type, kind, taken) {
  * The leader's team as combatants for `side`. `canon` ({ species: [{ id }] }) keeps its final forms; the rest is
  * drawn by seed from final forms of the leader's type. The legendary ace comes last.
  */
-export function leaderTeam(gym, { playerLevel, seed, side, canon = null, roles = [] }) {
+export function leaderTeam(gym, { playerLevel, seed, side, canon = null, roles = [], prefer = [] }) {
   const rng = createRng((seed ^ 0x51ed270b) >>> 0)
   const [size, legend] = sizeOf(gym)
   const taken = new Set()
   const picked = []
   const floor = floorOf(gym)
-  for (const m of canon?.species ?? []) if (isFinalForm(m.id) && !SPECIES[m.id].legendary && bst(m.id) >= 480 && picked.length < size - legend && !taken.has(m.id)) (taken.add(m.id), picked.push(m.id))
+  for (const m of [...prefer.map((id) => ({ id })), ...(canon?.species ?? [])]) if (SPECIES[m.id] && isFinalForm(m.id) && !SPECIES[m.id].legendary && bst(m.id) >= 480 && picked.length < size - legend && !taken.has(m.id)) (taken.add(m.id), picked.push(m.id))
   const own = gym.kind === 'champion' ? 2 : size - legend
   picked.push(...draw(rng, Math.max(0, own - picked.length), gym.type, floor, taken))
   picked.push(...draw(rng, size - legend - picked.length, gym.type, floor, taken, true))
