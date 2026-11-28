@@ -1,7 +1,10 @@
 import { bestReplacement } from '../ai/policy.mjs'
 import { START_COL } from '../engine/constants.mjs'
 import { rolesForMember } from '../auto/roles.mjs'
+import { decideAutoReplacement } from '../engine/auto.mjs'
+import { learnsetRowsFor } from '../data/canonicalLearnsets.mjs'
 import { replaceEmergencyMove } from '../engine/emergencyMove.mjs'
+import { planEmergencyAuto } from './emergencyAuto.mjs'
 import { createBattle, findCombatant } from '../engine/state.mjs'
 import { legalCommands, result, stepMut } from '../engine/turn.mjs'
 import { allActive } from '../engine/state.mjs'
@@ -24,18 +27,21 @@ export function createSession(setup, seed = 1) {
     startCol: START_COL,
     opening: cloned.opening ?? null,
   })
-  state.tacticalRoles = Object.fromEntries(state.sides.flatMap(s=>s.team).map(c=>[c.uid, rolesForMember(c.side===0 ? cloned.autoConfig : null,c.uid,c)]))
+  const enemyConfig = { rolesByPokemon: cloned.enemyRoles ?? {} }
+  state.tacticalRoles = Object.fromEntries(state.sides.flatMap((s) => s.team).map((c) => [c.uid, rolesForMember(c.side === 0 ? cloned.autoConfig : enemyConfig, c.uid, c)]))
   let revision = 0
   const positions = () => Object.fromEntries(allActive(state).map((c) => [c.uid, { side: c.side, lane: c.pos.lane, col: c.pos.col }]))
 
-  /** The AI answers its own replacements at once: the player is only asked when one of their Pokémon fell. */
+  /** The AI answers its own replacements with tactical survival & role placement: the player is only asked when one of their Pokémon fell. */
   const aiReplaces = (events) => {
     while (state.phase === 'replace' && !state.pending.some((p) => p.side === 0)) {
+      const picks = decideAutoReplacement(state, state.pending, enemyConfig, { side: 1 })
       const taken = []
-      const commands = state.pending.map((p) => {
-        const uid = bestReplacement(state, p.side, taken)
+      const commands = state.pending.map((p, idx) => {
+        const chosen = picks[idx]
+        const uid = chosen?.uid ?? bestReplacement(state, p.side, taken)
         taken.push(uid)
-        return { replace: { side: p.side, uid } }
+        return { replace: { side: p.side, uid, ...(chosen?.pos ? { pos: chosen.pos } : {}) } }
       })
       events.push(...stepMut(state, commands))
     }
@@ -60,7 +66,7 @@ export function createSession(setup, seed = 1) {
       return change
     },
     setRoles(cfg) {
-      state.tacticalRoles = Object.fromEntries(state.sides.flatMap((s) => s.team).map((c) => [c.uid, rolesForMember(c.side === 0 ? cfg : null, c.uid, c)]))
+      state.tacticalRoles = Object.fromEntries(state.sides.flatMap((s) => s.team).map((c) => [c.uid, rolesForMember(c.side === 0 ? cfg : enemyConfig, c.uid, c)]))
       revision++
     },
     /** The player's slots that still need a replacement, with who could come in. */
@@ -75,6 +81,14 @@ export function createSession(setup, seed = 1) {
     submit(turn, playerCommands, aiCommands) {
       if (turn !== state.turn) return { stale: true, events: [] }
       if (state.phase !== 'command') throw bad(`not accepting turn commands in phase ${state.phase}`)
+      if (cloned.ai !== 'wild') {
+        for (const swap of planEmergencyAuto(state, null, { side: 1 })) {
+          const c = findCombatant(state, swap.uid)
+          if (c) {
+            try { replaceEmergencyMove(state, swap.uid, swap.slot, swap.moveId, learnsetRowsFor(c.species), { allowSide1: true }) } catch { /* ignore */ }
+          }
+        }
+      }
       const events = aiReplaces(stepMut(state, [...playerCommands, ...aiCommands]))
       revision++
       return { stale: false, events }
@@ -91,13 +105,24 @@ export function createSession(setup, seed = 1) {
       const taken = []
       const legal = (side, uid) => uid && !taken.includes(uid) && state.sides[side].team.some((c) => c.uid === uid && !c.fainted && !state.sides[side].active.includes(c.uid))
       let mine = 0
+      const aiPicks = state.pending.some((p) => p.side === 1)
+        ? decideAutoReplacement(state, state.pending.filter((p) => p.side === 1), enemyConfig, { side: 1 })
+        : []
+      let aiIdx = 0
       for (const p of state.pending) {
-        const raw = p.side === 0 ? want[mine++] : null
-        const asked = typeof raw === 'string' ? raw : raw?.uid ?? null
-        const pos = raw && typeof raw === 'object' ? raw.pos ?? null : null
-        const pick = legal(p.side, asked) ? asked : bestReplacement(state, p.side, taken)
-        taken.push(pick)
-        commands.push({ replace: { side: p.side, uid: pick, ...(pos ? { pos } : {}) } })
+        if (p.side === 0) {
+          const raw = want[mine++]
+          const asked = typeof raw === 'string' ? raw : raw?.uid ?? null
+          const pos = raw && typeof raw === 'object' ? raw.pos ?? null : null
+          const pick = legal(0, asked) ? asked : bestReplacement(state, 0, taken)
+          taken.push(pick)
+          commands.push({ replace: { side: 0, uid: pick, ...(pos ? { pos } : {}) } })
+        } else {
+          const chosen = aiPicks[aiIdx++]
+          const pick = legal(1, chosen?.uid) ? chosen.uid : bestReplacement(state, 1, taken)
+          taken.push(pick)
+          commands.push({ replace: { side: 1, uid: pick, ...(chosen?.pos ? { pos: chosen.pos } : {}) } })
+        }
       }
       const events = aiReplaces(stepMut(state, commands))
       revision++

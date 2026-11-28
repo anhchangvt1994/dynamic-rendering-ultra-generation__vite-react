@@ -111,7 +111,15 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
     // a replacement or emergency move change alters the field without a new turn: the key follows both
     const key = `${turn}:${rev}:${session.state.sides.map((s: any) => s.active.join(',')).join('|')}`
     if (pending.current?.key !== key) {
-      pending.current = { key, answer: ai.current!.choose(clone(session.state), 1, { ...level, seed: seed + turn }) }
+      pending.current = {
+        key,
+        answer: ai.current!.choose(clone(session.state), 1, {
+          ...level,
+          tactical: true,
+          config: { rolesByPokemon: session.state.tacticalRoles },
+          seed: seed + turn,
+        }),
+      }
     }
     return pending.current.answer
   }, [session, seed, level])

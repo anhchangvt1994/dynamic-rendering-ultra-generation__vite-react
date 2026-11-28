@@ -72,10 +72,15 @@ export default function BattlePage() {
       if ('blocked' in built) setProblem(built.blocked)
       else {
         const autoStart = urlAuto.enabled ?? autoCfg?.enabled
-        const form = autoStart
+        const form0 = autoStart
           ? selectOpeningFormation(built.sides[0].team, built.sides[1].team, built.mode, autoCfg, { startCol: 1 })
           : null
-        const opening = form?.activeUids?.length ? [{ active: form.activeUids, positions: form.positions }, null] : null
+        const open0 = form0?.activeUids?.length ? { active: form0.activeUids, positions: form0.positions } : null
+        const form1 = built.ai !== 'wild'
+          ? selectOpeningFormation(built.sides[1].team, built.sides[0].team, built.mode, { rolesByPokemon: built.enemyRoles }, { startCol: 1 })
+          : null
+        const open1 = form1?.activeUids?.length ? { active: form1.activeUids, positions: form1.positions } : null
+        const opening = open0 || open1 ? [open0, open1] : null
         setLoaded({ ...built, ...(opening ? { opening } : {}), autoConfig: autoCfg, pick, seed })
       }
     }).catch((e) => {

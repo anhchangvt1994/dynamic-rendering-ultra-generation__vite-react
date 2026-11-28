@@ -103,11 +103,11 @@ export function selectOpeningFormation(team, foes = [], mode = '2v2', config = n
 }
 
 /**
- * Compute optimal 3×3 landing cell for `incomingUid` entering active `slot` on side 0,
+ * Compute optimal 3×3 landing cell for `incomingUid` entering active `slot` on `sideIdx` (0 or 1),
  * respecting surviving ally's role/cell and avoiding all `takenPositions`.
  */
-export function planReplacementPlacement(state, incomingUid, slot, config = null, takenPositions = []) {
-  const side = state.sides?.[0]
+export function planReplacementPlacement(state, incomingUid, slot, config = null, takenPositions = [], sideIdx = 0) {
+  const side = state.sides?.[sideIdx]
   const incoming = side?.team?.find((m) => m.uid === incomingUid)
   const role = rolesForMember(config, incomingUid, incoming ?? {}).primary
   const wantedCol = ROLE_META[role]?.col ?? 1

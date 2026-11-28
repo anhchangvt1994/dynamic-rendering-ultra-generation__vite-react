@@ -55,7 +55,17 @@ export function createAiClient({ worker = null, deadlineMs = 1200 } = {}) {
         if (r.type === 'commands') return { commands: r.commands, source: 'worker' }
       } else {
         try {
+          if (opts.tactical) {
+            return { commands: decideAutoCommands(state, opts.config ?? { rolesByPokemon: state?.tacticalRoles }, { side, maxJoints: opts.maxJoints ?? 10, maxReplies: opts.maxReplies ?? 3 }).commands, source: 'local' }
+          }
           return { commands: chooseCommands(state, side, opts), source: 'local' }
+        } catch {
+          /* fall through */
+        }
+      }
+      if (opts.tactical) {
+        try {
+          return { commands: decideAutoCommands(state, opts.config ?? { rolesByPokemon: state?.tacticalRoles }, { side, maxJoints: 4, maxReplies: 1 }).commands, source: 'fallback' }
         } catch {
           /* fall through */
         }

@@ -10,7 +10,14 @@ import { decideAutoCommands } from '../engine/auto.mjs'
 export function handle(message) {
   const id = message?.id
   try {
-    if (message?.type === 'choose') return { id, type: 'commands', commands: chooseCommands(message.state, message.side, message.opts ?? {}) }
+    if (message?.type === 'choose') {
+      const opts = message.opts ?? {}
+      if (opts.tactical) {
+        const res = decideAutoCommands(message.state, opts.config ?? { rolesByPokemon: message.state?.tacticalRoles }, { side: message.side, maxJoints: opts.maxJoints ?? 10, maxReplies: opts.maxReplies ?? 3 })
+        return { id, type: 'commands', commands: res.commands }
+      }
+      return { id, type: 'commands', commands: chooseCommands(message.state, message.side, opts) }
+    }
     if (message?.type === 'auto') return { id, type: 'auto', result: decideAutoCommands(message.state, message.config, message.opts ?? {}) }
     if (message?.type === 'winrate') return { id, type: 'winrate', ...estimateWinrate(message.state, { games: message.games ?? 150, seed: message.seed ?? 1 }) }
     return { id, type: 'error', message: `unknown request ${message?.type}` }

@@ -204,7 +204,14 @@ function positionScore(state, c, moved, path, allies, foes, role, canHitNow, has
  * Generate non-overriding voluntary switch candidates for simulation when switching could plausibly help.
  * Never forces a switch above moves — simulation + evaluateTactical decide if switching actually pays off.
  */
-function candidateRoleSwitches(state, c, activeSlot, legal, allies, foes, cfg, blockedCells, lastSwitched, limit = 2) {
+const mergeConfig = (state, config) => {
+  const base = config ?? defaultAutoConfig()
+  const roles = state?.tacticalRoles
+  if (!roles) return base
+  return { ...base, rolesByPokemon: { ...roles, ...(base.rolesByPokemon ?? {}) } }
+}
+
+function candidateRoleSwitches(state, c, activeSlot, legal, allies, foes, cfg, blockedCells, lastSwitched, limit = 2, side = 0) {
   if (lastSwitched[activeSlot] === state.turn) return []
   const avail = legal.switches ?? []
   if (!avail.length || !foes.length) return []
@@ -232,7 +239,7 @@ function candidateRoleSwitches(state, c, activeSlot, legal, allies, foes, cfg, b
   for (const uid of avail) {
     const r = findCombatant(state, uid)
     if (!r) continue
-    const pos = planReplacementPlacement(state, uid, activeSlot, cfg, takenPos)
+    const pos = planReplacementPlacement(state, uid, activeSlot, cfg, takenPos, side)
     if (blockedCells.has(`${c.side}:${pos.lane}:${pos.col}`)) continue
     const rRole = rolesForMember(cfg, uid, r).primary
     let s = (r.hp / r.maxHp) * 20
@@ -252,7 +259,7 @@ function candidateRoleSwitches(state, c, activeSlot, legal, allies, foes, cfg, b
   return scored.slice(0, limit)
 }
 
-function rankRoleCandidates(state, c, activeSlot, allies, foes, cfg, blockedCells, lastSwitched, cap = 4, w = AUTO_WEIGHTS) {
+function rankRoleCandidates(state, c, activeSlot, allies, foes, cfg, blockedCells, lastSwitched, cap = 4, w = AUTO_WEIGHTS, side = 0) {
   const legal = legalCommands(state, c.uid)
   const role = rolesForMember(cfg, c.uid, c)
   if (allies[0]) role.partnerRole = rolesForMember(cfg, allies[0].uid, allies[0]).primary
@@ -373,7 +380,7 @@ function rankRoleCandidates(state, c, activeSlot, allies, foes, cfg, blockedCell
   }
 
   // Add candidate voluntary switches purely for lookahead simulation (no forced score boost!)
-  for (const sw of candidateRoleSwitches(state, c, activeSlot, legal, allies, foes, cfg, blockedCells, lastSwitched, 2)) {
+  for (const sw of candidateRoleSwitches(state, c, activeSlot, legal, allies, foes, cfg, blockedCells, lastSwitched, 2, side)) {
     picked.push({
       cmd: { uid: c.uid, move: 'stay', switch: sw.uid, switchPos: sw.pos },
       score: Math.min(picked[0]?.score ?? 0, sw.score) - 5,
@@ -389,13 +396,14 @@ function rankRoleCandidates(state, c, activeSlot, allies, foes, cfg, blockedCell
 const aliveList = (s, i) => s.sides[i].team.filter((c) => !c.fainted)
 const boostTotal = (c) => Object.values(c.boosts ?? {}).reduce((a, b) => a + b, 0)
 
-function evaluateTactical(state, cfg, w = AUTO_WEIGHTS) {
-  if (state.over) return state.over.winner === 'draw' ? 0 : state.over.winner === 0 ? 500 : -500
+function evaluateTactical(state, cfg, w = AUTO_WEIGHTS, side = 0) {
+  const enemy = 1 - side
+  if (state.over) return state.over.winner === 'draw' ? 0 : state.over.winner === side ? 500 : -500
   const share = (i) => state.sides[i].team.reduce((t, c) => t + c.hp / c.maxHp, 0) / Math.max(1, state.sides[i].team.length)
   const sick = (i) => aliveList(state, i).filter(hasAnyStatus).length * w.evalSick
-  const aliveDiff = (aliveList(state, 0).length - aliveList(state, 1).length) / Math.max(1, state.sides[0].team.length)
-  const mine = activeOf(state, 0)
-  const theirs = activeOf(state, 1)
+  const aliveDiff = (aliveList(state, side).length - aliveList(state, enemy).length) / Math.max(1, state.sides[side].team.length)
+  const mine = activeOf(state, side)
+  const theirs = activeOf(state, enemy)
   const edge = (a, b) => {
     if (!a.length || !b.length) return 1
     let best = 0
@@ -416,8 +424,8 @@ function evaluateTactical(state, cfg, w = AUTO_WEIGHTS) {
   const immunePenalty = mine.length && theirs.length && offMine === 0 ? -18 : 0
   const typeScore = Math.max(-1, Math.min(1, offMine - offTheirs)) * w.evalType + immunePenalty
   const boosts = Math.max(-8, Math.min(8, (mine.reduce((n, c) => n + boostTotal(c), 0) - theirs.reduce((n, c) => n + boostTotal(c), 0)) * w.evalBoost))
-  const scr = state.field?.screens?.[0] ?? {}
-  const screensBonus = (scr.reflect > 0 ? w.evalScreen : 0) + (scr.lightscreen > 0 ? w.evalScreen : 0) + ((state.field?.tailwind?.[0] ?? 0) > 0 ? w.evalScreen : 0)
+  const scr = state.field?.screens?.[side] ?? {}
+  const screensBonus = (scr.reflect > 0 ? w.evalScreen : 0) + (scr.lightscreen > 0 ? w.evalScreen : 0) + ((state.field?.tailwind?.[side] ?? 0) > 0 ? w.evalScreen : 0)
 
   let formationBonus = 0
   for (const c of mine) {
@@ -431,7 +439,7 @@ function evaluateTactical(state, cfg, w = AUTO_WEIGHTS) {
     else if ((role === 'tank' || role === 'support') && c.pos.col === 0) formationBonus += w.evalFormation
   }
 
-  return w.evalHp * (share(0) - share(1)) + w.evalAlive * aliveDiff + typeScore + boosts + screensBonus + formationBonus - (sick(0) - sick(1))
+  return w.evalHp * (share(side) - share(enemy)) + w.evalAlive * aliveDiff + typeScore + boosts + screensBonus + formationBonus - (sick(side) - sick(enemy))
 }
 
 function cmdCellKey(c, cmd) {
@@ -443,11 +451,11 @@ function cmdCellKey(c, cmd) {
 }
 
 /** Fast 1-ply role-guided commands used inside rollout turns so lookahead respects tactical roles & bodyguard. */
-function roleRolloutCommands(state, cfg, w) {
-  const team = state.sides[0]?.team ?? []
-  const activeIds = state.sides[0]?.active ?? []
-  const foes = activeOf(state, 1).filter((f) => !f.fainted)
-  const active = activeOf(state, 0)
+function roleRolloutCommands(state, cfg, w, side = 0) {
+  const team = state.sides[side]?.team ?? []
+  const activeIds = state.sides[side]?.active ?? []
+  const foes = activeOf(state, 1 - side).filter((f) => !f.fainted)
+  const active = activeOf(state, side)
     .filter((c) => !c.fainted)
     .map((c) => ({ c, slot: team.findIndex((m) => m.uid === c.uid) + 1, activeSlot: activeIds.indexOf(c.uid) }))
     .sort((a, b) => ((b.c.stats?.spe ?? 0) - (a.c.stats?.spe ?? 0)) || (a.slot - b.slot))
@@ -458,7 +466,7 @@ function roleRolloutCommands(state, cfg, w) {
     const allies = active.filter((x) => x.c.uid !== c.uid).map((x) => x.c)
     const blocked = new Set(claimed)
     for (const o of active) if (o.c.uid !== c.uid) blocked.add(cellKey(o.c, 'stay'))
-    const ranked = rankRoleCandidates(state, c, activeSlot, allies, foes, cfg, blocked, {}, 2, w)
+    const ranked = rankRoleCandidates(state, c, activeSlot, allies, foes, cfg, blocked, {}, 2, w, side)
     const nonSwitch = ranked.find((x) => !x.isSwitch) ?? ranked[0]
     claimed.add(cmdCellKey(c, nonSwitch.cmd))
     cmds.push(nonSwitch.cmd)
@@ -466,11 +474,11 @@ function roleRolloutCommands(state, cfg, w) {
   return cmds
 }
 
-/** Generate up to `cap` diverse legal joint replies for side 1 (foes) to avoid blind single-reply bias. */
-function topFoeReplies(state, cap = 3) {
-  const foes = activeOf(state, 1).filter((f) => !f.fainted)
+/** Generate up to `cap` diverse legal joint replies for `enemySide` to avoid blind single-reply bias. */
+function topFoeReplies(state, enemySide = 1, cap = 3) {
+  const foes = activeOf(state, enemySide).filter((f) => !f.fainted)
   if (!foes.length) return [[]]
-  const base = commandsForSide(state, 1)
+  const base = commandsForSide(state, enemySide)
   if (cap <= 1) return [base]
 
   const lists = foes.map((f) => rankCommands(state, f.uid).slice(0, 3))
@@ -501,20 +509,22 @@ function topFoeReplies(state, cap = 3) {
 }
 
 /**
- * Pure deterministic Role-Driven Tactical Auto Battle evaluator for side 0.
+ * Pure deterministic Role-Driven Tactical Auto Battle evaluator for `ctx.side` (0 or 1).
  * Clock-free (bounded by deterministic `maxJoints` × `maxReplies`), safe in Web Worker and engine purity tests.
  */
 export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}) {
-  const cfg = config ?? defaultAutoConfig()
+  const side = ctx?.side ?? 0
+  const enemy = 1 - side
+  const cfg = mergeConfig(state, config)
   const w = ctx?.weights ?? AUTO_WEIGHTS
   const maxJoints = ctx?.maxJoints ?? 12
   const maxReplies = ctx?.maxReplies ?? 3
-  const team = state.sides[0]?.team ?? []
-  const activeIds = state.sides[0]?.active ?? []
-  const foes = activeOf(state, 1).filter((f) => !f.fainted)
+  const team = state.sides[side]?.team ?? []
+  const activeIds = state.sides[side]?.active ?? []
+  const foes = activeOf(state, enemy).filter((f) => !f.fainted)
   const lastSwitched = ctx?.lastSwitched ?? {}
 
-  const active = activeOf(state, 0)
+  const active = activeOf(state, side)
     .filter((c) => !c.fainted)
     .map((c) => ({ c, slot: team.findIndex((m) => m.uid === c.uid) + 1, activeSlot: activeIds.indexOf(c.uid) }))
     .sort((a, b) => ((b.c.stats?.spe ?? 0) - (a.c.stats?.spe ?? 0)) || (a.slot - b.slot))
@@ -527,7 +537,7 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
     for (const { c, activeSlot } of active) {
       const blocked = new Set(claimed)
       for (const o of active) if (o.c.uid !== c.uid) blocked.add(cellKey(o.c, 'stay'))
-      const best = rankRoleCandidates(state, c, activeSlot, active.filter((x) => x.c.uid !== c.uid).map((x) => x.c), foes, cfg, blocked, lastSwitched, 1, w)[0]
+      const best = rankRoleCandidates(state, c, activeSlot, active.filter((x) => x.c.uid !== c.uid).map((x) => x.c), foes, cfg, blocked, lastSwitched, 1, w, side)[0]
       claimed.add(cmdCellKey(c, best.cmd))
       commands.push(best.cmd)
       trace.push({ uid: c.uid, role: best.role, mode: 'fixed' })
@@ -539,7 +549,7 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
     const allies = active.filter((x) => x.c.uid !== c.uid).map((x) => x.c)
     const blocked = new Set()
     for (const o of active) if (o.c.uid !== c.uid) blocked.add(cellKey(o.c, 'stay'))
-    return rankRoleCandidates(state, c, activeSlot, allies, foes, cfg, blocked, lastSwitched, 4, w)
+    return rankRoleCandidates(state, c, activeSlot, allies, foes, cfg, blocked, lastSwitched, 4, w, side)
   })
 
   const joints = []
@@ -575,7 +585,7 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
     for (const { c, activeSlot } of active) {
       const blocked = new Set(claimed)
       for (const o of active) if (o.c.uid !== c.uid) blocked.add(cellKey(o.c, 'stay'))
-      const best = rankRoleCandidates(state, c, activeSlot, active.filter((x) => x.c.uid !== c.uid).map((x) => x.c), foes, cfg, blocked, lastSwitched, 1, w)[0]
+      const best = rankRoleCandidates(state, c, activeSlot, active.filter((x) => x.c.uid !== c.uid).map((x) => x.c), foes, cfg, blocked, lastSwitched, 1, w, side)[0]
       claimed.add(cmdCellKey(c, best.cmd))
       cmds.push(best.cmd)
       roles.push(best.role)
@@ -586,7 +596,7 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
     }
   }
 
-  const foeReplies = topFoeReplies(state, maxReplies)
+  const foeReplies = topFoeReplies(state, enemy, maxReplies)
   const seed = ((state.turn ?? 0) + 1) * 7919 + 17
   let best = joints[0]
   let bestVal = -Infinity
@@ -602,13 +612,13 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
       if (!s1) continue
       if (!s1.over && s1.phase === 'command') {
         try {
-          stepMut(s1, [...roleRolloutCommands(s1, cfg, w), ...commandsForSide(s1, 1)])
+          stepMut(s1, [...roleRolloutCommands(s1, cfg, w, side), ...commandsForSide(s1, enemy)])
           for (let k = 0; k < 2 && s1.phase === 'replace' && !s1.over; k++) stepMut(s1, replacementCommands(s1))
         } catch {
           /* partial rollout stops cleanly */
         }
       }
-      const v = evaluateTactical(s1, cfg, w) - (cand.hasSwitch ? w.evalSwitchPenalty : 0)
+      const v = evaluateTactical(s1, cfg, w, side) - (cand.hasSwitch ? w.evalSwitchPenalty : 0)
       worstVal = Math.min(worstVal, v)
       sumVal += v
       okCount++
@@ -638,14 +648,16 @@ export function decideAutoCommands(state, config = defaultAutoConfig(), ctx = {}
  * (explicitly honoring active partner bodyguard cover and speed-order KO checks).
  */
 export function decideAutoReplacement(state, pendingSlots, config = defaultAutoConfig(), ctx = {}) {
-  const cfg = config ?? defaultAutoConfig()
+  const side = ctx?.side ?? 0
+  const enemy = 1 - side
+  const cfg = mergeConfig(state, config)
   const w = ctx?.weights ?? AUTO_WEIGHTS
   const slots = pendingSlots ?? []
-  const reserves = state.sides[0].team.filter((c) => !c.fainted && !state.sides[0].active.includes(c.uid))
+  const reserves = state.sides[side].team.filter((c) => !c.fainted && !state.sides[side].active.includes(c.uid))
   if (!slots.length || !reserves.length) return []
 
-  const foes = activeOf(state, 1).filter((f) => !f.fainted)
-  const livingActive = activeOf(state, 0).filter((c) => !c.fainted)
+  const foes = activeOf(state, enemy).filter((f) => !f.fainted)
+  const livingActive = activeOf(state, side).filter((c) => !c.fainted)
 
   const preScoreReserve = (r, partners) => {
     const rRole = rolesForMember(cfg, r.uid, r).primary
@@ -664,20 +676,19 @@ export function decideAutoReplacement(state, pendingSlots, config = defaultAutoC
   const evalEntryPlan = (picks) => {
     const sim = structuredClone(state)
     sim.rng.s = (((state.turn ?? 0) + 1) * 4999 + 31) >>> 0
-    if (sim.phase !== 'replace' || !(sim.pending ?? []).some((p) => p.side === 0)) {
+    if (sim.phase !== 'replace' || !(sim.pending ?? []).some((p) => p.side === side)) {
       sim.phase = 'replace'
-      sim.pending = slots.map((p) => ({ side: 0, slot: p.slot }))
+      sim.pending = slots.map((p) => ({ side, slot: p.slot }))
     }
-    const side1Pending = (sim.pending ?? []).filter((p) => p.side === 1)
-    const side1Replaces = side1Pending.length ? replacementCommands({ ...sim, pending: side1Pending }) : []
+    const otherPending = (sim.pending ?? []).filter((p) => p.side === enemy)
+    const otherReplaces = otherPending.length ? replacementCommands({ ...sim, pending: otherPending }) : []
     try {
-      stepMut(sim, [...picks.map((pk) => ({ replace: { side: 0, uid: pk.uid, pos: pk.pos } })), ...side1Replaces])
+      stepMut(sim, [...picks.map((pk) => ({ replace: { side, uid: pk.uid, pos: pk.pos } })), ...otherReplaces])
     } catch {
       return -Infinity
     }
 
-    // Immediate survival + speed-KO check using post-replacement board (includes bodyguard cover and side-1 entrants!)
-    const simFoes = activeOf(sim, 1).filter((f) => !f.fainted)
+    const simFoes = activeOf(sim, enemy).filter((f) => !f.fainted)
     let entryRisk = 0
     for (const pk of picks) {
       const mon = findCombatant(sim, pk.uid)
@@ -697,13 +708,12 @@ export function decideAutoReplacement(state, pendingSlots, config = defaultAutoC
 
     if (!sim.over && sim.phase === 'command') {
       try {
-        stepMut(sim, [...roleRolloutCommands(sim, cfg, w), ...commandsForSide(sim, 1)])
+        stepMut(sim, [...roleRolloutCommands(sim, cfg, w, side), ...commandsForSide(sim, enemy)])
         for (let k = 0; k < 2 && sim.phase === 'replace' && !sim.over; k++) stepMut(sim, replacementCommands(sim))
       } catch {
         /* partial turn stops cleanly */
       }
     }
-    // Re-check post-turn threat once melee foes have stepped into range
     if (!sim.over) {
       for (const pk of picks) {
         const mon = findCombatant(sim, pk.uid)
@@ -712,44 +722,40 @@ export function decideAutoReplacement(state, pendingSlots, config = defaultAutoC
         if ((inc2.worst?.max ?? 0) >= mon.hp) entryRisk -= 90
       }
     }
-    // Role complementarity: reward pairing an exposed carry with a surviving frontline guard (or vice-versa)
     const partnerHasFront = livingActive.some((a) => ['tank', 'support'].includes(rolesForMember(cfg, a.uid, a).primary))
     const entryRoleBonus = livingActive.length && picks.some((pk) => partnerHasFront !== ['tank', 'support'].includes(rolesForMember(cfg, pk.uid, findCombatant(sim, pk.uid)).primary)) ? 22 : 0
-    return evaluateTactical(sim, cfg, w) + entryRisk + entryRoleBonus
+    return evaluateTactical(sim, cfg, w, side) + entryRisk + entryRoleBonus
   }
 
   if (slots.length === 1 || reserves.length === 1) {
     let bestPicks = null, bestVal = -Infinity
     const sorted = [...reserves].sort((a, b) => preScoreReserve(b, livingActive) - preScoreReserve(a, livingActive)).slice(0, 6)
     for (const r of sorted) {
-      const pos = planReplacementPlacement(state, r.uid, slots[0].slot, cfg, [])
+      const pos = planReplacementPlacement(state, r.uid, slots[0].slot, cfg, [], side)
       const picks = [{ uid: r.uid, pos }]
       const v = evalEntryPlan(picks)
       if (v > bestVal) { bestVal = v; bestPicks = picks }
     }
-    return bestPicks ?? [{ uid: reserves[0].uid, pos: planReplacementPlacement(state, reserves[0].uid, slots[0].slot, cfg, []) }]
+    return bestPicks ?? [{ uid: reserves[0].uid, pos: planReplacementPlacement(state, reserves[0].uid, slots[0].slot, cfg, [], side) }]
   }
 
-  // Double-KO replacement: evaluate distinct reserve pairs with non-colliding role coordinates
   const sorted = [...reserves].sort((a, b) => preScoreReserve(b, livingActive) - preScoreReserve(a, livingActive)).slice(0, 4)
   let bestPicks = null, bestVal = -Infinity
   for (const r1 of sorted) {
-    const pos1 = planReplacementPlacement(state, r1.uid, slots[0].slot, cfg, [])
-    // the second entrant is placed as if the first were already on the field, so roles complement each other
+    const pos1 = planReplacementPlacement(state, r1.uid, slots[0].slot, cfg, [], side)
     const withFirst = {
       ...state,
-      sides: [
-        {
-          ...state.sides[0],
-          active: state.sides[0].active.map((u, i) => (i === slots[0].slot ? r1.uid : u)),
-          team: state.sides[0].team.map((m) => (m.uid === r1.uid ? { ...m, pos: pos1 } : m)),
-        },
-        ...state.sides.slice(1),
-      ],
+      sides: state.sides.map((sd, sIdx) => sIdx === side
+        ? {
+            ...sd,
+            active: sd.active.map((u, i) => (i === slots[0].slot ? r1.uid : u)),
+            team: sd.team.map((m) => (m.uid === r1.uid ? { ...m, pos: pos1 } : m)),
+          }
+        : sd),
     }
     for (const r2 of sorted) {
       if (r2.uid === r1.uid) continue
-      const pos2 = planReplacementPlacement(withFirst, r2.uid, slots[1].slot, cfg, [pos1])
+      const pos2 = planReplacementPlacement(withFirst, r2.uid, slots[1].slot, cfg, [pos1], side)
       if (pos1.lane === pos2.lane && pos1.col === pos2.col) continue
       const picks = [{ uid: r1.uid, pos: pos1 }, { uid: r2.uid, pos: pos2 }]
       const v = evalEntryPlan(picks)
@@ -757,7 +763,7 @@ export function decideAutoReplacement(state, pendingSlots, config = defaultAutoC
     }
   }
   if (bestPicks) return bestPicks
-  const p1 = planReplacementPlacement(state, reserves[0].uid, slots[0].slot, cfg, [])
-  const p2 = planReplacementPlacement(state, reserves[1].uid, slots[1].slot, cfg, [p1])
+  const p1 = planReplacementPlacement(state, reserves[0].uid, slots[0].slot, cfg, [], side)
+  const p2 = planReplacementPlacement(state, reserves[1].uid, slots[1].slot, cfg, [p1], side)
   return [{ uid: reserves[0].uid, pos: p1 }, { uid: reserves[1].uid, pos: p2 }]
 }
