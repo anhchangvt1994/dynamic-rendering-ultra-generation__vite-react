@@ -28,22 +28,34 @@ test('invalid choices are atomic',()=>{
  assert.throws(()=>replaceEmergencyMove(s,'p',slot,id,learn),{code:'bad_emergency_move'});assert.deepEqual(s,before)
  }
 })
-test('range, low energy, protect and support-only sets do not establish immunity',()=>{
- for(const ids of [['tackle'],['reflect']]){const s=setup(ids);s.sides[0].team[0].energy=0;s.sides[1].team[0].volatile.protect=true;assert.equal(emergencyOptions(s,'p',learn).eligible,false)}
-})
-test('one susceptible active foe prevents eligibility',()=>{
- const s=setup(); const f=structuredClone(s.sides[1].team[0]);f.uid='f2';f.types=['normal'];s.sides[1].team.push(f);s.sides[1].active.push(f.uid)
+test('manual swap is available with effective attacks or support-only moves, even at zero energy',()=>{
+ for(const ids of [['tackle'],['reflect']]){
+ const s=setup(ids);s.sides[0].team[0].energy=0;s.sides[1].team[0].volatile.protect=true
+ assert.equal(emergencyOptions(s,'p',learn).eligible,true)
+ replaceEmergencyMove(s,'p',0,'psychic',learn)
+ assert.equal(s.sides[0].team[0].moves[0].id,'psychic')
  assert.equal(emergencyOptions(s,'p',learn).eligible,false)
+ }
 })
-test('ability immunity queries are pure and honor Mold Breaker',()=>{
+test('manual swap includes status and immune attacks from learnset but excludes unknown and existing moves',()=>{
+ const s=setup(['tackle'])
+ assert.deepEqual(emergencyOptions(s,'p',[...learn,{move:'not-a-move'}]).candidates,['focus-blast','psychic','reflect'])
+ replaceEmergencyMove(s,'p',0,'reflect',learn)
+ assert.equal(s.sides[0].team[0].moves[0].id,'reflect')
+})
+test('susceptible active foes do not prevent manual eligibility',()=>{
+ const s=setup(); const f=structuredClone(s.sides[1].team[0]);f.uid='f2';f.types=['normal'];s.sides[1].team.push(f);s.sides[1].active.push(f.uid)
+ assert.equal(emergencyOptions(s,'p',learn).eligible,true)
+})
+test('manual eligibility does not depend on ability immunity and queries stay pure',()=>{
  for(const [move,type,ability] of [['earthquake','normal','levitate'],['water-gun','normal','waterabsorb'],['ember','normal','flashfire']]){
  const s=setup([move],[type]);s.sides[1].team[0].ability=ability;s.sides[1].team[0].hp=1
  const before=structuredClone(s);assert.equal(emergencyOptions(s,'p',learn).eligible,true);assert.deepEqual(s,before)
- s.sides[0].team[0].ability='moldbreaker';assert.equal(emergencyOptions(s,'p',learn).eligible,false)
+ s.sides[0].team[0].ability='moldbreaker';assert.equal(emergencyOptions(s,'p',learn).eligible,true)
  }
  // Unknown abilities like Wonder Guard are no-ops in this engine, so options match engine behavior
  const wg=setup(['tackle'],['bug']);wg.sides[1].team[0].ability='wonderguard'
- assert.equal(emergencyOptions(wg,'p',learn).eligible,false)
+ assert.equal(emergencyOptions(wg,'p',learn).eligible,true)
 })
 test('action locks and non-player combatants cannot replace',()=>{
  for(const key of ['charging','recharge','locked']) { const s=setup();s.sides[0].team[0].volatile[key]={move:'psychic'};assert.equal(emergencyOptions(s,'p',learn).eligible,false) }

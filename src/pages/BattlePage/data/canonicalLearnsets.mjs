@@ -1,6 +1,4 @@
-import { readFileSync } from 'node:fs'
-
-const DATA = JSON.parse(readFileSync(new URL('./canonicalLearnsets.json', import.meta.url), 'utf8'))
+import DATA from './canonicalLearnsets.data.mjs'
 
 const cache = new Map()
 const rowCache = new Map()

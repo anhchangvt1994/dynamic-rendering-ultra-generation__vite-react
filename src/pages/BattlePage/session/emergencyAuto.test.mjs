@@ -37,6 +37,15 @@ test('planEmergencyAuto skips enemy side, skips unavailable learnset, and ties b
   assert.deepEqual(plan, [{ uid: 'p2', slot: 1, moveId: 'aura-sphere' }])
 })
 
+test('Auto rescues support-only survivor with an effective attack, but preserves swap for an effective moveset',()=>{
+ const p=mk('p',0,143,['normal'],['reflect','rest'],['recover','psychic','focus-blast'])
+ const f=mk('f',1,1002,['dark','ice'],['tackle'])
+ const s=createBattle({seed:4,mode:'1v1',sides:[{team:[p]},{team:[f]}]})
+ assert.deepEqual(planEmergencyAuto(s),[{uid:'p',slot:0,moveId:'focus-blast'}])
+ s.sides[0].team[0].moves=[{id:'tackle',energyCost:10}]
+ assert.deepEqual(planEmergencyAuto(s),[])
+})
+
 test('when Auto replaces a move on an immune mon, decideAutoCommands immediately uses the new legal move', () => {
   const p1 = mk('p1', 0, 65, ['psychic'], ['psychic', 'reflect'], ['focus-blast'])
   const f1 = mk('f1', 1, 1002, ['dark', 'ice'], ['tackle'])

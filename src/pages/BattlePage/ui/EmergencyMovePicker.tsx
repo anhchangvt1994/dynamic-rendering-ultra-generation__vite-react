@@ -226,8 +226,8 @@ export default function EmergencyMovePicker({
     <EmergencyPickerStyle aria-label="Đổi chiêu tạm thời">
       <div className="bt-em-head">
         <div>
-          <strong>Bộ chiêu hiện tại không gây sát thương lên đối thủ</strong>
-          <p className="bt-em-note">Không tốn lượt · Chỉ dùng trong trận này</p>
+          <strong>Đổi 1 chiêu theo chiến thuật của bạn</strong>
+          <p className="bt-em-note">1 lần/Pokémon/trận · Không tốn lượt · Không đổi bộ chiêu đã lưu</p>
         </div>
         {!open && (
           <button

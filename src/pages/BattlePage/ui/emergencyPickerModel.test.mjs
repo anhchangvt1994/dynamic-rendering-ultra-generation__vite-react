@@ -62,7 +62,7 @@ test('UI components wire emergency picker inline without nested dialog and keep 
   assert.ok(!/role="dialog"/.test(picker))
   assert.match(picker, /triggerRef\.current\?\.focus\(\)/)
   assert.match(picker, /Đổi 1 chiêu tạm thời/)
-  assert.match(picker, /Không tốn lượt · Chỉ dùng trong trận này/)
+  assert.match(picker, /1 lần\/Pokémon\/trận · Không tốn lượt · Không đổi bộ chiêu đã lưu/)
   assert.match(deck, /emergencyBadgeFor\(emergencyRecord, i\)/)
   assert.match(sheet, /view\.emergencyMoves\?\.\[unit\.uid\]/)
   const styles = readFileSync(new URL('../styles.tsx', import.meta.url), 'utf8')

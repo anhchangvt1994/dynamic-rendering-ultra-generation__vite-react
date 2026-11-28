@@ -85,7 +85,7 @@ export function createWorld(opts: WorldOptions): World {
   const layouts = new Map<string, ReturnType<typeof layoutRegion>>()
   for (const r of REGIONS) {
     const layout = layoutRegion(r)
-    const island = createIsland(r, layout)
+    const island = createIsland(r, layout, { reduced })
     layouts.set(r.id, island.layout ?? layout)
     islands.push(island)
     islandBy.set(r.id, island)

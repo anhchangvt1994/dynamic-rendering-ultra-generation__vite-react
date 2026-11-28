@@ -10,6 +10,7 @@ import { TYPE_DATA } from '../../../components/pokemon-page/type-data.mjs'
 import { GYMS } from '../data/gyms.mjs'
 import { CANDY, pillTexture, toon } from './flat'
 import { createWeather, jets, WEATHER } from './Weather'
+import { createDioramaIsland } from './diorama/DioramaIsland'
 
 type Region = { id: string; name: string; palette: { grass: string; rock: string; water: string; glow: string; sky: string } }
 type Town = { id: string; name: string; gym?: string; x: number; z: number }
@@ -36,6 +37,8 @@ export type Island = {
   setHover(on: boolean): void
   shake(zoneId: string): void
   update(dt: number, t: number, focus: number): void
+  /** a layout this island drew instead of the generated one (the world places characters by it) */
+  layout?: Layout
   dispose(): void
 }
 
@@ -49,7 +52,13 @@ const RINGS = 64
 /** every prop was drawn for a 96-wide land; the land is now twice as wide */
 const K = 1.9
 
-export function createIsland(region: Region, layout: Layout): Island {
+/** P0 art direction: Kanto is the warm low-poly diorama prototype; every other region keeps the existing island. */
+export function createIsland(region: Region, layout: Layout, opts: { reduced?: boolean } = {}): Island {
+  const base = createLegacyIsland(region, layout)
+  return region.id === 'kanto' ? createDioramaIsland(base, region, layout, opts) : base
+}
+
+function createLegacyIsland(region: Region, layout: Layout): Island {
   const R = REGION_R
   const T = R * TRAY
   const seed = terrainSeed(region.id)
