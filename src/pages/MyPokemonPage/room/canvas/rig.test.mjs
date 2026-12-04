@@ -6,9 +6,9 @@ const require = createRequire(import.meta.url)
 require('sucrase/register')
 const { isCurrentRig, cellAt } = require('./rig.ts')
 
-test('only a v10 rig is current', () => {
-  assert.equal(isCurrentRig({ v: 10 }), true)
-  assert.equal(isCurrentRig({ v: 9 }), false)
+test('only a v11 rig is current', () => {
+  assert.equal(isCurrentRig({ v: 11 }), true)
+  assert.equal(isCurrentRig({ v: 10 }), false)
   assert.equal(isCurrentRig({}), false)
 })
 
@@ -22,9 +22,9 @@ test('a frame sits in page K/per, at cell K%per of that page', () => {
   assert.deepEqual(cellAt(small, 7), { page: 0, col: 1, row: 2 })
 })
 
-test('every rig file is asked for with the rig version, so a stale cached v9 file is never paired with a v10 rig.json', async () => {
+test('every rig file is asked for with the rig version, so a stale cached v10 file is never paired with a v11 rig.json', async () => {
   const urls = []
-  const json = { v: 10, sheet: { cols: 8, rows: 8, per: 64, pages: 2 } }
+  const json = { v: 11, sheet: { cols: 8, rows: 8, per: 64, pages: 2 } }
   globalThis.fetch = async (url) => {
     urls.push(String(url))
     return {
@@ -37,6 +37,6 @@ test('every rig file is asked for with the rig version, so a stale cached v9 fil
   globalThis.createImageBitmap = async () => ({ width: 1, height: 1 })
   const { preloadRig } = require('./rig.ts')
   await preloadRig(777)
-  assert.ok(urls.length >= 6, urls.join())
-  for (const u of urls) assert.match(u, /[?&]v=10(&|$)/, u)
+  assert.ok(urls.length >= 7, urls.join())
+  for (const u of urls) assert.match(u, /[?&]v=11(&|$)/, u)
 })

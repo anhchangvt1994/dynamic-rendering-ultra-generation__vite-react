@@ -2,7 +2,7 @@
  * yarn build:pokemon-art: builds, on this machine, everything the server
  * serves for the Pokémon pictures, into pokemon-art/<key>/ (POKEMON_ART_DIR):
  *   anim.webp   the upscaled animation (/api/image/<key>.webp)
- *   rig.json, sheet-N.webp, flow.webp, flow-lo.webp, eye.png   the room's rig (/api/image/rig/<key>/…)
+ *   rig.json, sheet-N.webp, flow.webp, flow-lo.webp, eye.png, region.png   the room's rig (/api/image/rig/<key>/…)
  *   build.json  the versions it was built with (what makes a key up to date)
  * Upload that folder to the server; the server only reads it.
  *
@@ -172,6 +172,7 @@ const RIG_OUTPUT = [
   'flow.webp',
   'flow-lo.webp',
   'eye.png',
+  'region.png',
 ]
 
 type Result = 'built' | 'skipped' | 'none'
@@ -270,6 +271,7 @@ async function rigTask(
   await put(dir, 'flow.webp', built.flow)
   await put(dir, 'flow-lo.webp', built.flowLow)
   await put(dir, 'eye.png', built.eye)
+  await put(dir, 'region.png', built.region)
   await put(dir, 'rig.json', JSON.stringify(built.json))
   await put(dir, 'build.json', JSON.stringify({ ...stamp(), kind }))
   await fs.promises.rm(stageDir(key), { recursive: true, force: true })

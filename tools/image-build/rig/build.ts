@@ -12,6 +12,7 @@ import { cellOf, encodeSheet, sheetPlan } from './sheet'
 import { skeleton } from './skeleton'
 import type { Branch } from './skeleton'
 import { EYE_SIDE, eyeMask, shrinkMask } from './eye'
+import { reduceRgba, regionAtlasCell } from './region'
 
 export { sheetPlan } from './sheet'
 
@@ -25,7 +26,8 @@ export { sheetPlan } from './sheet'
 // 9: flow.webp, lossless (flow.png was 4x larger); sheet encoded at effort 6
 // 10: 512px cells on paged sheets (sheet-N.webp) at q98, 16-bit flow (flow.webp
 //     high bytes + flow-lo.webp), eye mask atlas of 256px cells
-export const RIG_VERSION = 10
+// 11: region.png, per-frame smoothed colour-region weights (same cells as the eye atlas)
+export const RIG_VERSION = 11
 /** longest side the flow is computed at */
 const FLOW_SIDE = 256
 const PRIMARY = 64
@@ -109,6 +111,7 @@ export async function buildRig(
   flow: Buffer
   flowLow: Buffer
   eye: Buffer
+  region: Buffer
 }> {
   const image = animatedWebp ?? still ?? source
   if (!image) throw new Error('a rig needs an image')
@@ -140,6 +143,7 @@ export async function buildRig(
   const every = Math.max(1, Math.ceil(plan.keep.length / CLUSTER_FRAMES))
   const cells: Uint8Array[] = []
   const eyeSheet = Buffer.alloc(ecols * ecell.w * erows * ecell.h)
+  const reduced: Uint8Array[] = []
   const sampled: Uint8Array[] = []
   let first: Float32Array | null = null
   let straightFirst: Uint8Array | null = null
@@ -174,6 +178,7 @@ export async function buildRig(
           eye.subarray(y * ecell.w, (y + 1) * ecell.w),
           (ey + y) * ecols * ecell.w + ex
         )
+      reduced.push(reduceRgba(big[f - start], cell.w, cell.h, ecell.w, ecell.h))
       if (K % every === 0) sampled.push(straight)
       writeTile(
         flow,
@@ -186,6 +191,13 @@ export async function buildRig(
   }
   const override = key === undefined ? undefined : overrideFor(key)
   const { clusters, lock } = clusterColors(sampled, fl.w, fl.h, override)
+  const regionSheet = Buffer.alloc(ecols * ecell.w * erows * ecell.h * 3)
+  reduced.forEach((px, K) => {
+    const wts = regionAtlasCell(px, ecell.w, ecell.h, ecell.w, ecell.h, clusters, lock)
+    const ex = (K % ecols) * ecell.w, ey = Math.floor(K / ecols) * ecell.h
+    for (let y = 0; y < ecell.h; y++)
+      regionSheet.set(wts.subarray(y * ecell.w * 3, (y + 1) * ecell.w * 3), ((ey + y) * ecols * ecell.w + ex) * 3)
+  })
   const mask = primaryMask(straightFirst!, fl.w, fl.h, clusters, lock, PRIMARY)
   const json: RigJson = {
     v: RIG_VERSION,
@@ -215,7 +227,7 @@ export async function buildRig(
       // coordinates, not colours: lossless, and the RGB kept as written
       .webp({ lossless: true, effort: 6 })
       .toBuffer()
-  const [sheets, flowPng, flowLow, eyePng] = await Promise.all([
+  const [sheets, flowPng, flowLow, eyePng, regionPng] = await Promise.all([
     encodeSheet(cells, cell.w, cell.h, plan, sheetQuality),
     lossless(flow.data),
     lossless(flow.low),
@@ -228,6 +240,11 @@ export async function buildRig(
     })
       .png({ palette: false, compressionLevel: 9 })
       .toBuffer(),
+    sharp(regionSheet, {
+      raw: { width: ecols * ecell.w, height: erows * ecell.h, channels: 3 },
+    })
+      .png({ palette: false, compressionLevel: 9 })
+      .toBuffer(),
   ])
-  return { json, sheets, flow: flowPng, flowLow, eye: eyePng }
+  return { json, sheets, flow: flowPng, flowLow, eye: eyePng, region: regionPng }
 }

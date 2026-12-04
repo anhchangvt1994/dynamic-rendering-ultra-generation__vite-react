@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { IDLE_LIMIT } from './constants.mjs'
 import assert from 'node:assert/strict'
 import { MOVES } from '../data/battle-data.mjs'
 import { A, B, duel, has, mv, playOut, scripted } from './testkit.mjs'
@@ -71,10 +72,10 @@ test('step leaves the input state alone', () => {
   assert.equal(state.turn, 1)
   assert.ok(events.length > 0)
 })
-test('stalemate ends in a draw at the turn limit', () => {
+test('a stalemate of support-only moves ends early in a level draw', () => {
   const s = duel({ a: { moves: [mv('swords-dance')] }, b: { moves: [mv('swords-dance')] } })
   playOut(s, 400)
-  assert.deepEqual(result(s), { winner: 'draw', turns: 200 })
+  assert.deepEqual(result(s), { winner: 'draw', turns: IDLE_LIMIT, stalemate: true })
 })
 test('energy regenerates between turns', () => {
   const s = duel({ a: { energy: 50 } })

@@ -84,7 +84,7 @@ export function heightAt(x, z) {
     const step = 6.5
     const f = h / step
     const fl = Math.floor(f)
-    h += ((fl + smoothstep(0.3, 0.7, f - fl)) * step - h) * 0.62
+    h = (fl + smoothstep(0.46, 0.54, f - fl)) * step
   }
   const pd = Math.hypot(x - PLATEAU.x, z - PLATEAU.z)
   const p = 1 - smoothstep(PLATEAU.r * 0.9, PLATEAU.r, pd)
@@ -102,6 +102,15 @@ export function heightAt(x, z) {
   if (pn > 0) h += (Math.min(h, -1.7) - h) * pn
   const beach = smoothstep(0.86, 0.99, e)
   return Math.max(FLOOR, h * (1 - beach) + 0.5 * beach - (e > 0.985 ? (e - 0.985) * 80 : 0))
+}
+
+// Discrete paper elevations for the upcoming terraced mesh; the current collision surface is unchanged.
+export const PAPER_LEVELS = [-3.2, -1.4, -0.75, -0.25, 0.3, 0.75, 1.2, 1.75, 2.4, 3.15, 4, 5, 6.2, 7.4, 8.6, 10, 11.4, 12.9, 14.5, 16.3, 18.2, 20.3, 22.5, 25, 28, 32, 36, 40, 46, 52, 60]
+export function paperHeightAt(x, z) {
+  const h = heightAt(x, z)
+  let level = PAPER_LEVELS[0]
+  for (const next of PAPER_LEVELS) { if (next > h) break; level = next }
+  return level
 }
 
 /** Ground characters stand on (0 = sea level). */

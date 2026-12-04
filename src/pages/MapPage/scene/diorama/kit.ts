@@ -49,6 +49,7 @@ export class Kit {
         this.pos.push(p.getX(i), p.getY(i), p.getZ(i))
         const u = b ? (p.getY(i) - lo) / Math.max(1e-3, hi - lo) : 0
         c.copy(base)
+        if (g.attributes.color) c.multiply(new Color().fromBufferAttribute(g.attributes.color as BufferAttribute, i))
         if (b) c.lerp(b, u)
         c.offsetHSL(0, k * 0.5, k)
         this.col.push(c.r, c.g, c.b)

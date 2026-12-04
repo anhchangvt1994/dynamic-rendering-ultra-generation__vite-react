@@ -5,7 +5,7 @@ import { planReplacementPlacement } from '../auto/formation.mjs'
 import { AUTO_WEIGHTS } from './autoWeights.mjs'
 import { typeEffectiveness } from './damage.mjs'
 import { moveEffectiveness } from './conditions.mjs'
-import { DODGE_STREAK_LIMIT, MELEE_REACH } from './constants.mjs'
+import { DODGE_STREAK_LIMIT, MELEE_REACH, MISS_STREAK_LIMIT } from './constants.mjs'
 import { canInflict } from './effects.mjs'
 import { cellAfterPath, distance, normalizePath, spatialFactors } from './grid.mjs'
 import { pathCost } from './mobility.mjs'
@@ -343,6 +343,8 @@ function rankRoleCandidates(state, c, activeSlot, allies, foes, cfg, blockedCell
           moveScore = -95
         }
       }
+
+      if (move.cls !== 'status' && (state.missStreak?.[c.uid]?.[use.move] ?? 0) >= MISS_STREAK_LIMIT) moveScore -= w.moveMissPenalty
 
       const riskMult = effRole === 'tank' ? 0.25 : effRole === 'ranged' ? 0.65 : 0.45
       const effTake = takeMax * lethalBypass

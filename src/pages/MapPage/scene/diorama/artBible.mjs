@@ -1,3 +1,4 @@
+import { paperTone } from './paperTone.mjs'
 // Art bible for the floating low-poly dioramas: one hand-tuned biome palette per region + the shared light rig.
 // Colours live here (never inline in scene code) so every island reads as one family.
 
@@ -13,9 +14,11 @@ export const LIGHT = {
 
 const P = (o) => o
 
+const paperBiome = (p) => ({ ...p, sand: paperTone(p.sand), grassTop: paperTone(p.grassTop), grassEdge: paperTone(p.grassEdge), soil: paperTone(p.soil), strata: p.strata.map(c => paperTone(c)), rockLight: paperTone(p.rockLight), rockDark: paperTone(p.rockDark), trunk: paperTone(p.trunk), foliage: p.foliage.map(c => paperTone(c)), water: paperTone(p.water, { mute: 0.42, cap: 0.34 }), waterDeep: paperTone(p.waterDeep, { mute: 0.42, cap: 0.34 }), sky: Object.fromEntries(Object.entries(p.sky).map(([k, c]) => [k, paperTone(c, { mute: 0.35, cap: 0.24 })])) })
+
 export const PALETTES = {
   // temperate: sunlit meadow, warm cream sand, terracotta-plum strata, crystal turquoise sea (refs #27-#29)
-  kanto: P({ sand: '#f8e9c0', grassTop: '#72d665', grassEdge: '#c5e87a', soil: '#9c6848', strata: ['#d89c78', '#b86e54', '#8f4a42', '#643234'], rockLight: '#e3bfa0', rockDark: '#8b645c', trunk: '#8a5838', foliage: ['#49bd6a', '#7ce07e', '#2c9b5c'], water: '#39d2da', waterDeep: '#1a8cb2', foam: '#ffffff', sky: { top: '#86c8ff', mid: '#d6f0ff', low: '#fff2dc' } }),
+  kanto: P({ sand: '#f0e3bd', grassTop: '#a9cd7c', grassEdge: '#cfe19f', soil: '#c4ad82', strata: ['#e4d9b4', '#d3c196', '#b9a77f', '#a1906c'], rockLight: '#eadfc0', rockDark: '#b3a587', trunk: paperTone('#876447'), foliage: ['#77a85a', '#a3c778', '#569578'], water: '#85bdb9', waterDeep: paperTone('#527f8c'), foam: '#fff8e9', sky: { top: '#b0d5d1', mid: '#d5e5cf', low: '#f6edcd' } }),
   // autumn
   johto: P({ sand: '#f1dfae', grassTop: '#c9d96a', grassEdge: '#e5d58a', soil: '#9a6a44', strata: ['#d9ae80', '#b78358', '#96603f', '#6d4532'], rockLight: '#d6bd9c', rockDark: '#8a6c58', trunk: '#7c4f30', foliage: ['#e08a3a', '#c9542f', '#e8b53f'], water: '#6cc8dc', waterDeep: '#3592b0', foam: '#ffffff', sky: { top: '#9ccfff', mid: '#ffe8c4', low: '#fff1d8' } }),
   // tropical
@@ -33,3 +36,22 @@ export const PALETTES = {
   // mesa
   paldea: P({ sand: '#f4d9b0', grassTop: '#e8a070', grassEdge: '#f0c08c', soil: '#a65a46', strata: ['#e29a6e', '#c4704e', '#a05038', '#743828'], rockLight: '#e0b896', rockDark: '#94604c', trunk: '#80503a', foliage: ['#d98a4a', '#e8a85a', '#c4703a'], water: '#62c8e8', waterDeep: '#3590b8', foam: '#ffffff', sky: { top: '#92c8ff', mid: '#ffd8bc', low: '#fff0e0' } }),
 }
+for (const [id, p] of Object.entries(PALETTES)) if (id !== 'kanto') PALETTES[id] = paperBiome(p)
+
+// Shared house tones: wall + roof + roof highlight + trim (annex walls) + thatch, so every part of a house agrees.
+export const HOUSE_TONES = [
+  { wall: '#fff4dc', roof: '#ee4b3f', top: '#ff8a78', trim: '#ffe6b8', thatch: '#ffc13d' },
+  { wall: '#fff4dc', roof: '#1f7fe8', top: '#6fb6ff', trim: '#d4f4e6', thatch: '#6fd8b4' },
+  { wall: '#fff0cf', roof: '#ff8a1f', top: '#ffb860', trim: '#fff0c4', thatch: '#ffd23f' },
+  { wall: '#fff2e0', roof: '#16bfa8', top: '#6fe8d4', trim: '#fbe0d6', thatch: '#ff9ab8' },
+]
+
+// Calm warm-cool ground: young grass, soft meadow patches and cream sand.
+export const GROUND = { grass: '#a9cd7c', grassEdge: '#cfe19f', sand: '#f0e3bd', meadow: '#d4dd96' }
+
+// Fresh Kanto lighting tints: light violet-blue shadows, a strong warm lift, cream sand and a green rim.
+export const FRESH = { shadow: '#b9b79a', lift: 0.34, sand: '#ffe28a', rim: '#46e08a' }
+
+// Hoenn: red-brown clay and ash on the volcano, vivid tropical greens, warm sand, hot-spring turquoise.
+export const HOENN = Object.fromEntries(Object.entries({ clay: '#c8693f', red: '#b3452f', ash: '#6f5a60', grass: '#3cf07a', sand: '#ffe28a', spring: '#5ff2da', sea: '#12c8f2', seaDeep: '#0a72e0' }).map(([k, v]) => [k, paperTone(v)]))
+PALETTES.hoenn = { ...PALETTES.kanto, sand: HOENN.sand, grassTop: HOENN.grass, grassEdge: '#a6f067', soil: HOENN.clay, strata: ['#e08a5a', HOENN.clay, HOENN.red, '#7e3b3a'], water: HOENN.sea, waterDeep: HOENN.seaDeep, foliage: ['#1fd06a', '#52e87a', '#17b88a'] }

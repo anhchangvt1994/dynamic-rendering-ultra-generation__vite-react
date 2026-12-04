@@ -6,17 +6,22 @@
 import {
   CanvasTexture,
   ClampToEdgeWrapping,
+  DataTexture,
+  FloatType,
   LinearFilter,
   Mesh,
   NoBlending,
+  NearestFilter,
   NoColorSpace,
   OrthographicCamera,
   PlaneGeometry,
+  RGBAFormat,
   Scene,
   ShaderMaterial,
   Texture,
   Vector2,
   Vector3,
+  Vector4,
   WebGLRenderer,
 } from 'three'
 import type { Rig } from './rig'
@@ -39,6 +44,8 @@ export type MarkLayer = {
   frame(K: number): boolean
   /** follows the marks through the other frames; calls `done` when it has */
   track(done: () => void): void
+  /** the skin field once `track` has made it (field.mjs): where each frame's skin sat in frame 0 */
+  field?: { grid: number; cols: number; rows: number; data: Float32Array } | null
 }
 
 export type Scene3 = {
@@ -81,6 +88,8 @@ function makeQuad(rig: Rig, uniforms: Uniforms, layer: MarkLayer | null) {
   const { json } = rig
   const sheets = rig.sheets.map((b) => texture(b))
   const eye = texture(rig.eye)
+  const region = texture(rig.region)
+  let fieldTex: DataTexture | null = null
   layer?.frame(0)
   const marks = layer ? texture(layer.canvas) : null
   const [dark, light, accent] = [
@@ -111,6 +120,9 @@ function makeQuad(rig: Rig, uniforms: Uniforms, layer: MarkLayer | null) {
       uEyeSize: { value: new Vector2(rig.eye.width, rig.eye.height) },
       uEyeCell: { value: new Vector2(json.eye.w, json.eye.h) },
       uEyeCols: { value: json.eye.cols },
+      uRegion: { value: region },
+      uField: { value: null as DataTexture | null },
+      uFieldInfo: { value: new Vector4(0, 1, 0, 0) },
       uMarks: { value: marks ?? eye },
       uHasMarks: { value: marks ? 1 : 0 },
       uCount: { value: uniforms.count },
@@ -136,6 +148,14 @@ function makeQuad(rig: Rig, uniforms: Uniforms, layer: MarkLayer | null) {
     camera,
     setFrame: (i: number) => {
       u.uFrame.value = Math.max(0, Math.min(json.frames - 1, i))
+      const f = layer?.field
+      if (f && !fieldTex) {
+        fieldTex = new DataTexture(f.data, f.cols * f.grid, f.rows * f.grid, RGBAFormat, FloatType)
+        fieldTex.minFilter = fieldTex.magFilter = NearestFilter
+        fieldTex.needsUpdate = true
+        u.uField.value = fieldTex
+        u.uFieldInfo.value.set(f.grid, f.cols, f.rows, 1)
+      }
       if (marks && layer?.frame(u.uFrame.value)) marks.needsUpdate = true
     },
     setMood: (mood: string | undefined) => {
@@ -158,6 +178,8 @@ function makeQuad(rig: Rig, uniforms: Uniforms, layer: MarkLayer | null) {
       material.dispose()
       sheets.forEach((t) => t.dispose())
       eye.dispose()
+      region.dispose()
+      fieldTex?.dispose()
       marks?.dispose()
     },
   }

@@ -103,6 +103,7 @@ const ResultCard = memo(function ResultCard({ state, rewards = null, nameOf, onM
       <div className="bt-result-card" data-lose={!won && !draw}>
         <h2 id="bt-result-title">{outcome.title}</h2>
         <p className="bt-result-message">{outcome.message}</p>
+        {outcome.reason && <p className="bt-result-message" data-testid="bt-stalemate">{outcome.reason}</p>}
         {note && <p className="bt-result-message">{note}</p>}
         <Growth rewards={rewards} won={won} nameOf={nameOf} />
         {won && <Loot rewards={rewards} nameOf={nameOf} />}

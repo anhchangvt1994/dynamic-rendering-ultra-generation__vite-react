@@ -14,6 +14,7 @@ export const AUTO_WEIGHTS = {
   moveStatusBase: 74,
   moveStatusBurnPhys: 88,
   moveScreenBase: 92,
+  moveMissPenalty: 400, // a damaging move that just missed MISS_STREAK_LIMIT times in a row
 
   // Positioning & movement weights
   posTankCol0: 32,

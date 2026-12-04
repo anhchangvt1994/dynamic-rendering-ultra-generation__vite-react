@@ -655,6 +655,35 @@ test('a real fast-forward git pull invokes the shipped post-merge hook', (t) => 
   )
 })
 
+test('adoptPokemonArt leaves inbox untouched while an upload lock exists', (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'art-'))
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }))
+  const root = path.join(base, 'app')
+  const inbox = path.join(base, 'pokemon-art')
+  fs.mkdirSync(path.join(inbox, '25'), { recursive: true })
+  fs.mkdirSync(path.join(root, 'pokemon-art/25'), { recursive: true })
+  fs.writeFileSync(path.join(inbox, '25/anim.webp'), 'new')
+  fs.writeFileSync(path.join(root, 'pokemon-art/25/anim.webp'), 'old')
+  fs.writeFileSync(path.join(inbox, '.upload-lock'), 'upload in progress')
+  assert.equal(adoptPokemonArt(root, () => {}, {}), 0)
+  assert.equal(fs.readFileSync(path.join(inbox, '25/anim.webp'), 'utf8'), 'new')
+  assert.equal(fs.readFileSync(path.join(root, 'pokemon-art/25/anim.webp'), 'utf8'), 'old')
+})
+
+test('adoptPokemonArt updates changed files even when the species folder exists', (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'art-'))
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }))
+  const root = path.join(base, 'app')
+  const inbox = path.join(base, 'pokemon-art')
+  fs.mkdirSync(path.join(inbox, '25'), { recursive: true })
+  fs.mkdirSync(path.join(root, 'pokemon-art/25'), { recursive: true })
+  fs.writeFileSync(path.join(inbox, '25/anim.webp'), 'new')
+  fs.writeFileSync(path.join(root, 'pokemon-art/25/anim.webp'), 'old')
+  assert.equal(adoptPokemonArt(root, () => {}, {}), 1)
+  assert.equal(fs.readFileSync(path.join(root, 'pokemon-art/25/anim.webp'), 'utf8'), 'new')
+  assert.ok(!fs.existsSync(path.join(inbox, '25/anim.webp')))
+})
+
 test('adoptPokemonArt moves only the species the target lacks', (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'art-'))
   t.after(() => fs.rmSync(base, { recursive: true, force: true }))
@@ -667,16 +696,17 @@ test('adoptPokemonArt moves only the species the target lacks', (t) => {
   put(path.join(base, 'pokemon-art'), '2', 'new')
   put(path.join(root, 'pokemon-art'), '2', 'kept')
   const log = () => {}
-  assert.equal(adoptPokemonArt(root, log, {}), 1)
+  assert.equal(adoptPokemonArt(root, log, {}), 2)
   assert.equal(
     fs.readFileSync(path.join(root, 'pokemon-art/1/rig.json'), 'utf8'),
     'new'
   )
   assert.equal(
     fs.readFileSync(path.join(root, 'pokemon-art/2/rig.json'), 'utf8'),
-    'kept'
+    'new'
   )
   assert.ok(!fs.existsSync(path.join(base, 'pokemon-art/1')))
+  assert.ok(!fs.existsSync(path.join(base, 'pokemon-art/2')))
   assert.equal(adoptPokemonArt(root, log, {}), 0)
 })
 

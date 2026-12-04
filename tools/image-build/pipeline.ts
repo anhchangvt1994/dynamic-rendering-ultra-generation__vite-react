@@ -14,7 +14,7 @@ import path from 'path'
 import sharp from 'sharp'
 import { smoothAlongTime, sourceChanges } from './temporal'
 
-export const PIPELINE_VERSION = 15
+export const PIPELINE_VERSION = 18
 
 export type PipelineOptions = {
   /** longest side of the output, px */
@@ -121,6 +121,22 @@ function bleed(frame: Buffer, w: number, h: number) {
   for (let i = 0; i < px.length; i++)
     px[i] = known[i] ? (px[i] | 0xff000000) >>> 0 : 0xff000000
   return { rgba: Buffer.from(px.buffer, px.byteOffset, px.byteLength), mask }
+}
+
+/**
+ * Union of smooth body coverage and lightly filtered thin-feature coverage.
+ * Preserves antennae without punching a transparent gap along the restored contour.
+ */
+export async function thinSafeAlpha(maskFile: string | Buffer, tw: number, th: number) {
+  const big = () => sharp(maskFile).extractChannel(0).resize(tw, th, { kernel: 'lanczos3', fit: 'fill' })
+  const [smooth, thin] = await Promise.all([
+    big().blur(5).linear(6, -6 * 150 + 128).raw().toBuffer(),
+    big().blur(1.2).linear(5, -5 * 120 + 128).raw().toBuffer(),
+  ])
+  // Union coverage without a threshold gate: a conditional fill creates a transparent gap
+  // between the restored outer contour and the smooth body (a visible second silhouette).
+  for (let i = 0; i < smooth.length; i++) smooth[i] = Math.max(smooth[i], thin[i])
+  return smooth
 }
 
 /** Coverage mask -> smooth anti-aliased alpha at the target size. */
@@ -368,13 +384,7 @@ export async function upscaleAnimation(
         scaled = scaled.sharpen({ sigma: 0.7, m1: 0.3, m2: 1.5 })
       const rgb = await scaled.raw().toBuffer()
       const alpha = useEsrgan
-        ? await sharp(masksAt(f))
-            .extractChannel(0)
-            .resize(tw, th, { kernel: 'lanczos3', fit: 'fill' })
-            .blur(5)
-            .linear(6, -6 * 150 + 128)
-            .raw()
-            .toBuffer()
+        ? await thinSafeAlpha(masksAt(f), tw, th)
         : await smoothMask(masks[f], w, h, tw, th)
       const base = f * tw * th * 4
       for (let i = 0; i < tw * th; i++) {

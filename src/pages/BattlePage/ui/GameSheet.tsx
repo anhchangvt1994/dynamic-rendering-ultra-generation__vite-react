@@ -45,7 +45,7 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
   encounter: any
   seed: number
   initialAuto?: { enabled?: boolean; speed?: Speed }
-  onResult?: (over: { winner: 0 | 1 | 'draw'; turns: number }) => Promise<any> | void
+  onResult?: (over: { winner: 0 | 1 | 'draw'; turns: number; stalemate?: boolean }) => Promise<any> | void
 }) {
   const navigate = useNavigate()
   const account = useAccount()

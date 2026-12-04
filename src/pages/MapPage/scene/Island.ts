@@ -11,6 +11,9 @@ import { GYMS } from '../data/gyms.mjs'
 import { CANDY, pillTexture, toon } from './flat'
 import { createWeather, jets, WEATHER } from './Weather'
 import { createDioramaIsland } from './diorama/DioramaIsland'
+import { createPapercraftIsland } from './diorama/PapercraftIsland'
+import { paperMaterial } from './diorama/paper.mjs'
+import { paperTone } from './diorama/paperTone.mjs'
 
 type Region = { id: string; name: string; palette: { grass: string; rock: string; water: string; glow: string; sky: string } }
 type Town = { id: string; name: string; gym?: string; x: number; z: number }
@@ -52,10 +55,10 @@ const RINGS = 64
 /** every prop was drawn for a 96-wide land; the land is now twice as wide */
 const K = 1.9
 
-/** P0 art direction: Kanto is the warm low-poly diorama prototype; every other region keeps the existing island. */
+/** Kanto keeps its hand-built diorama; every other region is rebuilt by the shared papercraft island. */
 export function createIsland(region: Region, layout: Layout, opts: { reduced?: boolean } = {}): Island {
   const base = createLegacyIsland(region, layout)
-  return region.id === 'kanto' ? createDioramaIsland(base, region, layout, opts) : base
+  return region.id === 'kanto' ? createDioramaIsland(base, region, layout, opts) : createPapercraftIsland(base, region, layout, opts)
 }
 
 function createLegacyIsland(region: Region, layout: Layout): Island {
@@ -64,11 +67,12 @@ function createLegacyIsland(region: Region, layout: Layout): Island {
   const seed = terrainSeed(region.id)
   const rng = makeRng(hashSeed(region.id, 'decor'))
   const pal = {
-    grass: new Color(region.palette.grass),
-    rock: new Color(region.palette.rock),
-    water: new Color(region.palette.water),
-    accent: new Color(region.palette.glow),
-    sky: new Color(region.palette.sky),
+    // each island keeps its own hue; only the pigment is muted to printed paper
+    grass: new Color(paperTone(region.palette.grass)),
+    rock: new Color(paperTone(region.palette.rock)),
+    water: new Color(paperTone(region.palette.water)),
+    accent: new Color(paperTone(region.palette.glow)),
+    sky: new Color(paperTone(region.palette.sky, { mute: 0.48, cap: 0.28 })),
   }
   const owned: { dispose(): void }[] = []
   const track = <X extends { dispose(): void }>(x: X) => (owned.push(x), x)
@@ -81,7 +85,7 @@ function createLegacyIsland(region: Region, layout: Layout): Island {
     ball: track(new SphereGeometry(1, 12, 9)),
     ico: track(new IcosahedronGeometry(1, 0)),
   }
-  const mat = (c: string | Color) => track(toon(c))
+  const mat = (c: string | Color) => track(paperMaterial(toon(c)))
   const root = new Group()
   const inner = new Group()
   root.add(inner)
@@ -139,7 +143,8 @@ function createLegacyIsland(region: Region, layout: Layout): Island {
   border.position.y = 0.4
   inner.add(border)
 
-  // ---- the rock below: a faceted inverted mass in strata, hung with stalactites
+  const oldInner = new Set(inner.children), oldDecor = new Set(decor.children)
+  // ---- the rock below: retained only to preserve seeded layout and legacy resource ownership
   {
     const SU = 84
     const RU = 18
@@ -179,9 +184,10 @@ function createLegacyIsland(region: Region, layout: Layout): Island {
     }
     ug.setAttribute('color', new BufferAttribute(uc, 3))
     ug.computeVertexNormals()
-    const under = new Mesh(track(ug), track(toon('#ffffff', { vertexColors: true })))
+    const under = new Mesh(track(ug), track(paperMaterial(toon('#ffffff', { vertexColors: true }))))
     under.userData = { kind: 'island', id: region.id }
-    inner.add(under)
+    under.visible = false
+    // The legacy underside stays owned for cleanup, but no longer draws beneath the ocean cutaway.
     hit.push(under)
     for (let i = 0; i < 16; i++) {
       const a = rng() * Math.PI * 2
@@ -235,6 +241,10 @@ function createLegacyIsland(region: Region, layout: Layout): Island {
       jets(inner, timeU, { value: 1 }, { at: new Vector3(Math.cos(a) * T * 0.99, -5 - H, Math.sin(a) * T * 0.99), count: 26, height: 14, spread: 0.9, size: 9, life: 2.6, mist: true, colour: '#ffffff', k: kU, seed: 40 + i })
     }
   }
+
+  for (const child of inner.children) if (!oldInner.has(child)) child.visible = false
+  for (const child of decor.children) if (!oldDecor.has(child)) child.visible = false
+  seaMesh.visible = false; rim.visible = false; border.visible = false
 
   // ---- the land: a polar mesh with paper-cut colour tiers
   const rows = RINGS + 2
@@ -296,7 +306,7 @@ function createLegacyIsland(region: Region, layout: Layout): Island {
   }
   g.setAttribute('color', new BufferAttribute(colours, 3))
   g.computeVertexNormals()
-  const land = new Mesh(track(g), track(toon('#ffffff', { vertexColors: true })))
+  const land = new Mesh(track(g), track(paperMaterial(toon('#ffffff', { vertexColors: true }))))
   land.userData = { kind: 'island', id: region.id }
   inner.add(land)
   hit.push(land)
@@ -341,6 +351,7 @@ function createLegacyIsland(region: Region, layout: Layout): Island {
       })
     )
   )
+  foam.visible = false
   decor.add(foam)
 
   // ---- habitats

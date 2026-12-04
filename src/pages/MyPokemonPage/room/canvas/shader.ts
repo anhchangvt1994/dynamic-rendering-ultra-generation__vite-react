@@ -31,6 +31,9 @@ uniform sampler2D uEye;     // white pixels protect eyes from recolouring
 uniform vec2 uEyeSize;     // px, the atlas
 uniform vec2 uEyeCell;     // px
 uniform float uEyeCols;
+uniform sampler2D uRegion;  // per-frame colour-region weights (rig v11), laid out like the eye atlas
+uniform sampler2D uField;   // per-frame skin field: where each node's skin sat in frame 0
+uniform vec4 uFieldInfo;    // grid, cols, rows, ready
 
 uniform sampler2D uMarks;
 uniform float uHasMarks;
@@ -99,13 +102,37 @@ vec2 cellUv(vec2 uv, float index, float cols, vec2 cell, vec2 size) {
 }
 
 // the current frame's texel: its page, then its cell in that page
-vec4 sheetAt(vec2 uv) {
-  float page = floor((uFrame + 0.5) / uPer);
-  vec2 at = cellUv(uv, uFrame - page * uPer, uCols, uCell, uSheetSize);
+vec4 sheetAtF(vec2 uv, float frame) {
+  float page = floor((frame + 0.5) / uPer);
+  vec2 at = cellUv(uv, frame - page * uPer, uCols, uCell, uSheetSize);
   if (page < 0.5) return texture2D(uSheet0, at);
   if (page < 1.5) return texture2D(uSheet1, at);
   if (page < 2.5) return texture2D(uSheet2, at);
   return texture2D(uSheet3, at);
+}
+vec4 sheetAt(vec2 uv) { return sheetAtF(uv, uFrame); }
+
+// where the skin under uv sat in frame 0 (xy) and how surely (z): the four
+// nearest nodes of this frame's grid, blended, only by the sure ones
+vec3 skinAt(vec2 uv) {
+  float g = uFieldInfo.x;
+  vec2 p = clamp(uv * g - 0.5, vec2(0.0), vec2(g - 1.001));
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  vec2 tile = vec2(mod(uFrame, uFieldInfo.y), floor(uFrame / uFieldInfo.y)) * g;
+  vec2 size = vec2(uFieldInfo.y, uFieldInfo.z) * g;
+  vec3 acc = vec3(0.0);
+  float wsum = 0.0;
+  float conf = 0.0;
+  for (int k = 0; k < 4; k++) {
+    vec2 o = vec2(float(k - (k / 2) * 2), float(k / 2));
+    vec4 n = texture2D(uField, (tile + i + o + 0.5) / size);
+    float w = (o.x > 0.5 ? f.x : 1.0 - f.x) * (o.y > 0.5 ? f.y : 1.0 - f.y);
+    acc += vec3(n.xy, 0.0) * w * n.z;
+    wsum += w * n.z;
+    conf += w * n.z;
+  }
+  return wsum > 1e-4 ? vec3(acc.xy / wsum, conf) : vec3(uv, 0.0);
 }
 
 float hash(vec2 p) {
@@ -221,27 +248,23 @@ void main() {
     tint = 0.0;
   }
 
+  // the region weights are measured once per frame at build time and smoothed (region.png)
+  vec3 rw = texture2D(uRegion, cellUv(uv, uFrame, uEyeCols, uEyeCell, uEyeSize)).rgb;
   float w[3];
-  float sum = 0.0;
-  float top = 0.0;
-  for (int i = 0; i < 3; i++) {
-    vec2 d = lab.yz - uSource[i].yz;
-    w[i] = i < uCount ? exp(-dot(d, d) / SPREAD) : 0.0;
-    sum += w[i];
-    top = max(top, w[i]);
-  }
-  // a pixel near no region (a claw's or a tooth's fringe) follows the region
-  // nearest in lightness and hue by a wide, smooth weight: its own tiny
-  // weights flip from pixel to pixel and speckle
-  float near = smoothstep(0.01, 0.15, top);
-  if (near < 1.0) {
-    sum = 0.0;
-    for (int i = 0; i < 3; i++) {
-      vec3 d3 = lab - uSource[i];
-      float wide = i < uCount ? exp(-dot(d3, d3) / 0.02) : 0.0;
-      w[i] = mix(wide * 0.15, w[i], near);
-      sum += w[i];
-    }
+  w[0] = uCount > 0 ? rw.r : 0.0;
+  w[1] = uCount > 1 ? rw.g : 0.0;
+  w[2] = uCount > 2 ? rw.b : 0.0;
+  float sum = w[0] + w[1] + w[2];
+  float top = max(w[0], max(w[1], w[2]));
+  // shading keeps its proportion: the pixel's lightness above/below its own
+  // region's lightness is scaled into the room the new colour has left
+  float shadeK = 1.0;
+  if (sum > 1e-6) {
+    float ls = 0.0;
+    float lt = 0.0;
+    for (int i = 0; i < 3; i++) { ls += w[i] / sum * uSource[i].x; lt += w[i] / sum * uTarget[i].x; }
+    float d = lab.x - ls;
+    shadeK = d > 0.0 ? clamp((1.0 - lt) / max(1.0 - ls, 0.05), 0.4, 1.6) : clamp(lt / max(ls, 0.05), 0.4, 1.6);
   }
   vec3 out_ = lab;
   // the lightness this pixel's own region is recoloured to
@@ -254,6 +277,7 @@ void main() {
     for (int i = 0; i < 3; i++) {
       float k = w[i] / sum * free;
       out_ += k * (uTarget[i] - uSource[i]);
+      out_.x += k * (shadeK - 1.0) * (lab.x - uSource[i].x);
       out_.yz += w[i] / sum * tint * (uTarget[i].yz - uSource[i].yz);
     }
   }
@@ -277,6 +301,15 @@ void main() {
     float bl = length(bend);
     bend *= min(bl, 0.16) / max(bl, 1e-4) * 0.03;
     vec2 muv = uv - bend;
+    float skinOk = 1.0;
+    if (uFieldInfo.w > 0.5 && uFrame > 0.5) {
+      // draw frame 0's marks through the skin field: the pixel takes the mark of the skin it shows
+      vec3 sk = skinAt(uv);
+      muv = sk.xy - bend;
+      vec4 was = sheetAtF(sk.xy, 0.0);
+      float dl = abs(dot(texel.rgb / alpha, vec3(0.299, 0.587, 0.114)) - dot(was.rgb / max(was.a, 1e-3), vec3(0.299, 0.587, 0.114)));
+      skinOk = smoothstep(0.1, 0.5, sk.z) * (1.0 - smoothstep(0.25, 0.6, dl)) * step(0.5, was.a);
+    }
     float f = 0.9 / 512.0;
     vec4 mark = vec4(0.0);
     vec3 markRgb = vec3(0.0);
@@ -326,7 +359,7 @@ void main() {
     // flat, dark body (Gengar) the forward-backward check fails across whole
     // patches and the marks would melt into the skin frame by frame; there
     // the cell's vector (spread from its neighbours) is still close
-    float cover = soft * density * free * smoothstep(0.05, 0.3, top);
+    float cover = soft * density * free * smoothstep(0.05, 0.3, top) * skinOk;
     if (cover > 0.001) {
       vec3 ink = tone.r * uDark + tone.g * uLight + tone.b * uAccent;
       // a scar stands off the skin under it (deeper on pale, paler on dark),

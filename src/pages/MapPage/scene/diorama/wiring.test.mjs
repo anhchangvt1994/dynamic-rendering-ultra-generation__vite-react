@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')
 
-test('only Kanto uses the diorama island in P0; every other region keeps the existing island', () => {
+test('Kanto uses the diorama island; the rest go through the papercraft island', () => {
   const src = read('../Island.ts')
   assert.match(src, /import \{ createDioramaIsland \} from '\.\/diorama\/DioramaIsland'/)
   const uses = src.match(/createDioramaIsland\(/g) ?? []
@@ -28,4 +28,8 @@ test('reduced-motion gates Island/Billboards ambient motion and Billboards remov
   assert.match(dio, /base\.update\(dt,\s*reduced \? 0 : t,\s*focus\)/)
   assert.ok(!bb.includes("from './diorama/chibi'"), 'unused chibi import removed from Billboards')
   assert.match(bb, /opts\.reduced\s*\?\s*0\s*:\s*it\.kind === 'npc'/)
+})
+
+test('the hidden base island builds no second ocean', () => {
+  assert.ok(!read('../Island.ts').includes('createOceanSlab'), 'ocean belongs to the papercraft island only')
 })

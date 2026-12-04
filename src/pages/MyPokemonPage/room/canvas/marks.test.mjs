@@ -711,7 +711,7 @@ test('the shader covers every region pixel and dyes the skin, keeping its shadin
   assert.doesNotMatch(src, /stretch/)
   assert.match(
     src,
-    /float cover = soft \* density \* free \* smoothstep\(0\.05, 0\.3, top\);/
+    /float cover = soft \* density \* free \* smoothstep\(0\.05, 0\.3, top\) \* skinOk;/
   )
   // the mark only tints: the skin's own lightness (its shading) moved a
   // bounded way toward the mark's, measured against its own region's colour

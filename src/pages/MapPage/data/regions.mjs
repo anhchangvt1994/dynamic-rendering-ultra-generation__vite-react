@@ -30,7 +30,7 @@ const NAMES = {
 const BASE = [
   ['kanto', 'Kanto', '1', { grass: '#86e08f', rock: '#b7b0c8', water: '#74d6f7', glow: '#ff7aa8', sky: '#bfeaff' }, { route: 6, grass: 6, lake: 2, sea: 2, mountain: 2, cave: 2 }],
   ['johto', 'Johto', '2', { grass: '#d7e56a', rock: '#c9a37a', water: '#7fd0e8', glow: '#ffbe3d', sky: '#fff1b8' }, { route: 5, grass: 5, lake: 2, sea: 2, mountain: 2, cave: 3 }],
-  ['hoenn', 'Hoenn', '3', { grass: '#52dcb0', rock: '#e0907a', water: '#35c4f0', glow: '#19c4a8', sky: '#b6f6ee' }, { route: 5, grass: 5, lake: 2, sea: 4, mountain: 2, cave: 2 }],
+  ['hoenn', 'Hoenn', '3', { grass: '#52dcb0', rock: '#e0907a', water: '#35c4f0', glow: '#ff8a3a', sky: '#8fd8ff' }, { route: 5, grass: 5, lake: 2, sea: 4, mountain: 2, cave: 2 }],
   ['sinnoh', 'Sinnoh', '4', { grass: '#b9a8f0', rock: '#9aa0c8', water: '#8ab6f0', glow: '#9a7cf0', sky: '#e2d8ff' }, { route: 5, grass: 4, lake: 3, sea: 1, mountain: 4, cave: 3 }],
   ['unova', 'Unova', '5', { grass: '#ffb3a0', rock: '#b79aa8', water: '#8fc4f4', glow: '#ff8a70', sky: '#ffd9d0' }, { route: 5, grass: 4, lake: 2, sea: 1, mountain: 3, cave: 4 }],
   ['kalos', 'Kalos', '6', { grass: '#ffa6c8', rock: '#c6a8b8', water: '#9fd6f6', glow: '#ff5f9e', sky: '#ffd0e6' }, { route: 5, grass: 5, lake: 2, sea: 2, mountain: 2, cave: 2 }],

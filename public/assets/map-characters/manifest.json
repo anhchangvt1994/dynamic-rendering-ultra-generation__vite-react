@@ -1,0 +1,1934 @@
+[
+  {
+    "id": "npc-bug-catcher",
+    "sheet": 0,
+    "row": 0,
+    "col": 0,
+    "file": "npc-bug-catcher.webp",
+    "crop": {
+      "left": 55,
+      "top": 10,
+      "width": 194,
+      "height": 246
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-fisher",
+    "sheet": 0,
+    "row": 0,
+    "col": 1,
+    "file": "npc-fisher.webp",
+    "crop": {
+      "left": 56,
+      "top": 3,
+      "width": 200,
+      "height": 251
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-swimmer",
+    "sheet": 0,
+    "row": 0,
+    "col": 2,
+    "file": "npc-swimmer.webp",
+    "crop": {
+      "left": 0,
+      "top": 4,
+      "width": 237,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-hiker",
+    "sheet": 0,
+    "row": 0,
+    "col": 3,
+    "file": "npc-hiker.webp",
+    "crop": {
+      "left": 36,
+      "top": 3,
+      "width": 209,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-camper",
+    "sheet": 0,
+    "row": 0,
+    "col": 4,
+    "file": "npc-camper.webp",
+    "crop": {
+      "left": 52,
+      "top": 10,
+      "width": 182,
+      "height": 246
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-picnicker",
+    "sheet": 0,
+    "row": 0,
+    "col": 5,
+    "file": "npc-picnicker.webp",
+    "crop": {
+      "left": 23,
+      "top": 8,
+      "width": 200,
+      "height": 247
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-youngster",
+    "sheet": 0,
+    "row": 1,
+    "col": 0,
+    "file": "npc-youngster.webp",
+    "crop": {
+      "left": 52,
+      "top": 0,
+      "width": 178,
+      "height": 256
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-lass",
+    "sheet": 0,
+    "row": 1,
+    "col": 1,
+    "file": "npc-lass.webp",
+    "crop": {
+      "left": 33,
+      "top": 4,
+      "width": 203,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-ace-trainer",
+    "sheet": 0,
+    "row": 1,
+    "col": 2,
+    "file": "npc-ace-trainer.webp",
+    "crop": {
+      "left": 56,
+      "top": 0,
+      "width": 146,
+      "height": 256
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-breeder",
+    "sheet": 0,
+    "row": 1,
+    "col": 3,
+    "file": "npc-breeder.webp",
+    "crop": {
+      "left": 47,
+      "top": 10,
+      "width": 171,
+      "height": 246
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-ranger",
+    "sheet": 0,
+    "row": 1,
+    "col": 4,
+    "file": "npc-ranger.webp",
+    "crop": {
+      "left": 49,
+      "top": 6,
+      "width": 172,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-scientist",
+    "sheet": 0,
+    "row": 1,
+    "col": 5,
+    "file": "npc-scientist.webp",
+    "crop": {
+      "left": 39,
+      "top": 6,
+      "width": 186,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-psychic",
+    "sheet": 0,
+    "row": 2,
+    "col": 0,
+    "file": "npc-psychic.webp",
+    "crop": {
+      "left": 25,
+      "top": 0,
+      "width": 231,
+      "height": 253
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-black-belt",
+    "sheet": 0,
+    "row": 2,
+    "col": 1,
+    "file": "npc-black-belt.webp",
+    "crop": {
+      "left": 0,
+      "top": 0,
+      "width": 232,
+      "height": 256
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-sailor",
+    "sheet": 0,
+    "row": 2,
+    "col": 2,
+    "file": "npc-sailor.webp",
+    "crop": {
+      "left": 52,
+      "top": 0,
+      "width": 167,
+      "height": 256
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-biker",
+    "sheet": 0,
+    "row": 2,
+    "col": 3,
+    "file": "npc-biker.webp",
+    "crop": {
+      "left": 50,
+      "top": 0,
+      "width": 149,
+      "height": 256
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-rocker",
+    "sheet": 0,
+    "row": 2,
+    "col": 4,
+    "file": "npc-rocker.webp",
+    "crop": {
+      "left": 37,
+      "top": 0,
+      "width": 182,
+      "height": 256
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-gentleman",
+    "sheet": 0,
+    "row": 2,
+    "col": 5,
+    "file": "npc-gentleman.webp",
+    "crop": {
+      "left": 53,
+      "top": 0,
+      "width": 151,
+      "height": 256
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-lady",
+    "sheet": 0,
+    "row": 3,
+    "col": 0,
+    "file": "npc-lady.webp",
+    "crop": {
+      "left": 44,
+      "top": 4,
+      "width": 190,
+      "height": 249
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-collector",
+    "sheet": 0,
+    "row": 3,
+    "col": 1,
+    "file": "npc-collector.webp",
+    "crop": {
+      "left": 20,
+      "top": 0,
+      "width": 201,
+      "height": 256
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-ruin-maniac",
+    "sheet": 0,
+    "row": 3,
+    "col": 2,
+    "file": "npc-ruin-maniac.webp",
+    "crop": {
+      "left": 21,
+      "top": 0,
+      "width": 211,
+      "height": 254
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-miner",
+    "sheet": 0,
+    "row": 3,
+    "col": 3,
+    "file": "npc-miner.webp",
+    "crop": {
+      "left": 19,
+      "top": 0,
+      "width": 237,
+      "height": 254
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-birdkeeper",
+    "sheet": 0,
+    "row": 3,
+    "col": 4,
+    "file": "npc-birdkeeper.webp",
+    "crop": {
+      "left": 0,
+      "top": 0,
+      "width": 237,
+      "height": 254
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_53 PM-1.png"
+  },
+  {
+    "id": "npc-dragon-tamer",
+    "sheet": 1,
+    "row": 0,
+    "col": 0,
+    "file": "npc-dragon-tamer.webp",
+    "crop": {
+      "left": 16,
+      "top": 4,
+      "width": 215,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "npc-skier",
+    "sheet": 1,
+    "row": 0,
+    "col": 1,
+    "file": "npc-skier.webp",
+    "crop": {
+      "left": 56,
+      "top": 5,
+      "width": 173,
+      "height": 248
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "npc-surfer",
+    "sheet": 1,
+    "row": 0,
+    "col": 2,
+    "file": "npc-surfer.webp",
+    "crop": {
+      "left": 36,
+      "top": 4,
+      "width": 195,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "npc-gardener",
+    "sheet": 1,
+    "row": 0,
+    "col": 3,
+    "file": "npc-gardener.webp",
+    "crop": {
+      "left": 25,
+      "top": 8,
+      "width": 230,
+      "height": 245
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "npc-photographer",
+    "sheet": 1,
+    "row": 0,
+    "col": 4,
+    "file": "npc-photographer.webp",
+    "crop": {
+      "left": 58,
+      "top": 4,
+      "width": 151,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "npc-backpacker",
+    "sheet": 1,
+    "row": 0,
+    "col": 5,
+    "file": "npc-backpacker.webp",
+    "crop": {
+      "left": 26,
+      "top": 5,
+      "width": 215,
+      "height": 249
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "npc-cook",
+    "sheet": 1,
+    "row": 1,
+    "col": 0,
+    "file": "npc-cook.webp",
+    "crop": {
+      "left": 33,
+      "top": 3,
+      "width": 200,
+      "height": 249
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "npc-fairy-tale",
+    "sheet": 1,
+    "row": 1,
+    "col": 1,
+    "file": "npc-fairy-tale.webp",
+    "crop": {
+      "left": 13,
+      "top": 7,
+      "width": 236,
+      "height": 245
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "npc-stargazer",
+    "sheet": 1,
+    "row": 1,
+    "col": 2,
+    "file": "npc-stargazer.webp",
+    "crop": {
+      "left": 13,
+      "top": 8,
+      "width": 232,
+      "height": 245
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "npc-diver",
+    "sheet": 1,
+    "row": 1,
+    "col": 3,
+    "file": "npc-diver.webp",
+    "crop": {
+      "left": 28,
+      "top": 5,
+      "width": 201,
+      "height": 248
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "npc-artist",
+    "sheet": 1,
+    "row": 1,
+    "col": 4,
+    "file": "npc-artist.webp",
+    "crop": {
+      "left": 25,
+      "top": 3,
+      "width": 211,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "leader-kanto-brock",
+    "sheet": 1,
+    "row": 1,
+    "col": 5,
+    "file": "leader-kanto-brock.webp",
+    "crop": {
+      "left": 59,
+      "top": 2,
+      "width": 148,
+      "height": 251
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "leader-kanto-misty",
+    "sheet": 1,
+    "row": 2,
+    "col": 0,
+    "file": "leader-kanto-misty.webp",
+    "crop": {
+      "left": 40,
+      "top": 2,
+      "width": 194,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "leader-kanto-lt-surge",
+    "sheet": 1,
+    "row": 2,
+    "col": 1,
+    "file": "leader-kanto-lt-surge.webp",
+    "crop": {
+      "left": 31,
+      "top": 2,
+      "width": 200,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "leader-kanto-erika",
+    "sheet": 1,
+    "row": 2,
+    "col": 2,
+    "file": "leader-kanto-erika.webp",
+    "crop": {
+      "left": 42,
+      "top": 8,
+      "width": 181,
+      "height": 245
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "leader-kanto-koga",
+    "sheet": 1,
+    "row": 2,
+    "col": 3,
+    "file": "leader-kanto-koga.webp",
+    "crop": {
+      "left": 25,
+      "top": 2,
+      "width": 181,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "leader-kanto-sabrina",
+    "sheet": 1,
+    "row": 2,
+    "col": 4,
+    "file": "leader-kanto-sabrina.webp",
+    "crop": {
+      "left": 17,
+      "top": 6,
+      "width": 222,
+      "height": 248
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "leader-kanto-blaine",
+    "sheet": 1,
+    "row": 2,
+    "col": 5,
+    "file": "leader-kanto-blaine.webp",
+    "crop": {
+      "left": 47,
+      "top": 2,
+      "width": 177,
+      "height": 253
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "leader-kanto-giovanni",
+    "sheet": 1,
+    "row": 3,
+    "col": 0,
+    "file": "leader-kanto-giovanni.webp",
+    "crop": {
+      "left": 34,
+      "top": 5,
+      "width": 194,
+      "height": 249
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "leader-kanto-lorelei",
+    "sheet": 1,
+    "row": 3,
+    "col": 1,
+    "file": "leader-kanto-lorelei.webp",
+    "crop": {
+      "left": 21,
+      "top": 3,
+      "width": 205,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "leader-kanto-bruno",
+    "sheet": 1,
+    "row": 3,
+    "col": 2,
+    "file": "leader-kanto-bruno.webp",
+    "crop": {
+      "left": 13,
+      "top": 3,
+      "width": 231,
+      "height": 253
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "leader-kanto-agatha",
+    "sheet": 1,
+    "row": 3,
+    "col": 3,
+    "file": "leader-kanto-agatha.webp",
+    "crop": {
+      "left": 15,
+      "top": 3,
+      "width": 220,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "leader-kanto-lance",
+    "sheet": 1,
+    "row": 3,
+    "col": 4,
+    "file": "leader-kanto-lance.webp",
+    "crop": {
+      "left": 16,
+      "top": 1,
+      "width": 228,
+      "height": 255
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_55 PM-2.png"
+  },
+  {
+    "id": "leader-kanto-blue-champion",
+    "sheet": 2,
+    "row": 0,
+    "col": 0,
+    "file": "leader-kanto-blue-champion.webp",
+    "crop": {
+      "left": 58,
+      "top": 2,
+      "width": 169,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-johto-falkner",
+    "sheet": 2,
+    "row": 0,
+    "col": 1,
+    "file": "leader-johto-falkner.webp",
+    "crop": {
+      "left": 55,
+      "top": 3,
+      "width": 186,
+      "height": 249
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-johto-bugsy",
+    "sheet": 2,
+    "row": 0,
+    "col": 2,
+    "file": "leader-johto-bugsy.webp",
+    "crop": {
+      "left": 33,
+      "top": 12,
+      "width": 180,
+      "height": 240
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-johto-whitney",
+    "sheet": 2,
+    "row": 0,
+    "col": 3,
+    "file": "leader-johto-whitney.webp",
+    "crop": {
+      "left": 15,
+      "top": 3,
+      "width": 221,
+      "height": 249
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-johto-morty",
+    "sheet": 2,
+    "row": 0,
+    "col": 4,
+    "file": "leader-johto-morty.webp",
+    "crop": {
+      "left": 22,
+      "top": 2,
+      "width": 191,
+      "height": 251
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-johto-chuck",
+    "sheet": 2,
+    "row": 0,
+    "col": 5,
+    "file": "leader-johto-chuck.webp",
+    "crop": {
+      "left": 13,
+      "top": 12,
+      "width": 230,
+      "height": 241
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-johto-jasmine",
+    "sheet": 2,
+    "row": 1,
+    "col": 0,
+    "file": "leader-johto-jasmine.webp",
+    "crop": {
+      "left": 35,
+      "top": 12,
+      "width": 188,
+      "height": 241
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-johto-pryce",
+    "sheet": 2,
+    "row": 1,
+    "col": 1,
+    "file": "leader-johto-pryce.webp",
+    "crop": {
+      "left": 27,
+      "top": 3,
+      "width": 188,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-johto-clair",
+    "sheet": 2,
+    "row": 1,
+    "col": 2,
+    "file": "leader-johto-clair.webp",
+    "crop": {
+      "left": 16,
+      "top": 3,
+      "width": 209,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-johto-will",
+    "sheet": 2,
+    "row": 1,
+    "col": 3,
+    "file": "leader-johto-will.webp",
+    "crop": {
+      "left": 31,
+      "top": 1,
+      "width": 208,
+      "height": 255
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-johto-karen",
+    "sheet": 2,
+    "row": 1,
+    "col": 4,
+    "file": "leader-johto-karen.webp",
+    "crop": {
+      "left": 47,
+      "top": 1,
+      "width": 159,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-johto-lance-champion",
+    "sheet": 2,
+    "row": 1,
+    "col": 5,
+    "file": "leader-johto-lance-champion.webp",
+    "crop": {
+      "left": 13,
+      "top": 1,
+      "width": 221,
+      "height": 253
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-hoenn-roxanne",
+    "sheet": 2,
+    "row": 2,
+    "col": 0,
+    "file": "leader-hoenn-roxanne.webp",
+    "crop": {
+      "left": 18,
+      "top": 2,
+      "width": 225,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-hoenn-brawly",
+    "sheet": 2,
+    "row": 2,
+    "col": 1,
+    "file": "leader-hoenn-brawly.webp",
+    "crop": {
+      "left": 53,
+      "top": 1,
+      "width": 158,
+      "height": 251
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-hoenn-wattson",
+    "sheet": 2,
+    "row": 2,
+    "col": 2,
+    "file": "leader-hoenn-wattson.webp",
+    "crop": {
+      "left": 25,
+      "top": 2,
+      "width": 231,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-hoenn-flannery",
+    "sheet": 2,
+    "row": 2,
+    "col": 3,
+    "file": "leader-hoenn-flannery.webp",
+    "crop": {
+      "left": 0,
+      "top": 0,
+      "width": 227,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-hoenn-norman",
+    "sheet": 2,
+    "row": 2,
+    "col": 4,
+    "file": "leader-hoenn-norman.webp",
+    "crop": {
+      "left": 57,
+      "top": 1,
+      "width": 146,
+      "height": 251
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-hoenn-winona",
+    "sheet": 2,
+    "row": 2,
+    "col": 5,
+    "file": "leader-hoenn-winona.webp",
+    "crop": {
+      "left": 22,
+      "top": 4,
+      "width": 219,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-hoenn-tate-liza",
+    "sheet": 2,
+    "row": 3,
+    "col": 0,
+    "file": "leader-hoenn-tate-liza.webp",
+    "crop": {
+      "left": 13,
+      "top": 8,
+      "width": 237,
+      "height": 244
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-hoenn-wallace",
+    "sheet": 2,
+    "row": 3,
+    "col": 1,
+    "file": "leader-hoenn-wallace.webp",
+    "crop": {
+      "left": 24,
+      "top": 1,
+      "width": 213,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-hoenn-sidney",
+    "sheet": 2,
+    "row": 3,
+    "col": 2,
+    "file": "leader-hoenn-sidney.webp",
+    "crop": {
+      "left": 44,
+      "top": 0,
+      "width": 161,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-hoenn-phoebe",
+    "sheet": 2,
+    "row": 3,
+    "col": 3,
+    "file": "leader-hoenn-phoebe.webp",
+    "crop": {
+      "left": 24,
+      "top": 1,
+      "width": 204,
+      "height": 251
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-hoenn-glacia",
+    "sheet": 2,
+    "row": 3,
+    "col": 4,
+    "file": "leader-hoenn-glacia.webp",
+    "crop": {
+      "left": 25,
+      "top": 0,
+      "width": 202,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-3.png"
+  },
+  {
+    "id": "leader-hoenn-drake",
+    "sheet": 3,
+    "row": 0,
+    "col": 0,
+    "file": "leader-hoenn-drake.webp",
+    "crop": {
+      "left": 31,
+      "top": 4,
+      "width": 204,
+      "height": 248
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-hoenn-steven-champion",
+    "sheet": 3,
+    "row": 0,
+    "col": 1,
+    "file": "leader-hoenn-steven-champion.webp",
+    "crop": {
+      "left": 26,
+      "top": 11,
+      "width": 210,
+      "height": 241
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-sinnoh-roark",
+    "sheet": 3,
+    "row": 0,
+    "col": 2,
+    "file": "leader-sinnoh-roark.webp",
+    "crop": {
+      "left": 43,
+      "top": 5,
+      "width": 187,
+      "height": 248
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-sinnoh-gardenia",
+    "sheet": 3,
+    "row": 0,
+    "col": 3,
+    "file": "leader-sinnoh-gardenia.webp",
+    "crop": {
+      "left": 30,
+      "top": 4,
+      "width": 212,
+      "height": 249
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-sinnoh-maylene",
+    "sheet": 3,
+    "row": 0,
+    "col": 4,
+    "file": "leader-sinnoh-maylene.webp",
+    "crop": {
+      "left": 51,
+      "top": 2,
+      "width": 175,
+      "height": 251
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-sinnoh-crasher-wake",
+    "sheet": 3,
+    "row": 0,
+    "col": 5,
+    "file": "leader-sinnoh-crasher-wake.webp",
+    "crop": {
+      "left": 22,
+      "top": 4,
+      "width": 223,
+      "height": 249
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-sinnoh-fantina",
+    "sheet": 3,
+    "row": 1,
+    "col": 0,
+    "file": "leader-sinnoh-fantina.webp",
+    "crop": {
+      "left": 23,
+      "top": 2,
+      "width": 216,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-sinnoh-byron",
+    "sheet": 3,
+    "row": 1,
+    "col": 1,
+    "file": "leader-sinnoh-byron.webp",
+    "crop": {
+      "left": 18,
+      "top": 4,
+      "width": 225,
+      "height": 248
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-sinnoh-candice",
+    "sheet": 3,
+    "row": 1,
+    "col": 2,
+    "file": "leader-sinnoh-candice.webp",
+    "crop": {
+      "left": 17,
+      "top": 8,
+      "width": 217,
+      "height": 244
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-sinnoh-volkner",
+    "sheet": 3,
+    "row": 1,
+    "col": 3,
+    "file": "leader-sinnoh-volkner.webp",
+    "crop": {
+      "left": 50,
+      "top": 0,
+      "width": 154,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-sinnoh-aaron",
+    "sheet": 3,
+    "row": 1,
+    "col": 4,
+    "file": "leader-sinnoh-aaron.webp",
+    "crop": {
+      "left": 20,
+      "top": 3,
+      "width": 221,
+      "height": 249
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-sinnoh-bertha",
+    "sheet": 3,
+    "row": 1,
+    "col": 5,
+    "file": "leader-sinnoh-bertha.webp",
+    "crop": {
+      "left": 43,
+      "top": 7,
+      "width": 178,
+      "height": 244
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-sinnoh-flint",
+    "sheet": 3,
+    "row": 2,
+    "col": 0,
+    "file": "leader-sinnoh-flint.webp",
+    "crop": {
+      "left": 29,
+      "top": 0,
+      "width": 194,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-sinnoh-lucian",
+    "sheet": 3,
+    "row": 2,
+    "col": 1,
+    "file": "leader-sinnoh-lucian.webp",
+    "crop": {
+      "left": 34,
+      "top": 3,
+      "width": 198,
+      "height": 249
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-sinnoh-cynthia-champion",
+    "sheet": 3,
+    "row": 2,
+    "col": 2,
+    "file": "leader-sinnoh-cynthia-champion.webp",
+    "crop": {
+      "left": 19,
+      "top": 7,
+      "width": 205,
+      "height": 246
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-unova-cilan",
+    "sheet": 3,
+    "row": 2,
+    "col": 3,
+    "file": "leader-unova-cilan.webp",
+    "crop": {
+      "left": 57,
+      "top": 2,
+      "width": 173,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-unova-lenora",
+    "sheet": 3,
+    "row": 2,
+    "col": 4,
+    "file": "leader-unova-lenora.webp",
+    "crop": {
+      "left": 21,
+      "top": 4,
+      "width": 206,
+      "height": 248
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-unova-burgh",
+    "sheet": 3,
+    "row": 2,
+    "col": 5,
+    "file": "leader-unova-burgh.webp",
+    "crop": {
+      "left": 28,
+      "top": 2,
+      "width": 204,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-unova-elesa",
+    "sheet": 3,
+    "row": 3,
+    "col": 0,
+    "file": "leader-unova-elesa.webp",
+    "crop": {
+      "left": 19,
+      "top": 2,
+      "width": 220,
+      "height": 251
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-unova-clay",
+    "sheet": 3,
+    "row": 3,
+    "col": 1,
+    "file": "leader-unova-clay.webp",
+    "crop": {
+      "left": 17,
+      "top": 3,
+      "width": 223,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-unova-skyla",
+    "sheet": 3,
+    "row": 3,
+    "col": 2,
+    "file": "leader-unova-skyla.webp",
+    "crop": {
+      "left": 15,
+      "top": 1,
+      "width": 207,
+      "height": 251
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-unova-brycen",
+    "sheet": 3,
+    "row": 3,
+    "col": 3,
+    "file": "leader-unova-brycen.webp",
+    "crop": {
+      "left": 25,
+      "top": 2,
+      "width": 216,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-unova-drayden",
+    "sheet": 3,
+    "row": 3,
+    "col": 4,
+    "file": "leader-unova-drayden.webp",
+    "crop": {
+      "left": 21,
+      "top": 0,
+      "width": 210,
+      "height": 253
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_56 PM-4.png"
+  },
+  {
+    "id": "leader-unova-shauntal",
+    "sheet": 4,
+    "row": 0,
+    "col": 0,
+    "file": "leader-unova-shauntal.webp",
+    "crop": {
+      "left": 57,
+      "top": 3,
+      "width": 186,
+      "height": 249
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-unova-marshal",
+    "sheet": 4,
+    "row": 0,
+    "col": 1,
+    "file": "leader-unova-marshal.webp",
+    "crop": {
+      "left": 52,
+      "top": 6,
+      "width": 184,
+      "height": 246
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-unova-grimsley",
+    "sheet": 4,
+    "row": 0,
+    "col": 2,
+    "file": "leader-unova-grimsley.webp",
+    "crop": {
+      "left": 35,
+      "top": 5,
+      "width": 189,
+      "height": 247
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-unova-caitlin",
+    "sheet": 4,
+    "row": 0,
+    "col": 3,
+    "file": "leader-unova-caitlin.webp",
+    "crop": {
+      "left": 14,
+      "top": 3,
+      "width": 217,
+      "height": 249
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-unova-alder-champion",
+    "sheet": 4,
+    "row": 0,
+    "col": 4,
+    "file": "leader-unova-alder-champion.webp",
+    "crop": {
+      "left": 18,
+      "top": 4,
+      "width": 221,
+      "height": 249
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-kalos-viola",
+    "sheet": 4,
+    "row": 0,
+    "col": 5,
+    "file": "leader-kalos-viola.webp",
+    "crop": {
+      "left": 35,
+      "top": 7,
+      "width": 175,
+      "height": 246
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-kalos-grant",
+    "sheet": 4,
+    "row": 1,
+    "col": 0,
+    "file": "leader-kalos-grant.webp",
+    "crop": {
+      "left": 57,
+      "top": 1,
+      "width": 175,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-kalos-korrina",
+    "sheet": 4,
+    "row": 1,
+    "col": 1,
+    "file": "leader-kalos-korrina.webp",
+    "crop": {
+      "left": 27,
+      "top": 0,
+      "width": 204,
+      "height": 253
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-kalos-ramos",
+    "sheet": 4,
+    "row": 1,
+    "col": 2,
+    "file": "leader-kalos-ramos.webp",
+    "crop": {
+      "left": 34,
+      "top": 7,
+      "width": 198,
+      "height": 246
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-kalos-clemont",
+    "sheet": 4,
+    "row": 1,
+    "col": 3,
+    "file": "leader-kalos-clemont.webp",
+    "crop": {
+      "left": 34,
+      "top": 1,
+      "width": 200,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-kalos-valerie",
+    "sheet": 4,
+    "row": 1,
+    "col": 4,
+    "file": "leader-kalos-valerie.webp",
+    "crop": {
+      "left": 4,
+      "top": 9,
+      "width": 243,
+      "height": 244
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-kalos-olympia",
+    "sheet": 4,
+    "row": 1,
+    "col": 5,
+    "file": "leader-kalos-olympia.webp",
+    "crop": {
+      "left": 15,
+      "top": 1,
+      "width": 225,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-kalos-wulfric",
+    "sheet": 4,
+    "row": 2,
+    "col": 0,
+    "file": "leader-kalos-wulfric.webp",
+    "crop": {
+      "left": 25,
+      "top": 2,
+      "width": 230,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-kalos-malva",
+    "sheet": 4,
+    "row": 2,
+    "col": 1,
+    "file": "leader-kalos-malva.webp",
+    "crop": {
+      "left": 45,
+      "top": 2,
+      "width": 173,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-kalos-siebold",
+    "sheet": 4,
+    "row": 2,
+    "col": 2,
+    "file": "leader-kalos-siebold.webp",
+    "crop": {
+      "left": 51,
+      "top": 3,
+      "width": 154,
+      "height": 251
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-kalos-wikstrom",
+    "sheet": 4,
+    "row": 2,
+    "col": 3,
+    "file": "leader-kalos-wikstrom.webp",
+    "crop": {
+      "left": 15,
+      "top": 2,
+      "width": 202,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-kalos-drasna",
+    "sheet": 4,
+    "row": 2,
+    "col": 4,
+    "file": "leader-kalos-drasna.webp",
+    "crop": {
+      "left": 17,
+      "top": 5,
+      "width": 232,
+      "height": 249
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-kalos-diantha-champion",
+    "sheet": 4,
+    "row": 2,
+    "col": 5,
+    "file": "leader-kalos-diantha-champion.webp",
+    "crop": {
+      "left": 13,
+      "top": 5,
+      "width": 215,
+      "height": 249
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-alola-hala",
+    "sheet": 4,
+    "row": 3,
+    "col": 0,
+    "file": "leader-alola-hala.webp",
+    "crop": {
+      "left": 40,
+      "top": 2,
+      "width": 195,
+      "height": 251
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-alola-olivia",
+    "sheet": 4,
+    "row": 3,
+    "col": 1,
+    "file": "leader-alola-olivia.webp",
+    "crop": {
+      "left": 43,
+      "top": 3,
+      "width": 170,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-alola-nanu",
+    "sheet": 4,
+    "row": 3,
+    "col": 2,
+    "file": "leader-alola-nanu.webp",
+    "crop": {
+      "left": 58,
+      "top": 3,
+      "width": 141,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-alola-hapu",
+    "sheet": 4,
+    "row": 3,
+    "col": 3,
+    "file": "leader-alola-hapu.webp",
+    "crop": {
+      "left": 11,
+      "top": 4,
+      "width": 221,
+      "height": 249
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-alola-acerola",
+    "sheet": 4,
+    "row": 3,
+    "col": 4,
+    "file": "leader-alola-acerola.webp",
+    "crop": {
+      "left": 28,
+      "top": 3,
+      "width": 180,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_57 PM-5.png"
+  },
+  {
+    "id": "leader-alola-kahili",
+    "sheet": 5,
+    "row": 0,
+    "col": 0,
+    "file": "leader-alola-kahili.webp",
+    "crop": {
+      "left": 34,
+      "top": 3,
+      "width": 215,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-alola-kukui-champion",
+    "sheet": 5,
+    "row": 0,
+    "col": 1,
+    "file": "leader-alola-kukui-champion.webp",
+    "crop": {
+      "left": 50,
+      "top": 2,
+      "width": 178,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-galar-milo",
+    "sheet": 5,
+    "row": 0,
+    "col": 2,
+    "file": "leader-galar-milo.webp",
+    "crop": {
+      "left": 41,
+      "top": 2,
+      "width": 164,
+      "height": 251
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-galar-nessa",
+    "sheet": 5,
+    "row": 0,
+    "col": 3,
+    "file": "leader-galar-nessa.webp",
+    "crop": {
+      "left": 42,
+      "top": 3,
+      "width": 154,
+      "height": 251
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-galar-kabu",
+    "sheet": 5,
+    "row": 0,
+    "col": 4,
+    "file": "leader-galar-kabu.webp",
+    "crop": {
+      "left": 43,
+      "top": 2,
+      "width": 151,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-galar-bea",
+    "sheet": 5,
+    "row": 0,
+    "col": 5,
+    "file": "leader-galar-bea.webp",
+    "crop": {
+      "left": 24,
+      "top": 3,
+      "width": 205,
+      "height": 251
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-galar-opal",
+    "sheet": 5,
+    "row": 1,
+    "col": 0,
+    "file": "leader-galar-opal.webp",
+    "crop": {
+      "left": 18,
+      "top": 0,
+      "width": 226,
+      "height": 253
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-galar-gordie",
+    "sheet": 5,
+    "row": 1,
+    "col": 1,
+    "file": "leader-galar-gordie.webp",
+    "crop": {
+      "left": 35,
+      "top": 2,
+      "width": 218,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-galar-piers",
+    "sheet": 5,
+    "row": 1,
+    "col": 2,
+    "file": "leader-galar-piers.webp",
+    "crop": {
+      "left": 15,
+      "top": 0,
+      "width": 205,
+      "height": 254
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-galar-raihan",
+    "sheet": 5,
+    "row": 1,
+    "col": 3,
+    "file": "leader-galar-raihan.webp",
+    "crop": {
+      "left": 20,
+      "top": 1,
+      "width": 210,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-galar-leon-champion",
+    "sheet": 5,
+    "row": 1,
+    "col": 4,
+    "file": "leader-galar-leon-champion.webp",
+    "crop": {
+      "left": 0,
+      "top": 3,
+      "width": 251,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-paldea-katy",
+    "sheet": 5,
+    "row": 1,
+    "col": 5,
+    "file": "leader-paldea-katy.webp",
+    "crop": {
+      "left": 32,
+      "top": 1,
+      "width": 197,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-paldea-brassius",
+    "sheet": 5,
+    "row": 2,
+    "col": 0,
+    "file": "leader-paldea-brassius.webp",
+    "crop": {
+      "left": 11,
+      "top": 2,
+      "width": 230,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-paldea-iono",
+    "sheet": 5,
+    "row": 2,
+    "col": 1,
+    "file": "leader-paldea-iono.webp",
+    "crop": {
+      "left": 12,
+      "top": 0,
+      "width": 238,
+      "height": 253
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-paldea-kofu",
+    "sheet": 5,
+    "row": 2,
+    "col": 2,
+    "file": "leader-paldea-kofu.webp",
+    "crop": {
+      "left": 10,
+      "top": 1,
+      "width": 246,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-paldea-larry",
+    "sheet": 5,
+    "row": 2,
+    "col": 3,
+    "file": "leader-paldea-larry.webp",
+    "crop": {
+      "left": 0,
+      "top": 1,
+      "width": 188,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-paldea-ryme",
+    "sheet": 5,
+    "row": 2,
+    "col": 4,
+    "file": "leader-paldea-ryme.webp",
+    "crop": {
+      "left": 9,
+      "top": 2,
+      "width": 245,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-paldea-tulip",
+    "sheet": 5,
+    "row": 2,
+    "col": 5,
+    "file": "leader-paldea-tulip.webp",
+    "crop": {
+      "left": 32,
+      "top": 2,
+      "width": 186,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-paldea-grusha",
+    "sheet": 5,
+    "row": 3,
+    "col": 0,
+    "file": "leader-paldea-grusha.webp",
+    "crop": {
+      "left": 24,
+      "top": 2,
+      "width": 232,
+      "height": 251
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-paldea-rika",
+    "sheet": 5,
+    "row": 3,
+    "col": 1,
+    "file": "leader-paldea-rika.webp",
+    "crop": {
+      "left": 0,
+      "top": 2,
+      "width": 227,
+      "height": 250
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-paldea-poppy",
+    "sheet": 5,
+    "row": 3,
+    "col": 2,
+    "file": "leader-paldea-poppy.webp",
+    "crop": {
+      "left": 13,
+      "top": 2,
+      "width": 231,
+      "height": 251
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-paldea-hassel",
+    "sheet": 5,
+    "row": 3,
+    "col": 3,
+    "file": "leader-paldea-hassel.webp",
+    "crop": {
+      "left": 20,
+      "top": 0,
+      "width": 202,
+      "height": 253
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  },
+  {
+    "id": "leader-paldea-geeta-champion",
+    "sheet": 5,
+    "row": 3,
+    "col": 4,
+    "file": "leader-paldea-geeta-champion.webp",
+    "crop": {
+      "left": 0,
+      "top": 1,
+      "width": 256,
+      "height": 252
+    },
+    "source": "ChatGPT Image Nov 28, 2026, 06_33_59 PM-6.png"
+  }
+]

@@ -1,11 +1,27 @@
 import {
-  BufferAttribute, BufferGeometry, CircleGeometry, Color, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, ShaderMaterial,
+  BackSide, BufferAttribute, BufferGeometry, CircleGeometry, EdgesGeometry, FrontSide, LineBasicMaterial, LineSegments, type Side, Color, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, ShaderMaterial, type Material,
 } from 'three'
 import { hashSeed, makeRng } from '../../rng.mjs'
-import { PALETTES, LIGHT } from './artBible.mjs'
+import { PALETTES, LIGHT, GROUND } from './artBible.mjs'
+import { calmProps } from './calmProps.mjs'
 import { acacia, balloon, boat, boulder, bridge, bush, dock, house, islet, lighthouse, palm, pavilion, pine, round, spire, stairs, type Ctx } from './builders'
 import { Kit, ball, blob, mat } from './kit'
 import { layoutKanto } from './kantoLayout.mjs'
+import { storyLayout } from './storyLayout.mjs'
+import { storyPaths, storyProps } from './storyProps'
+import { createWeather } from '../Weather'
+import { nightLights } from './nightLights'
+import { beachProps } from './beachProps'
+import { beachSites } from './beachSites.mjs'
+import { oceanLife } from './oceanLife'
+import { weatherAt } from './weatherCycle.mjs'
+import { OCEAN_D, seabedY, waterTone } from './reef.mjs'
+import { FRESH } from './artBible.mjs'
+import { cliffBand, paperCloud, paperMaterial, paperStrata, paperTerraces } from './paper.mjs'
+import { PAPER_SKY } from '../paperSky.mjs'
+import { bankGrass, meadowGrass, streamRibbon, waterTones } from './streamDressing.mjs'
+import { lakeSurface } from './lakeWater.mjs'
+import { animateBird, makeBird } from './creatureRig'
 import * as T from './kantoTerrain.mjs'
 import type { Island } from '../Island'
 
@@ -48,13 +64,14 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
   const reduced = Boolean(opts.reduced)
   const pal = PALETTES[region.id as keyof typeof PALETTES]
   const L = layoutKanto(baseLayout)
+  const story = storyLayout(L)
   const rng = makeRng(hashSeed('kanto', 'diorama-art'))
   const C = (h: string) => new Color(h)
   const owned: { dispose(): void }[] = []
   const own = <X extends { dispose(): void }>(x: X) => (owned.push(x), x)
   const jit = (c: Color, a: number) => c.clone().offsetHSL((rng() - 0.5) * a * 0.15, (rng() - 0.5) * a * 0.4, (rng() - 0.5) * a)
   const mix = (a: Color, b: Color, u: number) => a.clone().lerp(b, clamp01(u))
-  const lam = (o: Record<string, unknown> = {}) => own(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, emissive: C('#fff1de'), emissiveIntensity: 0.1, ...o }))
+  const lam = (o: Record<string, unknown> = {}) => own(paperMaterial(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, emissive: C('#fff6e6'), emissiveIntensity: FRESH.lift, ...o })))
   const oldKids = [...base.inner.children]
   const group = new Group()
   base.inner.add(group)
@@ -86,9 +103,9 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
         if ((i + j) % 2) tris.push([a, c, b], [b, c, d])
         else tris.push([a, c, d], [a, d, b])
       }
-    const grass = C(pal.grassTop), edge = C(pal.grassEdge), sand = C(pal.sand), yellow = C('#d9e07a')
+    const grass = C(GROUND.grass), edge = C(GROUND.grassEdge), sand = C(GROUND.sand), yellow = C(GROUND.meadow)
     const strata = pal.strata.map(C)
-    const shadow = C('#7a64a8')
+    const shadow = C(FRESH.shadow)
     const geo = own(
       facets(tris, (c, n) => {
         const [x, h, z] = c
@@ -98,11 +115,8 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
         const bank = h < 1.9 && (rv.d < rv.w + 4.5 || T.pondDist(x, z) < T.POND.r + 4.5)
         const lakeRim = h > 12 && T.lakeDist(x, z) < T.LAKE.r + 2.8
         let k: Color
-        if (n[1] < 0.8 || h > 24) {
-          const f = clamp01(h / 52) * (strata.length - 1)
-          const i = Math.min(strata.length - 2, Math.floor(f))
-          k = mix(strata[i], strata[i + 1], f - i)
-          k = mix(k, C('#f2d6a8'), clamp01((h - 30) / 40) * 0.5)
+        if (n[1] < 0.8) {
+          k = C(cliffBand(h))
         } else {
           k = mix(grass, edge, clamp01(0.25 + (h / 20) * 0.5 + (patch(x, z, 0.09) - 0.5) * 0.5))
           k = mix(k, yellow, sm(0.55, 0.85, patch(x + 40, z - 17, 0.06)) * 0.55 * (1 - clamp01(h / 14)))
@@ -114,16 +128,24 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
         const lit = n[0] * SUN[0] + n[1] * SUN[1] + n[2] * SUN[2]
         k = mix(k, shadow, clamp01((0.5 - lit) * 0.7) * 0.42)
         k.offsetHSL(0, 0, lit > 0.82 ? 0.05 : 0)
-        return jit(k, 0.06)
+        return jit(k, 0.022)
       })
     )
     group.add(new Mesh(geo, lam({ emissiveIntensity: 0.08 })))
+    group.add(new Mesh(own(paperStrata((a: number) => T.coastAt(a) * 0.985, T.heightAt)), lam({ emissiveIntensity: 0.04 })))
+    const dry = (x: number, z: number) => T.heightAt(x, z) < 3 || T.riverAt(x, z).d < T.riverAt(x, z).w + 4 || T.pondDist(x, z) < T.POND.r + 4 || T.lakeDist(x, z) < T.LAKE.r + 3
+    group.add(new Mesh(own(paperTerraces((a: number) => T.coastAt(a), T.heightAt, dry, 8)), lam({ emissiveIntensity: 0.04 })))
   }
+
+  let surfaceMat: MeshLambertMaterial = lam() as MeshLambertMaterial
+  let foamPatches: { m: Mesh; ph: number }[] = []
+  const reef = oceanLife({ own, lam, reduced })
 
   // ---- sea tray hugging the coast, coloured by depth: shallow turquoise near the shore, deep blue offshore
   const foamMat = own(new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, side: DoubleSide, depthWrite: false }))
-  const shallow = C('#7fe7e2'), mid = C(pal.water), deep = C(pal.waterDeep)
-  const waterColour = (depth: number) => (depth < 2.4 ? mix(shallow, mid, depth / 2.4) : mix(mid, deep, (depth - 2.4) / 6))
+  const shallow = C('#b4d4bd')
+  const tone = (u: number) => C(waterTone(u))
+  const waterColour = (depth: number) => (depth < 2.4 ? mix(shallow, tone(0), depth / 2.4) : mix(tone(0), tone(0.5), clamp01((depth - 2.4) / 6)))
   {
     const SEG = 128, RW = 40
     const pt = (r: number, s: number) => {
@@ -144,63 +166,47 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
       const e = Math.hypot(c[0], c[2]) / T.coastAt(Math.atan2(c[2], c[0]))
       const off = clamp01((e - 1.0) / 0.35)
       return jit(waterColour(Math.max(depth, off * 6.5)), 0.045)
-    })), lam({ emissive: C(pal.water), emissiveIntensity: 0.34 }))
+    })), lam({ emissive: C(pal.water), emissiveIntensity: 0.5 }))
+    surfaceMat = surface.material as MeshLambertMaterial
     surface.onBeforeRender = () => {}
     group.add(surface)
 
-    // cut-away wall with a translucent underwater aquarium pocket at the bay mouth (ref #28)
-    const bayMin = T.BAY_ANGLE - 0.36
-    const bayMax = T.BAY_ANGLE + 0.36
-    const inBay = (ang: number) => Math.abs(Math.atan2(Math.sin(ang - T.BAY_ANGLE), Math.cos(ang - T.BAY_ANGLE))) < 0.36
-    const wallTris: Tri[] = []
-    const glassTris: Tri[] = []
-    const BAY_DEPTH = 26
-    for (let s = 0; s < SEG; s++) {
-      const a = (s / SEG) * TAU, b = ((s + 1) / SEG) * TAU
-      const midA = (a + b) * 0.5
-      const dA = inBay(midA) ? BAY_DEPTH : SLAB
-      const P = (ang: number, y: number) => [Math.cos(ang) * T.trayAt(ang), y, Math.sin(ang) * T.trayAt(ang)]
-      if (inBay(midA)) glassTris.push([P(a, SEA), P(a, -dA), P(b, SEA)], [P(b, SEA), P(a, -dA), P(b, -dA)])
-      else wallTris.push([P(a, SEA), P(a, -dA), P(b, SEA)], [P(b, SEA), P(a, -dA), P(b, -dA)])
-    }
-    group.add(new Mesh(own(facets(wallTris, (c) => jit(mix(C('#9ef4f6'), deep, clamp01((SEA - c[1]) / SLAB) * 0.9), 0.04))), lam({ emissive: C(pal.water), emissiveIntensity: 0.32 })))
-    if (glassTris.length) {
-      const glassMat = own(new MeshLambertMaterial({
-        vertexColors: true, transparent: true, opacity: 0.64, side: DoubleSide, depthWrite: false,
-        emissive: C('#2cb8c0'), emissiveIntensity: 0.28,
-      }))
-      group.add(new Mesh(own(facets(glassTris, (c) => mix(C('#6be8e2'), C('#186e82'), clamp01((SEA - c[1]) / BAY_DEPTH)))), glassMat))
-    }
-
-    // underwater seabed, swaying kelp & orange fish inside the cutaway bay window (ref #28)
-    const kelpKit = new Kit()
-    const bayR0 = T.coastAt(T.BAY_ANGLE) * 0.96
-    const bayR1 = T.trayAt(T.BAY_ANGLE) * 0.95
-    for (let i = 0; i < 6; i++) {
-      const a = bayMin + 0.1 + (i / 5) * (bayMax - bayMin - 0.2)
-      const r = bayR0 + (bayR1 - bayR0) * (0.35 + (i % 2) * 0.35)
-      const kx = Math.cos(a) * r, kz = Math.sin(a) * r
-      kelpKit.add(blob(0, 0.2, i), '#f5e7be', mat({ p: [kx, -BAY_DEPTH + 1.5, kz], s: [7, 1.4, 7] }), { top: '#fff4d4' })
-      for (let h = 0; h < 4; h++) {
-        kelpKit.add(blob(0, 0.15, h + i), '#32a866', mat({ p: [kx + (h % 2 ? 1.1 : -0.8), -BAY_DEPTH + 4 + h * 3.5, kz], s: [0.9, 2.8, 0.9], r: [0, 0, (h % 2 ? 0.15 : -0.15)] }), { top: '#6fe08c' })
+    // ---- the sea is one block: clear wall all round, one water gradient top to bottom, sandy seabed shelving up to the island
+    // clear wall: smooth per-vertex gradient (no per-face tint, so nothing stripes or flickers); far wall + near wall
+    {
+      const ROWS = 8, pos: number[] = [], col: number[] = [], idx: number[] = []
+      for (let r = 0; r <= ROWS; r++) {
+        const y = SEA + (-OCEAN_D - SEA) * (r / ROWS), k = tone(clamp01((SEA - y) / OCEAN_D))
+        for (let i = 0; i < SEG; i++) { const ang = (i / SEG) * TAU; pos.push(Math.cos(ang) * T.trayAt(ang), y, Math.sin(ang) * T.trayAt(ang)); col.push(k.r, k.g, k.b) }
       }
+      for (let r = 0; r < ROWS; r++) for (let i = 0; i < SEG; i++) { const n = (i + 1) % SEG, p = r * SEG, q = (r + 1) * SEG; idx.push(p + i, q + i, p + n, p + n, q + i, q + n) }
+      const g = own(new BufferGeometry())
+      g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3))
+      g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3))
+      g.setIndex(idx)
+      const wall = (side: Side, opacity: number, order: number) => {
+        const m = new Mesh(g, own(new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity, side, depthWrite: false })))
+        m.renderOrder = order
+        group.add(m)
+      }
+      wall(BackSide, 0.72, 2)
+      wall(FrontSide, 0.34, 4)
     }
-    group.add(new Mesh(own(kelpKit.geometry()), lam({ emissiveIntensity: 0.14 })))
-
-    // tiny swimming orange fish inside the bay window
-    const fishGroup = Array.from({ length: 4 }, (_, i) => {
-      const fk = new Kit()
-      fk.add(blob(0, 0, 1), '#ff7832', mat({ s: [1.4, 0.85, 0.7] }), { top: '#ffb85a' })
-      fk.add(blob(0, 0, 2), '#ff5424', mat({ p: [-1.4, 0, 0], s: [0.75, 0.85, 0.25] }))
-      const fg = new Group()
-      fg.add(new Mesh(own(fk.geometry()), lam({ emissiveIntensity: 0.25 })))
-      const a = T.BAY_ANGLE + (i - 1.5) * 0.14
-      const r = (bayR0 + bayR1) * 0.52
-      fg.position.set(Math.cos(a) * r, -9 - i * 2.5, Math.sin(a) * r)
-      fg.userData = { a, r, baseY: -9 - i * 2.5, phase: i * 1.7 }
-      group.add(fg)
-      return fg
-    })
+    {
+      const RS = 12, SEGB = 96
+      const sand = C(FRESH.sand)
+      const P = (ang: number, rf: number) => [Math.cos(ang) * T.trayAt(ang) * rf, seabedY(rf), Math.sin(ang) * T.trayAt(ang) * rf]
+      const tris: Tri[] = []
+      for (let i = 0; i < SEGB; i++) for (let j = 0; j < RS; j++) {
+        const a0 = (i / SEGB) * TAU, a1 = ((i + 1) / SEGB) * TAU
+        const r0 = 0.86 + (j / RS) * 0.14, r1 = 0.86 + ((j + 1) / RS) * 0.14
+        tris.push([P(a0, r0), P(a0, r1), P(a1, r0)], [P(a1, r0), P(a0, r1), P(a1, r1)])
+      }
+      const closing: Tri[] = []
+      for (let i = 0; i < SEGB; i++) { const a0 = (i / SEGB) * TAU, a1 = ((i + 1) / SEGB) * TAU; closing.push([[0, -3.5, 0], P(a1, 0.86), P(a0, 0.86)]) }
+      group.add(new Mesh(own(facets([...tris, ...closing], (c) => jit(mix(sand, tone(clamp01((SEA - c[1]) / OCEAN_D)), 0.2 + clamp01((-3.5 - c[1]) / OCEAN_D) * 0.3), 0.03))), lam({ emissiveIntensity: 0.2 })))
+    }
+    group.add(reef.root)
 
     // coastal rocks in turquoise water with crisp white foam rings (ref #29)
     const surfKit = new Kit()
@@ -219,79 +225,43 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
     }
     group.add(new Mesh(own(surfKit.geometry()), lam({ emissiveIntensity: 0.1 })))
 
-    // shoreline foam
-    const ribbon: number[] = []
-    const SF = 220
-    for (let s = 0; s < SF; s++) {
-      const p = (i: number, k: number) => {
-        const a = ((i % SF) / SF) * TAU
-        const cr = T.coastAt(a)
-        return [Math.cos(a) * cr * k, SEA + 0.12, Math.sin(a) * cr * k]
-      }
-      const w = 0.03 + 0.012 * Math.sin(s * 0.7)
-      ribbon.push(...p(s, 0.985), ...p(s, 1.02 + w), ...p(s + 1, 0.985), ...p(s + 1, 0.985), ...p(s, 1.02 + w), ...p(s + 1, 1.02 + w))
+    // foam as loose white patches on the water (ref 47), not a ring: each drifts in and out
+    const patches: { m: Mesh; ph: number }[] = []
+    const patchGeo = own(new CircleGeometry(1, 7))
+    for (let i = 0; i < 46; i++) {
+      const ang = (i / 46) * TAU + (rng() - 0.5) * 0.12
+      const r = T.coastAt(ang) * (1.03 + rng() * 0.2)
+      const m = new Mesh(patchGeo, own(new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, depthWrite: false })))
+      m.rotation.x = -Math.PI / 2
+      m.rotation.z = rng() * TAU
+      m.position.set(Math.cos(ang) * r, SEA + 0.13, Math.sin(ang) * r)
+      m.scale.set(1.4 + rng() * 3.4, 0.5 + rng() * 1.1, 1)
+      group.add(m)
+      patches.push({ m, ph: rng() * 6.28 })
     }
-    const fg = own(new BufferGeometry())
-    fg.setAttribute('position', new BufferAttribute(new Float32Array(ribbon), 3))
-    group.add(new Mesh(fg, foamMat))
-    void fishGroup
+    foamPatches = patches
   }
 
-  // ---- rock underside: strata narrowing to a long point with ledges and hanging boulders
-  {
-    const steps = 11, SEG = 72, depth = T.R * 1.45
-    const prof = Array.from({ length: steps }, (_, i) => {
-      const u = i / (steps - 1)
-      return i === 0 ? 1 : Math.max(0.035, (1 - u) ** 1.45 * (1 + (rng() - 0.5) * 0.12))
-    })
-    const ring = (i: number, s: number) => {
-      const a = ((s % SEG) / SEG) * TAU
-      const u = i / (steps - 1)
-      const wob = i === 0 ? 0 : Math.sin(a * 3 + i * 1.9) * 0.08 + Math.sin(a * 7 - i * 2.3) * 0.05
-      const r = T.trayAt(a) * prof[i] * (1 + wob)
-      const y = -SLAB - depth * u ** 1.1 + (i === 0 ? 0 : (rng() - 0.5) * 6)
-      return [Math.cos(a) * r, y, Math.sin(a) * r]
-    }
-    const g = Array.from({ length: steps }, (_, i) => Array.from({ length: SEG }, (_, s) => ring(i, s)))
-    const tris: Tri[] = []
-    for (let i = 0; i < steps - 1; i++)
-      for (let s = 0; s < SEG; s++) {
-        const a = g[i][s], b = g[i][(s + 1) % SEG], c = g[i + 1][s], d = g[i + 1][(s + 1) % SEG]
-        tris.push([a, c, b], [b, c, d])
-      }
-    const apex = [0, -SLAB - depth - 26, 0]
-    for (let s = 0; s < SEG; s++) tris.push([g[steps - 1][s], apex, g[steps - 1][(s + 1) % SEG]])
-    const bands = pal.strata.map(C)
-    const rockShadow = C('#6b4a6e')
-    group.add(new Mesh(own(facets(tris, (c, n) => {
-      const u = clamp01((-c[1] - SLAB) / (depth + 26))
-      const f = u * (bands.length - 1)
-      const i = Math.min(bands.length - 2, Math.floor(f))
-      let k = mix(bands[i], bands[i + 1], sm(0.3, 0.7, f - i))
-      const lit = n[0] * SUN[0] + n[1] * SUN[1] + n[2] * SUN[2]
-      k = mix(k, rockShadow, clamp01(0.55 - lit) * 0.7)
-      return jit(k, 0.11)
-    })), lam({ emissiveIntensity: 0.05 })))
-    const k = new Kit()
-    for (let i = 0; i < 14; i++) {
-      const a = rng() * TAU
-      const u = 0.1 + rng() * 0.55
-      const r = T.trayAt(a) * (1 - u) ** 1.45 * 0.98
-      k.add(blob(0, 0.35, i), bands[Math.min(3, Math.floor(u * 4))], mat({ p: [Math.cos(a) * r, -SLAB - depth * u ** 1.1, Math.sin(a) * r], s: [5 + rng() * 9, 4 + rng() * 6, 5 + rng() * 9], r: [rng(), rng() * 3, 0] }), { top: '#e8c9a8', tint: 0.1 })
-    }
-    group.add(new Mesh(own(k.geometry()), lam({ emissiveIntensity: 0.05 })))
-  }
+  const tones = waterTones(pal.water, pal.waterDeep, '#f5f0d9')
 
   // ---- lake on the plateau, with the waterfall that spills into the river
   {
-    const lake = new Mesh(own(new CircleGeometry(T.LAKE.r * 0.99, 40)), own(new MeshBasicMaterial({ color: '#69d6e8' })))
-    lake.rotation.x = -Math.PI / 2
+    const lakeMaterial = own(new MeshBasicMaterial({ vertexColors: true }))
+    lakeMaterial.onBeforeCompile = (shader) => {
+      shader.uniforms.uLakeTime = timeU
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vLake;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLake = position.xz;')
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vLake; uniform float uLakeTime;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          float wave = sin(vLake.y*.8-uLakeTime*.6+sin(vLake.x*.45)*1.3);
+          float strokes = (1.-smoothstep(.035,.12,abs(wave))) * smoothstep(.65,.9,sin(vLake.x*.9+vLake.y*.2));
+          float inside = 1.-smoothstep(20.,23.5,length(vLake));
+          diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.86,.89,.76),strokes*inside*.3);`)
+    }
+    lakeMaterial.customProgramCacheKey = () => 'painted-lake-v1'
+    const lake = new Mesh(own(lakeSurface(T.LAKE.r * 0.99, pal.water, pal.waterDeep)), lakeMaterial)
     lake.position.set(T.LAKE.x, T.LAKE.y - 0.45, T.LAKE.z)
     group.add(lake)
-    const lakeDeep = new Mesh(own(new CircleGeometry(T.LAKE.r * 0.55, 32)), own(new MeshBasicMaterial({ color: '#3fb6dc', transparent: true, opacity: 0.8 })))
-    lakeDeep.rotation.x = -Math.PI / 2
-    lakeDeep.position.set(T.LAKE.x, T.LAKE.y - 0.4, T.LAKE.z)
-    group.add(lakeDeep)
     const mk = (segments: number[][], w: number) => {
       const pos: number[] = [], uv: number[] = []
       const n = segments.length
@@ -313,18 +283,20 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
       return g
     }
     const fallMat = own(new ShaderMaterial({
-      uniforms: { uTime: timeU },
+      uniforms: { uTime: timeU, uFall: { value: C(tones.fall) }, uFoam: { value: C(tones.foam) } },
       transparent: true,
       side: DoubleSide,
       depthWrite: false,
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: `varying vec2 vUv; uniform float uTime;
+      fragmentShader: `varying vec2 vUv; uniform float uTime; uniform vec3 uFall, uFoam;
       void main(){
         float edge = smoothstep(0., .22, vUv.x) * smoothstep(1., .78, vUv.x);
         float s = fract(vUv.y * 5. - uTime * 1.4 + sin(vUv.x * 9.) * .1);
         float streak = smoothstep(.55, 1., sin(vUv.x * 22. + vUv.y * 6. - uTime * 3.) * .5 + .5);
-        vec3 c = mix(vec3(.55, .88, 1.), vec3(1.), max(s * .6, streak * .7));
+        vec3 c = mix(uFall, uFoam, max(s * .28, streak * .4));
         gl_FragColor = vec4(c, edge * .92);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
     }))
     const A = T.FALL.a, B = T.FALL.b
@@ -336,10 +308,48 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
     group.add(new Mesh(mk(pts, T.FALL.w * 0.85), fallMat))
   }
 
+  const streamMat = own(new ShaderMaterial({
+    uniforms: { uTime: timeU, uWater: { value: C(tones.river) }, uFall: { value: C(tones.fall) }, uFoam: { value: C(tones.foam) } },
+    side: DoubleSide, transparent: true, depthWrite: false,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    fragmentShader: `varying vec2 vUv; uniform float uTime; uniform vec3 uWater,uFall,uFoam;
+      void main(){
+        float crossWater = abs(vUv.x-.5)*2.;
+        float wave = sin(vUv.y*.38-uTime*.8+sin(vUv.x*19.+vUv.y*.07)*.7);
+        float broken = smoothstep(-.2,.5,sin(vUv.x*27.+sin(vUv.y*.31)*2.));
+        float line = (1.-smoothstep(.04,.16,abs(wave)))*broken;
+        float shore = smoothstep(.82,.96,crossWater)*(.5+.5*sin(vUv.y*1.1-uTime*.65));
+        float edge = 1.-smoothstep(.72,.99,crossWater);
+        float mouth = 1.-smoothstep(145.,178.,vUv.y);
+        vec3 colour = mix(uWater, uWater*1.18, .5+.5*sin(vUv.y*.08+vUv.x*7.));
+        colour = mix(uFall, colour, smoothstep(0.,48.,vUv.y)); // plunge pool: same tone as the fall, deepening downstream
+        float pool = (1.-smoothstep(0.,30.,vUv.y))*smoothstep(.2,.8,sin(vUv.x*23.+uTime*.9));
+        gl_FragColor=vec4(mix(colour,uFoam,clamp(line*.55+shore*.5+pool*.35,0.,1.)),edge*mouth*.85);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }))
+  group.add(new Mesh(own(streamRibbon()), streamMat))
+
   // ---- everything standing on the land, in one lit mesh + soft contact shadows
   const kit = new Kit()
   const shade = new Kit()
   const ctx: Ctx = { kit, shade }
+  const paperGrassBlade = own(new BufferGeometry())
+  paperGrassBlade.setAttribute('position', new BufferAttribute(new Float32Array([-0.5,0,0, 0,1,0.18, 0,0,0.2, 0,0,0.2, 0,1,0.18, 0.5,0,0]), 3))
+  paperGrassBlade.computeVertexNormals()
+  for (const g of [...bankGrass(L, story), ...meadowGrass(L, story)]) {
+    for (let blade = 0; blade < g.blades; blade++) kit.add(
+      // Folded paper blades stay in the existing static batch, with no added draw calls.
+      paperGrassBlade, ['#91b550', '#b8ce70', '#739b4e'][blade % 3],
+      mat({ p: [g.x + (blade - (g.blades - 1) / 2) * 0.25, g.y + 0.05, g.z], s: [0.4, g.height * (0.8 + (blade % 3) * 0.15), 0.4], r: [0, g.turn + blade * 2.4, (blade - (g.blades - 1) / 2) * 0.17] }), { tint: 0.025 }
+    )
+  }
+  storyPaths(kit, story.paths)
+  beachProps(ctx, beachSites(L, story))
+  storyProps(kit, story.scenes)
+  const calm = calmProps(L, story)
+  L.trees = calm.trees as typeof L.trees; L.rocks = calm.rocks; L.flowers = calm.flowers; L.spires = calm.spires
   L.trees.palm.forEach((t: any) => palm(ctx, t.x, t.y, t.z, t.s, t.turn))
   L.trees.acacia.forEach((t: any, i: number) => acacia(ctx, t.x, t.y, t.z, t.s, t.turn, i))
   L.trees.pine.forEach((t: any, i: number) => pine(ctx, t.x, t.y, t.z, t.s, i))
@@ -349,7 +359,7 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
   L.spires.forEach((r: any) => spire(ctx, r.x, r.y, r.z, r.s, r.turn))
   const petals = ['#ffd24a', '#ff8fb4', '#ffffff', '#b99cff']
   L.flowers.forEach((f: any, i: number) => kit.add(blob(0, 0.1, i), petals[i % 4], mat({ p: [f.x, f.y + 0.7, f.z], s: 0.7 })))
-  L.houses.forEach((h: any) => house(ctx, h.kind, h.x, T.groundAt(h.x, h.z), h.z, h.turn, h.s))
+  L.houses.forEach((h: any, i: number) => house(ctx, h.kind, h.x, T.groundAt(h.x, h.z), h.z, h.turn, h.s, i))
   lighthouse(ctx, L.landmark.x, T.groundAt(L.landmark.x, L.landmark.z), L.landmark.z, 1.05)
   pavilion(ctx, L.pavilion.x, T.groundAt(L.pavilion.x, L.pavilion.z), L.pavilion.z)
   stairs(ctx, { ...L.stairs.from, y: T.groundAt(L.stairs.from.x, L.stairs.from.z) }, { ...L.stairs.to, y: T.groundAt(L.stairs.to.x, L.stairs.to.z) - 0.6 })
@@ -389,25 +399,40 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
     g.position.set(bay.x + Math.cos(t * 0.05) * 14, SEA + 0.6 + Math.sin(t * 1.2) * 0.3, bay.z + Math.sin(t * 0.05) * 10)
     g.rotation.y = -t * 0.05 + 1.6
   })
-  const birds = Array.from({ length: 5 }, (_, i) => {
-    const k = new Kit()
-    k.add(blob(0, 0, 1), '#fffdf4', mat({ s: [1.4, 0.7, 2.2] }))
-    k.add(blob(0, 0, 2), '#fffdf4', mat({ p: [-3, 0, 0], s: [3, 0.18, 1.1], r: [0, 0, 0.3] }))
-    k.add(blob(0, 0, 3), '#fffdf4', mat({ p: [3, 0, 0], s: [3, 0.18, 1.1], r: [0, 0, -0.3] }))
-    const g = new Group()
-    g.add(new Mesh(own(k.geometry()), lam({ emissiveIntensity: 0.3 })))
+  const birdEnv = { own, mat: () => lam({ emissiveIntensity: 0.3 }) as Material }
+  const birds = Array.from({ length: 6 }, (_, i) => {
+    const g = makeBird(birdEnv)
+    g.scale.setScalar(5.5 + (i % 3) * 0.8)
     group.add(g)
-    return { g, a: (i / 5) * TAU, r: 80 + i * 18 }
+    return { g, a: (i / 6) * TAU + (i % 2) * 0.35, r: 80 + (i % 4) * 22, h: 44 + (i % 3) * 9, w: 0.1 + (i % 3) * 0.018, ph: i * 1.9 }
   })
-  const clouds = Array.from({ length: 7 }, (_, i) => {
-    const k = new Kit()
-    const n = 3 + (i % 3)
-    for (let p = 0; p < n; p++) k.add(ball(10, 7), '#ffffff', mat({ p: [(p - n / 2) * 14, (p % 2) * 3, (p % 3) * 4], s: [12 + (p % 2) * 5, 8 + (p % 3) * 2, 10] }), { top: '#ffffff', tint: 0.02 })
+  const cloudCard = own(paperCloud())
+  const cloudEdges = own(new EdgesGeometry(cloudCard, 28))
+  const cloudLine = own(new LineBasicMaterial({ color: '#d5c5a6', transparent: true, opacity: 0.52 }))
+  const cloudWhite = own(new MeshBasicMaterial({ color: PAPER_SKY.cloud, side: DoubleSide }))
+  const cloudShade = own(new MeshBasicMaterial({ color: PAPER_SKY.cloudShade, side: DoubleSide }))
+  const clouds = Array.from({ length: 11 }, (_, i) => {
     const g = new Group()
-    g.add(new Mesh(own(k.geometry()), lam({ emissive: C('#ffffff'), emissiveIntensity: 0.55 })))
+    const front = new Mesh(cloudCard, cloudWhite)
+    front.add(new LineSegments(cloudEdges, cloudLine))
+    const mid = new Mesh(cloudCard, cloudShade)
+    mid.position.set(0.24, -0.08, -0.22); mid.scale.set(0.94, 0.9, 0.9)
+    const back = new Mesh(cloudCard, cloudWhite)
+    back.position.set(-0.26, -0.14, -0.44); back.scale.set(0.84, 0.82, 0.85)
+    g.add(front, mid, back)
+    g.scale.setScalar(16 + (i % 3) * 5)
     group.add(g)
-    return { g, a: (i / 7) * TAU + 0.4, r: T.R * (1.05 + (i % 3) * 0.28), y: -34 - (i % 4) * 11 + (i === 3 ? 90 : 0), sp: 0.01 + i * 0.002 }
+    return { g, a: (i / 11) * TAU + 0.4, r: T.R * (1.05 + (i % 3) * 0.28), y: -34 - (i % 4) * 11 + (i === 3 ? 90 : 0), sp: 0.01 + i * 0.002 }
   })
+
+  // ---- weather (sun / rain / snow, cross-fading), lights that come on in the dark, a turning lighthouse beam
+  const kU = { value: 1 }, klU = { value: 1 }
+  const wx = { sun: { value: 0 }, rain: { value: 0 }, snow: { value: 0 } }
+  const wxSeed = hashSeed('kanto', 'weather-cycle') % 1000
+  const wxGroups = (['rain', 'snow'] as const).map((k) => createWeather([k], { T: T.R * 1.24, time: timeU, amt: wx[k], k: kU, kl: klU, lm: new Group(), seed: hashSeed('kanto', k) }))
+  for (const w of wxGroups) group.add(w.group)
+  const lights = nightLights({ own, lam, L, reduced })
+  group.add(lights.root)
 
   const hideOld = () => { for (const k of oldKids) k.visible = false }
   hideOld()
@@ -429,17 +454,31 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
       hideOld()
       const animT = reduced ? 0 : t
       timeU.value = animT
+      kU.value = base.root.scale.x
+      klU.value = base.root.scale.x * 1.9 * 1.15
+      // QA hook: window.__kantoWx = { sun, rain, snow, dark } pins the weather for screenshots
+      const w = (globalThis as any).__kantoWx ?? weatherAt(t, wxSeed, reduced)
+      wx.rain.value = w.rain * focus; wx.snow.value = w.snow * focus
+      for (const g of wxGroups) { g.group.visible = focus > 0.03; g.update(dt, animT) }
+      lights.set(w.dark * focus, animT)
+      reef.update(animT)
+      const wave = reduced ? 0 : Math.sin(t * 0.9)
+      surfaceMat.emissiveIntensity = 0.5 + wave * 0.06
+      for (const f of foamPatches) { const k = reduced ? 0.75 : 0.55 + 0.4 * Math.sin(t * 0.8 + f.ph); (f.m.material as MeshBasicMaterial).opacity = k; f.m.scale.x *= 1 + (reduced ? 0 : Math.sin(t * 0.8 + f.ph) * 0.0006) }
       foamMat.opacity = 0.66 + (reduced ? 0.12 : Math.sin(t * 1.5) * 0.2)
       for (const l of live) l.f(animT, dt)
       for (const b of birds) {
-        const a = b.a + animT * 0.12
-        b.g.position.set(Math.cos(a) * b.r, 46 + (reduced ? 0 : Math.sin(t * 0.8 + b.a) * 5), Math.sin(a) * b.r)
-        b.g.rotation.y = -a
-        b.g.scale.y = reduced ? 1 : 1 + Math.sin(t * 9 + b.a) * 0.5
+        const a = b.a + animT * b.w
+        // heading is the circle's tangent; the inside wing dips into the turn; altitude drifts in slow thermals
+        b.g.position.set(Math.cos(a) * b.r, b.h + (reduced ? 0 : Math.sin(t * 0.3 + b.ph) * 6), Math.sin(a) * b.r)
+        b.g.rotation.set(0.28, -(a + Math.PI / 2), 0, 'YXZ')
+        const pose = animateBird(b.g, reduced ? 0 : t, b.ph)
+        b.g.position.y += pose.bob * 5
       }
       for (const c of clouds) {
         const a = c.a + animT * c.sp
         c.g.position.set(Math.cos(a) * c.r, c.y, Math.sin(a) * c.r)
+        c.g.visible = c.g.position.z < -T.R * 0.3 // never drift in front of the island
       }
     },
     dispose() {

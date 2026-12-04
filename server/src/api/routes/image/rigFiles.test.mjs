@@ -14,6 +14,7 @@ test('the rig files the server hands out', () => {
   assert.equal(rigFileType('flow-lo.webp'), 'image/webp')
   assert.equal(rigFileType('amber.webp'), 'image/webp')
   assert.equal(rigFileType('eye.png'), 'image/png')
+  assert.equal(rigFileType('region.png'), 'image/png')
 })
 
 test('anything else is not a rig file', () => {

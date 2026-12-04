@@ -1,5 +1,6 @@
 // Kanto diorama layout (pure): towns, habitats, landmark spots and every prop, placed on the new terrain.
 import { hashSeed, makeRng } from '../../rng.mjs'
+import { characterZones } from './clearance.mjs'
 import { LAKE, PLATEAU, POND, R, RIVER, coastAt, groundAt, heightAt, inside, lakeDist, pondDist, riverAt, slopeAt, trayAt, walkable } from './kantoTerrain.mjs'
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
@@ -73,6 +74,7 @@ export function layoutKanto(base) {
   const landmark = { kind: 'lighthouse', x: lx, z: lz }
 
   // houses: each town gets two or three, facing the middle of the village
+  const stages = characterZones({ towns, zones }).filter((z) => z.kind !== 'town')
   const KINDS = ['manor', 'thatch', 'tudor']
   const houses = []
   towns.forEach((t, i) => {
@@ -83,7 +85,7 @@ export function layoutKanto(base) {
         const a = rng() * TAU
         const d = 7 + rng() * 6
         const c = { x: t.x + Math.cos(a) * d, z: t.z + Math.sin(a) * d }
-        if (lowland(c.x, c.z) && riverClear(c.x, c.z, 8) && houses.every((o) => dist(o, c) > 11)) p = c
+        if (lowland(c.x, c.z) && riverClear(c.x, c.z, 8) && houses.every((o) => dist(o, c) > 11) && stages.every((z) => dist(z, c) > z.r * 0.6 + 6)) p = c
       }
       if (p) houses.push({ ...p, kind: KINDS[(i + h) % 3], turn: Math.atan2(t.x - p.x, t.z - p.z) + (rng() - 0.5) * 0.5, s: 0.9 + rng() * 0.25 })
     }

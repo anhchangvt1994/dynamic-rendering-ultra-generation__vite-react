@@ -4,7 +4,7 @@
  * builds it rig.json answers 202, and we ask again.
  */
 /** keep equal to RIG_VERSION in tools/image-build/rig/build.ts */
-export const RIG_VERSION = 10
+export const RIG_VERSION = 11
 
 export type Lab = [number, number, number]
 
@@ -36,6 +36,8 @@ export type Rig = {
   flow: ImageBitmap
   flowLow: ImageBitmap
   eye: ImageBitmap
+  /** per-frame colour-region weights (RGB), laid out like the eye atlas */
+  region: ImageBitmap
 }
 
 /** a rig built by an older tool (other files, other layout) is not ours to read */
@@ -81,7 +83,7 @@ async function fetchRig(speciesId: number): Promise<Rig | null> {
       if (!res.ok) return null
       const json = (await res.json()) as RigJson
       if (!isCurrentRig(json)) return null
-      const [sheets, flow, flowLow, eye] = await Promise.all([
+      const [sheets, flow, flowLow, eye, region] = await Promise.all([
         Promise.all(
           Array.from({ length: json.sheet.pages }, (_, i) =>
             bitmap(`${base}/sheet-${i}.webp${v}`)
@@ -90,8 +92,9 @@ async function fetchRig(speciesId: number): Promise<Rig | null> {
         bitmap(`${base}/flow.webp${v}`),
         bitmap(`${base}/flow-lo.webp${v}`),
         bitmap(`${base}/eye.png${v}`),
+        bitmap(`${base}/region.png${v}`),
       ])
-      const rig = { json, sheets, flow, flowLow, eye }
+      const rig = { json, sheets, flow, flowLow, eye, region }
       loaded.set(speciesId, rig)
       return rig
     }

@@ -1,5 +1,31 @@
-import { Matrix4, Quaternion, Vector3 } from 'three'
+import { IcosahedronGeometry, Matrix4, Quaternion, Vector3 } from 'three'
+import { HOUSE_TONES } from './artBible.mjs'
+import { roofTiles } from './roofTiles.mjs'
+import { paperArch, paperCanopy, paperPleatedCone, paperPleatedRim, paperScallopDisc } from './paper.mjs'
 import { Kit, ball, blob, box, cone, cyl, disc, frond, gable, mat, tri, within } from './kit'
+
+const canopy = paperCanopy()
+const archDoor = paperArch(1, 2.15, 1)
+// ported from dao-giay: origami spruce tiers, icosahedron puffs and scalloped die-cut rosettes
+const PINE = ['#3d7a58', '#4b8d63', '#2f6549'], PINE_LIGHT = ['#599a70', '#67aa79', '#458360']
+const OAK = ['#7eb842', '#96ca52', '#649c38'], BLOSSOM = ['#f7a5be', '#fcc3d4', '#f08ba9']
+const CREAM = '#faf2e2', OAK_RIM = '#e6efd3', BLOSSOM_RIM = '#fff3ec'
+const tiers = [[0.66, 0.98, 7, 0.9], [0.52, 0.86, 7, 1.44], [0.37, 0.72, 6, 1.92]].map(([r, h, n, y]) => ({ cone: paperPleatedCone(r, h, n), rim: paperPleatedRim(r, h, n, 0.05), y }))
+const puff = new IcosahedronGeometry(0.53, 1), rosette = paperScallopDisc(0.5, 7, 0.14), rosetteRim = paperScallopDisc(0.555, 7, 0.085)
+const PUFFS = [[0, 1.28, 0, 1.06, 0.94, 1.04], [0.42, 1.1, 0.22, 0.82, 0.76, 0.8], [-0.4, 1.12, 0.18, 0.8, 0.74, 0.78], [0.14, 1.08, -0.4, 0.82, 0.76, 0.8], [-0.24, 1.14, -0.32, 0.78, 0.72, 0.76], [0.15, 1.58, 0.08, 0.74, 0.68, 0.72], [-0.16, 1.54, -0.12, 0.68, 0.62, 0.68]]
+const CARDS = [[0, 1.32, 0.34, -0.34, 0, 0.06, 0.92], [0.34, 1.24, -0.1, -0.32, 1.22, -0.06, 0.84], [-0.34, 1.25, -0.12, -0.32, -1.22, 0.08, 0.84], [0, 1.3, -0.34, -0.34, Math.PI, -0.05, 0.88], [0.02, 1.66, 0.02, Math.PI * 0.48, 0.35, 0, 0.84]]
+/** One broadleaf tree: trunk, seven puffs, five scalloped card rosettes with cream rims. */
+function broadleaf(c: Ctx, x: number, y: number, z: number, K: number, turn: number, i: number, pal: string[], rim: string) {
+  shadow(c, x, y, z, 1.2 * K)
+  c.kit.add(cyl(0.085, 0.145, 0.76, 6), '#7d5539', mat({ p: [x, y + 0.44 * K, z], s: [1.08 * K, 1.24 * K, 1.08 * K] }))
+  const col = (k: number) => pal[(i + k) % pal.length]
+  PUFFS.forEach(([px, py, pz, sx, sy, sz], k) => c.kit.add(puff, [col(0), col(1), col(2)][k % 3], mat({ p: [x + px * K, y + py * K, z + pz * K], s: [sx * K, sy * K, sz * K], r: [k * 0.9, turn + k * 1.3, k * 0.5] }), { tint: 0.03 }))
+  CARDS.forEach(([cx, cy, cz, rx, ry, rz, sc], k) => {
+    const m = (o: number) => mat({ p: [x + (cx + o * Math.sin(ry) * 0.036) * K, y + (cy + o * 0.02) * K, z + (cz + o * Math.cos(ry) * 0.036) * K], s: [sc * K, sc * K, K], r: [rx, ry + turn, rz] })
+    c.kit.add(rosetteRim, rim, m(0), { tint: 0.01 })
+    c.kit.add(rosette, col(k % 2 ? 1 : 0), m(1), { tint: 0.03 })
+  })
+}
 
 export type Ctx = { kit: Kit; shade: Kit }
 const TAU = Math.PI * 2
@@ -17,8 +43,8 @@ export function bar(k: Kit, a: number[], b: number[], r0: number, r1: number, co
 }
 const shadow = (c: Ctx, x: number, y: number, z: number, rx: number, rz = rx, a = 0.5) => c.shade.add(disc(), '#2b2a58', mat({ p: [x + rx * 0.3, y + 0.16, z - rz * 0.18], s: [rx, 1, rz * (0.8 + a * 0.2)], r: [-Math.PI / 2, 0, 0] }))
 
-const RUST = ['#c4472f', '#e6862b', '#d9b43d', '#b8392e']
-const GREEN = ['#4fb868', '#79cf6e', '#37a064', '#2d9a8a']
+const RUST = ['#fb8d9e', '#f6ba63', '#d998d9', '#68ccba']
+const GREEN = ['#77a85a', '#a3c778', '#689b64', '#569578']
 
 export function palm(c: Ctx, x: number, y: number, z: number, s: number, turn: number) {
   shadow(c, x, y, z, 6 * s)
@@ -30,53 +56,44 @@ export function palm(c: Ctx, x: number, y: number, z: number, s: number, turn: n
     p = [x + Math.sin(turn) * lean * 6.5 * t * t * s, y + 3.3 * i * s, z + Math.cos(turn) * lean * 6.5 * t * t * s]
     pts.push(p)
   }
-  for (let i = 0; i < 4; i++) bar(c.kit, pts[i], pts[i + 1], (1.05 - i * 0.1) * s, (0.95 - i * 0.1) * s, i % 2 ? '#8a5a3a' : '#9d6a44')
+  for (let i = 0; i < 4; i++) bar(c.kit, pts[i], pts[i + 1], (1.05 - i * 0.1) * s, (0.95 - i * 0.1) * s, i % 2 ? '#e0866a' : '#c06a4e')
   const top = pts[4]
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * TAU + turn
-    c.kit.add(frond(8.2 * s, 0.7), '#4fb53c', mat({ p: [top[0], top[1] + 0.3, top[2]], r: [-0.28 + (i % 2) * 0.35, a, 0] }), { top: '#93e55f', tint: 0.07 })
+    c.kit.add(frond(9.4 * s, 1.15), i % 2 ? '#2fc24a' : '#49d65a', mat({ p: [top[0], top[1] + 0.3, top[2]], r: [-0.34 + (i % 2) * 0.4, a, 0] }), { top: '#a6f070', tint: 0.04 })
   }
   c.kit.add(blob(0, 0.1, 3), '#6b4a2e', mat({ p: [top[0], top[1] - 0.4, top[2]], s: 1.1 * s }))
 }
 
 export function acacia(c: Ctx, x: number, y: number, z: number, s: number, turn: number, i: number) {
-  shadow(c, x, y, z, 9 * s)
-  const col = RUST[i % RUST.length]
-  const top = [x + Math.sin(turn) * 1.4 * s, y + 9.2 * s, z + Math.cos(turn) * 1.4 * s]
-  bar(c.kit, [x, y, z], [x + Math.sin(turn) * 0.6 * s, y + 5 * s, z + Math.cos(turn) * 0.6 * s], 0.85 * s, 0.7 * s, '#6e4a35')
-  bar(c.kit, [x + Math.sin(turn) * 0.6 * s, y + 5 * s, z + Math.cos(turn) * 0.6 * s], top, 0.7 * s, 0.5 * s, '#7a533a')
-  bar(c.kit, [x + Math.sin(turn) * 0.6 * s, y + 5 * s, z + Math.cos(turn) * 0.6 * s], [top[0] + 3.5 * s, top[1] + 0.6 * s, top[2] - 1 * s], 0.5 * s, 0.35 * s, '#7a533a')
-  c.kit.add(blob(1, 0.16, 5), col, mat({ p: [top[0], top[1] + 1.4 * s, top[2]], s: [8.6 * s, 2.6 * s, 8.2 * s], r: [0, turn, 0] }), { top: '#f6d68a', tint: 0.08 })
-  c.kit.add(blob(1, 0.2, 6), col, mat({ p: [top[0] + 3.6 * s, top[1] + 1 * s, top[2] - 1 * s], s: [4.6 * s, 1.9 * s, 4.4 * s] }), { top: '#f6d68a', tint: 0.08 })
-  c.kit.add(blob(1, 0.2, 7), col, mat({ p: [top[0] - 2.8 * s, top[1] + 2.3 * s, top[2] + 1.4 * s], s: [4.2 * s, 1.7 * s, 4 * s] }), { top: '#f6d68a', tint: 0.08 })
+  broadleaf(c, x, y, z, 6.4 * s, turn, i, BLOSSOM, BLOSSOM_RIM)
 }
 
 export function pine(c: Ctx, x: number, y: number, z: number, s: number, i: number) {
-  shadow(c, x, y, z, 4.2 * s)
-  c.kit.add(cyl(0.6, 0.8, 3, 5), '#6e4a35', mat({ p: [x, y + 1.5 * s, z], s }))
-  const col = ['#2f9468', '#3fa575', '#27876a'][i % 3]
-  for (let k = 0; k < 4; k++) c.kit.add(cone(7), col, mat({ p: [x, y + (4.2 + k * 3.7) * s, z], s: [(5.2 - k * 1.05) * s, 5.4 * s, (5.2 - k * 1.05) * s], r: [0, k, 0] }), { top: '#74d49a', tint: 0.06 })
+  const K = 7.4 * s
+  shadow(c, x, y, z, 0.7 * K)
+  c.kit.add(cyl(0.085, 0.145, 0.76, 6), '#7d5539', mat({ p: [x, y + 0.34 * K, z], s: K }))
+  tiers.forEach((t, k) => {
+    const at = mat({ p: [x, y + t.y * K, z], s: K, r: [0, k * 0.45, 0] })
+    c.kit.add(t.rim, CREAM, at, { tint: 0.01 })
+    c.kit.add(t.cone, (k % 2 ? PINE_LIGHT : PINE)[i % 3], at, { tint: 0.03 })
+  })
 }
 
 export function round(c: Ctx, x: number, y: number, z: number, s: number, turn: number, i: number) {
-  shadow(c, x, y, z, 6 * s)
-  c.kit.add(cyl(0.7, 0.95, 5.4, 5), '#7a5238', mat({ p: [x, y + 2.7 * s, z], s }))
-  const col = GREEN[i % GREEN.length]
-  c.kit.add(blob(1, 0.18, i), col, mat({ p: [x, y + 8 * s, z], s: [4.6 * s, 4 * s, 4.6 * s], r: [0, turn, 0] }), { top: '#b6f08a', tint: 0.08 })
-  c.kit.add(blob(1, 0.2, i + 3), col, mat({ p: [x + 2.7 * s, y + 6.8 * s, z + 1.2 * s], s: [3 * s, 2.7 * s, 3 * s] }), { top: '#b6f08a', tint: 0.08 })
-  c.kit.add(blob(1, 0.2, i + 7), col, mat({ p: [x - 2.2 * s, y + 10.2 * s, z - 1 * s], s: [3 * s, 2.7 * s, 3 * s] }), { top: '#c8f59a', tint: 0.08 })
+  broadleaf(c, x, y, z, 6.4 * s, turn, i, OAK, OAK_RIM)
 }
 
 export function bush(c: Ctx, x: number, y: number, z: number, s: number, i: number) {
   shadow(c, x, y, z, 3 * s)
   const col = GREEN[(i + 1) % GREEN.length]
-  c.kit.add(blob(1, 0.2, i), col, mat({ p: [x, y + 1.4 * s, z], s: [2.6 * s, 1.9 * s, 2.4 * s] }), { top: '#b6f08a' })
-  c.kit.add(blob(1, 0.2, i + 2), col, mat({ p: [x + 1.8 * s, y + 1 * s, z + 0.6 * s], s: [1.8 * s, 1.4 * s, 1.7 * s] }), { top: '#b6f08a' })
+  c.kit.add(canopy, col, mat({ p: [x, y + 1.4 * s, z], s: [2.6 * s, 1.9 * s, 2.4 * s] }), { tint: 0.025 })
+  c.kit.add(canopy, col, mat({ p: [x + 1.8 * s, y + s, z + 0.6 * s], s: [1.8 * s, 1.4 * s, 1.7 * s], r: [0, 0.7, 0.1] }), { tint: 0.025 })
 }
 
 export function boulder(c: Ctx, x: number, y: number, z: number, s: number, turn: number, i: number) {
   shadow(c, x, y, z, 3.4 * s)
-  c.kit.add(blob(0, 0.3, i), i % 2 ? '#b9916d' : '#a48564', mat({ p: [x, y + 1 * s, z], s: [3.3 * s, 2.3 * s, 2.9 * s], r: [0.2, turn, 0.1] }), { top: '#ead6b8', tint: 0.09 })
+  c.kit.add(blob(0, 0.3, i), i % 2 ? '#e08a5a' : '#cf7648', mat({ p: [x, y + 1 * s, z], s: [3.6 * s, 2.5 * s, 3.1 * s], r: [0.2, turn, 0.1] }), { top: '#f5b88a', tint: 0.05 })
 }
 
 export function spire(c: Ctx, x: number, y: number, z: number, s: number, turn: number) {
@@ -87,8 +104,10 @@ export function spire(c: Ctx, x: number, y: number, z: number, s: number, turn: 
   c.kit.add(blob(0, 0.3, 4), '#b88060', mat({ p: [x - 4 * s, y + 1.4 * s, z - 2 * s], s: [4 * s, 2.6 * s, 3.4 * s] }), { top: '#e4c8a6' })
 }
 
-const WIN = '#9fdcf2'
-const FRAME = '#fff8ec'
+const WIN = '#6286a6' // dao-giay leadlight glass
+const FRAME = '#634231' // dao-giay oak window frame
+const PLASTER = '#ebd6b4'
+const STONE = ['#75675a', '#9c8c77', '#827463']
 function window_(c: Ctx, m: Matrix4, x: number, y: number, z: number, w: number, h: number) {
   c.kit.add(box(), FRAME, within(m, { p: [x, y, z + 0.05], s: [w + 0.5, h + 0.5, 0.35] }), { tint: 0 })
   c.kit.add(box(), WIN, within(m, { p: [x, y, z + 0.25], s: [w, h, 0.3] }), { top: '#d9f4ff', tint: 0.02 })
@@ -102,44 +121,106 @@ function chimney(c: Ctx, m: Matrix4, x: number, y: number, z: number) {
   c.kit.add(box(), '#5a3a2e', within(m, { p: [x, y + 2.3, z], s: [2, 0.5, 2] }))
 }
 
-export function house(c: Ctx, kind: string, x: number, y: number, z: number, turn: number, s: number) {
+/** Framed door with a stone step and a small lamp (refs 45-47): the door always faces the path. */
+function framedDoor(c: Ctx, m: Matrix4, x: number, z: number, trim: string, h = 4) {
+  c.kit.add(box(), trim, within(m, { p: [x, h / 2 + 0.2, z + 0.05], s: [3.4, h + 0.5, 0.45] }), { tint: 0.02 })
+  c.kit.add(archDoor, '#79503a', within(m, { p: [x, 0.1, z + 0.28], s: [2.4, h / 2.15, 0.4] }), { top: '#9a6a48', tint: 0.03 })
+  c.kit.add(ball(5, 4), '#ffd56a', within(m, { p: [x + 0.8, h / 2, z + 0.6], s: 0.22 }))
+  for (let i = 0; i < 2; i++) c.kit.add(box(), '#efe6d6', within(m, { p: [x, 0.25 + i * 0.35, z + 1.2 + (1 - i) * 0.9], s: [3.6 - i * 0.6, 0.5, 1.6 - i * 0.2] }), { top: '#ffffff', tint: 0.02 })
+}
+function roundWindow(c: Ctx, m: Matrix4, x: number, y: number, z: number, trim: string) {
+  c.kit.add(cyl(1.35, 1.35, 0.4, 10), trim, within(m, { p: [x, y, z], r: [Math.PI / 2, 0, 0] }))
+  c.kit.add(cyl(1, 1, 0.45, 10), '#ffe9a8', within(m, { p: [x, y, z + 0.05], r: [Math.PI / 2, 0, 0] }), { top: '#fff7d0' })
+  c.kit.add(box(), trim, within(m, { p: [x, y, z + 0.3], s: [0.2, 2, 0.15] }))
+  c.kit.add(box(), trim, within(m, { p: [x, y, z + 0.3], s: [2, 0.2, 0.15] }))
+}
+function capChimney(c: Ctx, m: Matrix4, x: number, y: number, z: number, wall: string, cap: string) {
+  c.kit.add(box(), wall, within(m, { p: [x, y, z], s: [1.9, 4.4, 1.9] }), { top: '#ffffff' })
+  c.kit.add(box(), cap, within(m, { p: [x, y + 2.4, z], s: [2.6, 0.7, 2.6] }))
+}
+/** Plank deck with rails, as under the fisher's cabin in ref 45. */
+function deck(c: Ctx, m: Matrix4, x: number, z: number, w: number, d: number) {
+  for (let i = 0; i < d; i++) c.kit.add(box(), i % 2 ? '#a5603a' : '#b4693c', within(m, { p: [x, 0.35, z + i * 1.4], s: [w, 0.6, 1.3] }), { top: '#c9824f', tint: 0.04 })
+}
+/** Striped awning, red and butter yellow (ref 45's shop). */
+function awning(c: Ctx, m: Matrix4, x: number, y: number, z: number, w: number) {
+  const n = 6
+  for (let i = 0; i < n; i++) c.kit.add(box(), i % 2 ? '#ffd23f' : '#ff5a4a', within(m, { p: [x - w / 2 + (i + 0.5) * (w / n), y, z], s: [w / n + 0.02, 0.3, 2.6], r: [0.45, 0, 0] }), { top: i % 2 ? '#fff0a0' : '#ff9a88' })
+}
+
+/** Course of fieldstone around a house base, as in dao-giay's cottage. */
+function plinth(c: Ctx, m: Matrix4, w: number, d: number) {
+  const n = Math.round(w / 1.3)
+  for (let i = 0; i < n; i++) for (const side of [-1, 1]) c.kit.add(box(), STONE[(i + (side > 0 ? 1 : 0)) % 3], within(m, { p: [(i - (n - 1) / 2) * (w / n), 0.5, side * (d / 2 + 0.05)], s: [w / n - 0.12, 1, 0.6] }), { tint: 0.05 })
+}
+
+function tiledRoof(c: Ctx, parent: Matrix4, width: number, height: number, depth: number, colour: string) {
+  c.kit.add(gable(), colour, within(parent, { s: [width, height, depth] }), { tint: 0.015 })
+  const clay = ['#b65b40', '#c46b4a', '#cf7854', '#b9674a', '#d38a62']
+  for (const t of roofTiles(width, depth, height)) c.kit.add(box(), clay[t.tint], within(parent, { p: [t.x, t.y, t.z], s: t.size as [number, number, number], r: [0, 0, t.angle] }), { tint: 0.015 })
+  for (let z = -depth / 2 + 0.4; z < depth / 2; z += 0.85) c.kit.add(box(), '#aa583e', within(parent, { p: [0, height + 0.22, z], s: [0.65, 0.38, 0.9] }), { tint: 0.02 })
+}
+
+export function house(c: Ctx, kind: string, x: number, y: number, z: number, turn: number, s: number, paletteIndex = 0) {
+  const tones = HOUSE_TONES[paletteIndex % HOUSE_TONES.length]
   const m = mat({ p: [x, y, z], r: [0, turn, 0], s })
   shadow(c, x, y, z, 10 * s, 8 * s)
+  const TRIM = '#573a2c' // dao-giay dark oak
   if (kind === 'manor') {
-    c.kit.add(box(), '#f3c648', within(m, { p: [0, 5.2, 0], s: [11, 10.4, 9] }), { top: '#ffe08a', tint: 0.04 })
-    c.kit.add(gable(), '#e2702c', within(m, { p: [0, 10.4, 0], s: [13.4, 5.8, 11.2] }), { top: '#f29a52', tint: 0.05 })
-    c.kit.add(box(), '#f3c648', within(m, { p: [6.8, 3.6, 1.2], s: [5.4, 7.2, 6.4] }), { top: '#ffe08a' })
-    c.kit.add(gable(), '#d95a2e', within(m, { p: [6.8, 7.2, 1.2], s: [6.6, 3.8, 7.6], r: [0, Math.PI / 2, 0] }), { top: '#ef8650' })
-    door(c, m, -2.4, 4.5)
-    window_(c, m, 2.4, 3, 4.5, 2, 2.2)
-    for (const wx of [-2.8, 2.8]) window_(c, m, wx, 7.6, 4.5, 1.9, 2.2)
-    c.kit.add(box(), '#8a5a3a', within(m, { p: [0, 5.6, 5.5], s: [6.4, 0.4, 2.2] }))
-    for (let i = 0; i < 6; i++) c.kit.add(box(), '#6e4428', within(m, { p: [-3 + i * 1.2, 6.4, 6.5], s: [0.3, 1.4, 0.3] }))
-    chimney(c, m, -3.6, 13.6, -1.6)
+    // two-storey cream house, coloured tiled roof, round attic window, framed door (ref 46)
+    c.kit.add(box(), PLASTER, within(m, { p: [0, 5.2, 0], s: [11, 10.4, 9] }), { top: '#f4e6ca', tint: 0.02 })
+    plinth(c, m, 11, 9)
+    for (const bx of [-5.5, 5.5]) c.kit.add(box(), TRIM, within(m, { p: [bx, 5.2, 4.3], s: [0.55, 10.4, 0.5] }))
+    c.kit.add(box(), TRIM, within(m, { p: [0, 5.4, 4.45], s: [11, 0.5, 0.4] }))
+    tiledRoof(c, within(m, { p: [0, 10.4, 0] }), 13.6, 6.2, 11.4, tones.roof)
+    c.kit.add(box(), TRIM, within(m, { p: [0, 10.2, 5.6], s: [13.8, 0.5, 0.5] }))
+    c.kit.add(box(), tones.trim, within(m, { p: [6.8, 3.6, 1.2], s: [5.4, 7.2, 6.4] }), { top: tones.wall })
+    c.kit.add(gable(), tones.roof, within(m, { p: [6.8, 7.2, 1.2], s: [6.8, 3.8, 7.8], r: [0, Math.PI / 2, 0] }), { top: tones.top })
+    framedDoor(c, m, -2.4, 4.5, '#fff4e0')
+    window_(c, m, 2.6, 3.4, 4.5, 2, 2.4)
+    window_(c, m, -2.6, 7.6, 4.5, 1.9, 2.2)
+    roundWindow(c, m, 2.6, 7.8, 4.6, '#fff4e0')
+    capChimney(c, m, -3.8, 13.6, -1.6, '#e9dcc4', tones.roof)
   } else if (kind === 'thatch') {
-    c.kit.add(box(), '#ecd9ae', within(m, { p: [0, 2.6, 0], s: [9, 5.2, 9] }), { top: '#f7ebc9' })
-    for (let i = 0; i < 3; i++) c.kit.add(cyl(7.2 - i * 1.7, 6.2 - i * 1.7, 2.1, 4), i % 2 ? '#f0c53f' : '#f7d95a', within(m, { p: [0, 5.9 + i * 1.9, 0], r: [0, Math.PI / 4, 0] }), { top: '#fff0a0', tint: 0.07 })
-    c.kit.add(cone(4), '#e2a92f', within(m, { p: [0, 12.6, 0], s: [2.2, 2.8, 2.2], r: [0, Math.PI / 4, 0] }))
-    door(c, m, 0, 4.5, 3.4)
-    window_(c, m, -3, 3.2, 4.5, 1.6, 1.6)
-    window_(c, m, 3, 3.2, 4.5, 1.6, 1.6)
-    c.kit.add(blob(1, 0.2, 8), '#58b46a', within(m, { p: [-5.4, 0.9, 3.8], s: [1.7, 1.2, 1.6] }))
-    c.kit.add(blob(0, 0.2, 9), '#f06fa0', within(m, { p: [-5.4, 2, 3.8], s: 0.7 }))
+    // the shop: flat cream roof with a cap chimney, striped awning, mint band and a deck with stools (ref 45)
+    c.kit.add(box(), tones.wall, within(m, { p: [0, 3.2, 0], s: [9.6, 6.4, 8] }), { top: '#fffaf0', tint: 0.02 })
+    c.kit.add(box(), '#6fd8b4', within(m, { p: [0, 3.4, 4.05], s: [9.6, 2.6, 0.2] }))
+    c.kit.add(box(), '#fff1d6', within(m, { p: [0, 6.6, 0], s: [10.6, 0.9, 9] }), { top: '#ffffff' })
+    c.kit.add(box(), tones.thatch, within(m, { p: [0, 7.1, 0], s: [8.8, 0.3, 7.2] }))
+    c.kit.add(box(), '#e9dcc4', within(m, { p: [-2.4, 8.2, -1.6], s: [2.2, 2.2, 2.2] }), { top: '#ffffff' })
+    awning(c, m, 0, 5.2, 5.2, 9.6)
+    framedDoor(c, m, -2.4, 4.2, '#fff4e0', 3.6)
+    window_(c, m, 2.6, 3.6, 4.1, 2.2, 1.8)
+    deck(c, m, 0, 8, 9.6, 3)
+    for (const sx of [-3, 3]) c.kit.add(cyl(0.7, 0.7, 1.3, 7), '#3fb6e8', within(m, { p: [sx, 1.3, 11.4] }), { top: '#8ee0ff' })
+    c.kit.add(cyl(1.5, 1.5, 0.3, 9), '#ff9ab8', within(m, { p: [0, 1.9, 11.6] }), { top: '#ffd0de' })
   } else if (kind === 'tudor') {
-    c.kit.add(box(), '#f7edd9', within(m, { p: [0, 3.5, 0], s: [10.4, 7, 8] }), { top: '#fffaee', tint: 0.03 })
-    c.kit.add(gable(), '#c8352f', within(m, { p: [0, 7, 0], s: [12.4, 6.6, 9.6] }), { top: '#e45a48', tint: 0.05 })
-    for (const bx of [-5, -2.5, 0, 2.5, 5]) c.kit.add(box(), '#7a4a2a', within(m, { p: [bx, 3.5, 4.05], s: [0.4, 7, 0.3] }))
-    for (const by of [0.4, 3.6, 6.8]) c.kit.add(box(), '#7a4a2a', within(m, { p: [0, by, 4.05], s: [10.4, 0.4, 0.3] }))
-    door(c, m, 0, 3.9, 3.7)
-    window_(c, m, -3.4, 3.8, 4.1, 1.9, 2)
-    window_(c, m, 3.4, 3.8, 4.1, 1.9, 2)
-    chimney(c, m, 3.6, 10.4, -1.8)
+    // cream half-timber cottage, vivid tiled roof, framed door (ref 46)
+    c.kit.add(box(), PLASTER, within(m, { p: [0, 3.5, 0], s: [10.4, 7, 8] }), { top: '#f4e6ca', tint: 0.02 })
+    plinth(c, m, 10.4, 8)
+    for (const bx of [-5, -2.5, 0, 2.5, 5]) c.kit.add(box(), TRIM, within(m, { p: [bx, 3.5, 4.05], s: [0.4, 7, 0.3] }))
+    for (const by of [0.4, 3.6, 6.8]) c.kit.add(box(), TRIM, within(m, { p: [0, by, 4.05], s: [10.4, 0.4, 0.3] }))
+    for (const sx of [-1, 1]) {
+      // dao-giay oak braces: diagonal from the post foot up to the rail
+      const q = (px: number, py: number) => new Vector3(px, py, 4.1).applyMatrix4(m).toArray()
+      bar(c.kit, q(sx * 5, 0.6), q(sx * 2.6, 3.4), 0.2 * s, 0.2 * s, TRIM)
+      bar(c.kit, q(sx * 5, 3.8), q(sx * 2.6, 6.6), 0.2 * s, 0.2 * s, TRIM)
+    }
+    tiledRoof(c, within(m, { p: [0, 7, 0] }), 12.6, 6.8, 9.8, tones.roof)
+    c.kit.add(box(), TRIM, within(m, { p: [0, 7, 5.1], s: [12.6, 0.5, 0.5] }))
+    framedDoor(c, m, 2.2, 3.9, '#fff4e0')
+    window_(c, m, -2.8, 3.8, 4.1, 2.2, 2.2)
+    capChimney(c, m, -3.8, 10.2, -1.8, '#e9dcc4', tones.roof)
   } else {
-    c.kit.add(box(), '#f6f0e2', within(m, { p: [0, 3, 0], s: [8.5, 6, 7] }), { top: '#fffaee' })
-    c.kit.add(gable(), '#e0662f', within(m, { p: [0, 6, 0], s: [10.4, 5, 8.4] }), { top: '#f2924f' })
-    door(c, m, 1.8, 3.4, 3.5)
+    // fisher's cabin: cream walls, steep blue-tile roof with a deck and a hanging fish (ref 45's right-hand house)
+    c.kit.add(box(), tones.wall, within(m, { p: [0, 3, 0], s: [8.5, 6, 7] }), { top: '#fffaf0' })
+    c.kit.add(gable(), '#2a6be0', within(m, { p: [0, 6, 0], s: [10.6, 5.4, 8.6] }), { top: '#6aa0ff' })
+    for (let i = 0; i < 3; i++) c.kit.add(box(), '#5f94ff', within(m, { p: [0, 7 + i * 1.4, 4.4 - i * 1.2], s: [10 - i * 3, 0.24, 0.5], r: [0.62, 0, 0] }))
+    c.kit.add(box(), '#f0a030', within(m, { p: [0, 5.9, 4.4], s: [10.8, 0.45, 0.5] }))
+    framedDoor(c, m, 1.8, 3.6, '#fff4e0', 3.5)
     window_(c, m, -2.2, 3.4, 3.7, 1.8, 1.9)
-    chimney(c, m, -2.8, 9.6, -1.4)
+    deck(c, m, 0, 6.5, 6.5, 2)
+    capChimney(c, m, -2.8, 9.6, -1.4, '#e9dcc4', '#2a6be0')
   }
 }
 

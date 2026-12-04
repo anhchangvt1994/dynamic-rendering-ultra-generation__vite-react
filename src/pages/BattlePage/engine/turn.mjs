@@ -1,5 +1,6 @@
 import { MOVES } from '../data/battle-data.mjs'
 import { ENERGY_MAX, ENERGY_REGEN, MAX_TURNS } from './constants.mjs'
+import { isStalemate, stalemateWinner, trackProgress } from './stalemate.mjs'
 import { startBattle, switchIn } from './entry.mjs'
 import { placeAt, reservesOf } from './swap.mjs'
 import { canSwitch, restrictMoves } from './lingering.mjs'
@@ -61,6 +62,7 @@ export function result(state) {
   if (!a) return { winner: 1, turns: state.turn }
   if (!b) return { winner: 0, turns: state.turn }
   if (state.turn >= MAX_TURNS) return { winner: 'draw', turns: state.turn }
+  if (isStalemate(state)) return { winner: stalemateWinner(state), turns: state.turn, stalemate: true }
   return null
 }
 
@@ -261,6 +263,7 @@ export function stepMut(state, commands) {
       c.energy = Math.min(ENERGY_MAX, c.energy + ENERGY_REGEN)
       if (c.energy !== before) events.push({ t: 'energy', uid: c.uid, value: c.energy })
     }
+    trackProgress(state, events)
     state.over = result(state)
   }
   delete state.queue

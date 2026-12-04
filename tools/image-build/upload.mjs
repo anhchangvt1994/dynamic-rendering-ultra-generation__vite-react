@@ -47,24 +47,15 @@ const ssh = (remoteCommand) =>
     stdio: 'inherit',
   })
 
-const quoteShell = (value) => `'${value.replaceAll("'", "'\\''")}'`
-if (!dry) {
-  const mkdir = ssh(`mkdir -p -- ${quoteShell(remote)}`)
-  if (mkdir.status !== 0) process.exit(mkdir.status ?? 1)
+const { uploadPokemonArt } = await import('./uploadRunner.mjs')
+const run = (command, args) => {
+  const result = spawnSync(command, args, { stdio: 'inherit' })
+  return { status: result.status ?? 1 }
 }
-
-const args = [
-  '-a',
-  '--stats',
-  '--exclude',
-  'build.json',
-  '--exclude',
-  '.stage',
-  '-e',
-  `ssh -p ${port}`,
-  ...(dry ? ['-n', '-v'] : []),
-  `${local.replace(/\/+$/, '')}/`,
-  `${target}:${remote.replace(/\/+$/, '')}/`,
-]
-console.log(`rsync ${args.join(' ')}`)
-process.exit(spawnSync('rsync', args, { stdio: 'inherit' }).status ?? 1)
+const result = await uploadPokemonArt({
+  local, target, remote, port, dry,
+  ssh: (command) => run('ssh', ['-p', port, target, command]),
+  rsync: (args) => run('rsync', args),
+})
+if (result.error) console.error(result.error)
+process.exit(result.status)

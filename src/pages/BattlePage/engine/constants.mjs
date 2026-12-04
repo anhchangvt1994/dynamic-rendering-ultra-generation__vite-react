@@ -1,4 +1,7 @@
 export const MAX_TURNS = 200
+// stalemate guards: Auto drops a damaging move after this many misses in a row; this many turns without damage ends the battle by remaining HP
+export const MISS_STREAK_LIMIT = 2
+export const IDLE_LIMIT = 24
 export const MAX_LEVEL = 100
 
 // energy (replaces PP)

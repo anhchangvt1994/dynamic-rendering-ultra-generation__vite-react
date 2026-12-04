@@ -307,6 +307,8 @@ export function adoptPokemonArt(
     env.POKEMON_ART_INBOX || path.join('..', 'pokemon-art')
   )
   if (inbox === target || !fs.existsSync(inbox)) return 0
+  // Upload holds this lock from before mkdir/rsync until the sender exits.
+  if (fs.existsSync(path.join(inbox, '.upload-lock'))) return 0
   fs.mkdirSync(target, { recursive: true })
   let moved = 0
   const species = new Set()
@@ -336,13 +338,29 @@ export function adoptPokemonArt(
       )
         continue
       const have = fs.existsSync(dest) ? fs.statSync(dest) : null
-      if (
-        have &&
-        have.size === stat.size &&
-        Math.abs(have.mtimeMs - stat.mtimeMs) < 2
-      ) {
-        fs.rmSync(src) // already deployed
-        continue
+      if (have && have.size === stat.size && Math.abs(have.mtimeMs - stat.mtimeMs) < 2) {
+        const left = fs.openSync(src, 'r')
+        const right = fs.openSync(dest, 'r')
+        let identical = false
+        try {
+          const a = Buffer.allocUnsafe(64 * 1024)
+          const b = Buffer.allocUnsafe(64 * 1024)
+          identical = true
+          for (let offset = 0; offset < stat.size; offset += a.length) {
+            const size = Math.min(a.length, stat.size - offset)
+            if (fs.readSync(left, a, 0, size, offset) !== size || fs.readSync(right, b, 0, size, offset) !== size || !a.subarray(0, size).equals(b.subarray(0, size))) {
+              identical = false
+              break
+            }
+          }
+        } finally {
+          fs.closeSync(left)
+          fs.closeSync(right)
+        }
+        if (identical) {
+          fs.rmSync(src) // already deployed
+          continue
+        }
       }
       fs.mkdirSync(to, { recursive: true })
       const temp = `${dest}.adopt-${process.pid}`
@@ -355,10 +373,9 @@ export function adoptPokemonArt(
     }
   }
   for (const entry of fs.readdirSync(inbox, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue
-    const to = path.join(target, entry.name)
-    if (fs.existsSync(to)) continue
+    if (!entry.isDirectory() || entry.name.startsWith('.')) continue
     const from = path.join(inbox, entry.name)
+    const to = path.join(target, entry.name)
     sync(from, to, entry.name)
     dropEmpty(from)
   }

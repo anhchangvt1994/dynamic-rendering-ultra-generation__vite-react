@@ -9,7 +9,7 @@ import { rigFileType } from './rigFiles'
  * files come from getPokemonArtPath() (utils/PathHandler), made on a dev
  * machine by `yarn build:pokemon-art` (tools/image-build) and uploaded.
  *   <dir>/<key>/anim.webp                           the upscaled animation
- *   <dir>/<key>/{rig.json,sheet-N.webp,flow.webp,flow-lo.webp,eye.png}   the room's rig
+ *   <dir>/<key>/{rig.json,sheet-N.webp,flow.webp,flow-lo.webp,eye.png,region.png}   the room's rig
  * A file that is not there is a 404 (the client falls back to the original).
  */
 export const KEY = /^[a-z0-9-]{1,40}$/

@@ -2,10 +2,10 @@ import { useEffect, useRef } from 'react'
 import type { Appearance } from 'pages/BagPage/individuals/client'
 import { paletteUniforms } from './colour.mjs'
 import type { MarkLayer, Scene3 } from './gl'
+import { skinField } from './field.mjs'
 import { bodyMask, drawMarks, planMarks } from './marks.mjs'
 import { cellAt, loadRig } from './rig'
 import type { Rig } from './rig'
-import { trackMarks } from './track.mjs'
 
 export type CanvasState = 'on' | 'lost' | 'off'
 
@@ -92,44 +92,7 @@ function flowOf(rig: Rig): Flow | null {
   return flow
 }
 
-// each frame's alpha laid out like the flow (one tile per frame), read once
-// per rig: where a mark's place went behind the body, trackMarks hides it
-const sheetAlphas = new WeakMap<Rig, ImageData | null>()
-function sheetAlphaOf(rig: Rig) {
-  if (sheetAlphas.has(rig)) return sheetAlphas.get(rig) ?? null
-  let data: ImageData | null = null
-  try {
-    const { frames, frame, flow } = rig.json
-    const { width, height } = rig.flow
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })
-    if (ctx) {
-      for (let K = 0; K < frames; K++) {
-        const { page, col, row } = cellAt(rig.json, K)
-        ctx.drawImage(
-          rig.sheets[page],
-          col * frame.w,
-          row * frame.h,
-          frame.w,
-          frame.h,
-          (K % flow.cols) * flow.tile,
-          Math.floor(K / flow.cols) * flow.tile,
-          flow.tile,
-          flow.tile
-        )
-      }
-      data = ctx.getImageData(0, 0, width, height)
-    }
-  } catch {
-    // unreadable: every mark shows
-  }
-  sheetAlphas.set(rig, data)
-  return data
-}
-
-function marksFor(
+export function marksFor(
   rig: Rig,
   appearance: Appearance,
   glow: boolean
@@ -141,33 +104,27 @@ function marksFor(
   canvas.width = canvas.height = MARKS_PX
   const ctx = canvas.getContext('2d')
   if (!ctx) return null
-  // the first picture needs only frame 0: following the body through the
-  // other frames (the slow part) waits until it is on screen
-  let frames: ReturnType<typeof trackMarks> = [shapes]
-  let shown = -1
-  return {
+  // the marks are drawn once, in frame 0; the shader carries them to every other frame through the skin field
+  // (field.mjs), which is made after the first picture is on screen
+  let drawn = false
+  const layer: MarkLayer = {
     canvas,
+    field: null,
     track(done) {
       const flow = flowOf(rig)
       if (!flow) return
-      frames = trackMarks(
-        shapes,
-        flow,
-        rig.json,
-        sheetAlphaOf(rig) ?? undefined
-      )
-      shown = -1
+      layer.field = skinField(flow, rig.json)
       done()
     },
-    frame(K) {
-      const i = Math.min(K, frames.length - 1)
-      if (i === shown) return false
-      shown = i
+    frame() {
+      if (drawn) return false
+      drawn = true
       ctx.clearRect(0, 0, MARKS_PX, MARKS_PX)
-      drawMarks(ctx, frames[i], MARKS_PX, rig.json.frame, { glow })
+      drawMarks(ctx, shapes, MARKS_PX, rig.json.frame, { glow })
       return true
     },
   }
+  return layer
 }
 
 /**

@@ -1,3 +1,5 @@
+import { PAPER_SKY } from './paperSky.mjs'
+import { createPaperPass } from './paperPassGl'
 import { AmbientLight, Color, DirectionalLight, Euler, Fog, HemisphereLight, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
 import { FOV, ease, flyPose, focusPose, overviewPose, regionPose } from '../camera.mjs'
 import { SPACING, approach, clampIndex, settle, slotAt } from '../carousel.mjs'
@@ -68,11 +70,12 @@ export function createWorld(opts: WorldOptions): World {
   const { canvas, reduced } = opts
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, opts.dprMax))
+  const paper = createPaperPass(renderer, [900, 2600])
   const scene = new Scene()
-  scene.background = new Color('#cfeeff')
-  scene.fog = new Fog('#e9f6ff', 2400, 6000)
+  scene.background = new Color(PAPER_SKY.background)
+  scene.fog = new Fog(PAPER_SKY.fog, 2400, 6000)
   const camera = new PerspectiveCamera(FOV, 1, 4, 9000)
-  scene.add(new HemisphereLight('#e6f2ff', '#ffd9b0', 0.7))
+  scene.add(new HemisphereLight('#f6f1d8', '#e8cfa0', 0.8))
   scene.add(new AmbientLight('#fff4ff', 0.12))
   const sun = new DirectionalLight('#fff0d2', 1.0)
   sun.position.set(-300, 600, 400)
@@ -128,6 +131,7 @@ export function createWorld(opts: WorldOptions): World {
     const w = canvas.clientWidth || 1
     const h = canvas.clientHeight || 1
     renderer.setSize(w, h, false)
+    paper.setSize(w, h, renderer.getPixelRatio())
     vw = w
     vh = h
     aspect = w / h
@@ -245,7 +249,7 @@ export function createWorld(opts: WorldOptions): World {
         opts.onMoved(far)
       }
     }
-    renderer.render(scene, camera)
+    paper.render(scene, camera)
     raf = requestAnimationFrame(frame)
   }
   const wake = () => {
@@ -538,6 +542,7 @@ export function createWorld(opts: WorldOptions): World {
       particles.dispose()
       for (const island of islands) island.dispose()
       sky.dispose()
+      paper.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
     },

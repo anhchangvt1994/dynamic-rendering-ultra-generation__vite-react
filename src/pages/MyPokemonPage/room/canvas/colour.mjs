@@ -75,7 +75,7 @@ export function rampTargets(sources, [main, second]) {
   const h = hueOf(main)
   return sources.map((s, i) => {
     if (i === 0) return polar(mainL, mainC, h)
-    if (s[0] < 0.42 && chroma(s) < 0.05)
+    if (s[0] < 0.42 && chroma(s) < 0.035)
       return polar(s[0], Math.min(0.04, mainC), h)
     if (chroma(s) > 0.03 && chroma(m) > 0.03 && hueGap(s, m) < 35)
       return polar(

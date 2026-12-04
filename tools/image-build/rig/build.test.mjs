@@ -84,13 +84,13 @@ test('dropped frames hand their delay to the frame kept before them', () => {
 })
 
 test('an animation: one sheet cell and one flow tile per displayed frame', async () => {
-  const { json, sheets, flow, flowLow, eye } = await buildRig(
+  const { json, sheets, flow, flowLow, eye, region } = await buildRig(
     tiny,
     await animated(),
     null
   )
-  assert.equal(RIG_VERSION, 10)
-  assert.equal(json.v, 10)
+  assert.equal(RIG_VERSION, 11)
+  assert.equal(json.v, 11)
   assert.equal(json.frames, 8)
   assert.deepEqual(json.src, { n: 4, k: 2 })
   assert.deepEqual(json.delays, Array(8).fill(50))
@@ -109,6 +109,8 @@ test('an animation: one sheet cell and one flow tile per displayed frame', async
   assert.equal(f.height, 3 * 128)
   const fl = await sharp(flowLow).metadata()
   assert.deepEqual([fl.format, fl.width, fl.height], ['webp', 384, 384])
+  const rg = await sharp(region).metadata()
+  assert.deepEqual([rg.format, rg.width, rg.height, rg.channels], ['png', 768, 768, 3])
   const e = await sharp(eye).metadata()
   assert.equal(e.format, 'png')
   assert.equal(e.width, 3 * 256)
