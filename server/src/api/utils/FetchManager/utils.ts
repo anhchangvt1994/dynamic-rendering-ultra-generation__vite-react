@@ -1,4 +1,8 @@
-import { Agent } from 'undici'
+// NOTE - fetch must come from the same undici as the Agent: Node's built-in
+// fetch bundles its own undici, whose dispatch handlers an Agent of another
+// major version rejects (Node 26 + undici 6: "invalid onError method", every
+// upstream request failed with 500)
+import { Agent, fetch as undiciFetch } from 'undici'
 import Console from '../../../utils/ConsoleHandler'
 import { PROCESS_ENV } from '../../../utils/InitEnv'
 import { getDataPath } from '../../../utils/PathHandler'
@@ -79,12 +83,12 @@ export const fetchData = async (
     }
     headers.set('accept-encoding', 'gzip, deflate, br')
     const { timeout: ignoredTimeout, ...requestInit } = init ?? {}
-    const response = await fetch(input, {
+    const response = await undiciFetch(input as any, {
       ...requestInit,
       headers,
       signal: controller.signal,
       dispatcher: upstreamAgent,
-    } as RequestInit)
+    } as any)
     // Keep the timeout armed through body consumption, not just headers.
     const data = await response.text()
     return {

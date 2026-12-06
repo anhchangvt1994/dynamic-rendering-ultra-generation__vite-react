@@ -94,7 +94,9 @@ export const setRequestTimeInfo = async (file: string, value: unknown) => {
   if (!file) return
   let fd: number | undefined
   try {
-    fd = fs.openSync(file, 'r')
+    // NOTE - 'r+': Windows refuses to change the times through a read-only
+    // handle (EPERM, futime)
+    fd = fs.openSync(file, 'r+')
     const stats = fs.fstatSync(fd)
     fs.futimesSync(fd, value as Date, stats.mtime)
   } catch (err) {

@@ -25,6 +25,10 @@ import image from './routes/image'
 // recursive wait used to keep its promise chain alive -> heap out of memory)
 const FETCH_CACHE_POLL_INTERVAL = 50
 const FETCH_CACHE_MAX_WAIT = 10000
+// NOTE - A "fetch" placeholder (data/<key>.fetch.json) older than this is
+// left over from a fetch that never finished (server stopped mid-request,
+// crash…): it is fetched again instead of being waited for forever
+const FETCH_PLACEHOLDER_MAX_AGE = 30000
 const fetchCache = async (cacheKey) => {
   const deadline = Date.now() + FETCH_CACHE_MAX_WAIT
 
@@ -211,7 +215,14 @@ const apiService = (() => {
       if (enableCache) {
         const apiCache = await getDataCache(requestInfo.cacheKey)
 
-        if (apiCache) {
+        const isStaleFetch =
+          apiCache &&
+          apiCache.status === 'fetch' &&
+          !apiCache.cache &&
+          Date.now() - new Date(apiCache.modifiedAt).getTime() >=
+            FETCH_PLACEHOLDER_MAX_AGE
+
+        if (apiCache && !isStaleFetch) {
           const curTime = Date.now()
           if (
             requestInfo.expiredTime !== 'infinite' &&
@@ -241,7 +252,7 @@ const apiService = (() => {
                 }).then(({ data, ...result }) => {
                   const enableToSetCache =
                     result.status === 200 ||
-                    !apiCache.cache ||
+                    !apiCache?.cache ||
                     apiCache.cache.status !== 200
                   if (enableToSetCache) {
                     setDataCache(
@@ -273,17 +284,21 @@ const apiService = (() => {
 
             if (!cache) cache = await fetchCache(requestInfo.cacheKey)
 
-            const data = await getDataCompression(
-              requestInfo.cacheKey,
-              contentEncoding as any
-            )
+            // NOTE - No cache after waiting (the other fetch failed or never
+            // stored its result): fetch it below instead of failing (500)
+            if (cache) {
+              const data = await getDataCompression(
+                requestInfo.cacheKey,
+                contentEncoding as any
+              )
 
-            res.statusMessage = cache.message || res.statusMessage
+              res.statusMessage = cache.message || res.statusMessage
 
-            return res
-              .setHeader('Content-Encoding', contentEncoding)
-              .status(cache.status)
-              .send(data)
+              return res
+                .setHeader('Content-Encoding', contentEncoding)
+                .status(cache.status)
+                .send(data)
+            }
           } // IF expiredTime is valid
         } // IF has apiCache
       } // IF enableCache

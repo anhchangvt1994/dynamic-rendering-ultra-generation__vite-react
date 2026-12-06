@@ -237,7 +237,7 @@ for (const profile of profiles) {
         `NODE_OPTIONS=${report.nodeOptions}`,
         candidate,
         'node',
-        'config/scripts/start:redis-api:pm2:worker.mjs',
+        'config/scripts/start.redis-api.pm2.worker.mjs',
       ],
       path.join(dir, 'startup.log')
     )
@@ -305,7 +305,7 @@ for (const profile of profiles) {
       if (Object.values(report.afterClear).some(Boolean)) throw Error('Cache deletion incomplete')
       docker(['exec', '-d', candidate, 'sh', '/tmp/minimum-sampler.sh'])
       startupJob = asyncDocker(['exec', '-e', `NODE_OPTIONS=${report.nodeOptions}`, candidate,
-        'node', 'config/scripts/start:redis-api:pm2:worker.mjs'], path.join(dir, 'restart-startup.log'))
+        'node', 'config/scripts/start.redis-api.pm2.worker.mjs'], path.join(dir, 'restart-startup.log'))
       const restartAt = Date.now()
       let listening = false
       while (Date.now() - restartAt < 60000) {

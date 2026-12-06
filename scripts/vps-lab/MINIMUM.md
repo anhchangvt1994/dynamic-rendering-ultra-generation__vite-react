@@ -119,7 +119,7 @@ Một render của app và một browser lane sitemap có thể chạy cùng lú
 vẫn do ngân sách RAM tính riêng. Giới hạn response sitemap 2 MiB là một phần
 cấu hình đã đo; trang lớn hơn cần tăng và kiểm thử lại.
 
-Lab gọi trực tiếp `node config/scripts/start:redis-api:pm2:worker.mjs`, entrypoint
+Lab gọi trực tiếp `node config/scripts/start.redis-api.pm2.worker.mjs`, entrypoint
 của script Yarn. CLI Yarn, RAM hệ điều hành VPS, Nginx và dịch vụ ngoài container
 không nằm trong con số cgroup này. Với máy VPS thực tế, chọn mức 2 GiB là đề xuất
 chừa thêm RAM cho các phần đó; chưa có phép đo trên VPS thật để cam kết cùng SLA.

@@ -23,7 +23,9 @@ import { isEnabled, loadEnv } from './ServerEnv.mjs'
 import { loadSeeds, localSeedFiles, seedFiles } from './Seeds.mjs'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
-const CLI = `${ROOT}node_modules/.bin/supabase`
+// NOTE - The package's JS entry, run with this Node: node_modules/.bin/supabase
+// is a shell shim that Windows can not spawn directly (it needs supabase.cmd)
+const CLI = `${ROOT}node_modules/supabase/dist/supabase.js`
 const HEALTH_TIMEOUT = 90000
 const COMPOSE_FILE = `${ROOT}infra/supabase/docker-compose.yml`
 const SECRETS_FILE = `${ROOT}infra/supabase/.env`
@@ -105,7 +107,7 @@ export const supabaseClientEnv = () => {
 } // supabaseClientEnv
 
 const supabase = (args, options = {}) =>
-  spawnSync(CLI, args, { cwd: ROOT, encoding: 'utf8', ...options })
+  spawnSync(process.execPath, [CLI, ...args], { cwd: ROOT, encoding: 'utf8', ...options })
 
 /** The running local stack (supabase status), or null */
 const localStatus = () => {
@@ -125,7 +127,7 @@ const START_RETRY_DELAY = 5000
 
 const startLocalOnce = () =>
   new Promise((resolve, reject) => {
-    const child = spawn(CLI, ['start'], { cwd: ROOT, stdio: 'inherit' })
+    const child = spawn(process.execPath, [CLI, 'start'], { cwd: ROOT, stdio: 'inherit' })
     child.once('error', reject)
     child.once('close', (code) =>
       code === 0
@@ -264,6 +266,40 @@ const installDockerLinux = () => {
   run('sudo', ['bash', ...args])
 } // installDockerLinux
 
+// NOTE - Windows: Docker Desktop's CLI is often installed without being on
+// PATH (resources\bin); it is added for this process and the app is started
+const installDockerWindows = (state) => {
+  const desktopDirs = [
+    process.env.ProgramFiles,
+    process.env.ProgramW6432,
+    process.env.LOCALAPPDATA && `${process.env.LOCALAPPDATA}\\Programs`,
+  ]
+    .filter(Boolean)
+    .map((base) => `${base}\\Docker\\Docker`)
+  const desktopDir = desktopDirs.find((dir) =>
+    fs.existsSync(`${dir}\\Docker Desktop.exe`)
+  )
+  if (!desktopDir)
+    throw new Error(
+      `Docker is ${state}: install Docker Desktop (https://www.docker.com/products/docker-desktop), then run this again`
+    )
+  if (state === 'missing') {
+    const bin = `${desktopDir}\\resources\\bin`
+    const pathKey =
+      Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ||
+      'PATH'
+    process.env[pathKey] = `${bin};${process.env[pathKey] || ''}`
+    log(`Using the Docker CLI of Docker Desktop: ${bin}`)
+    state = dockerState()
+  }
+  if (state !== 'down') return
+  log('Starting Docker Desktop...')
+  spawn(`${desktopDir}\\Docker Desktop.exe`, [], {
+    detached: true,
+    stdio: 'ignore',
+  }).unref()
+} // installDockerWindows
+
 /** A running Docker runtime with Compose v2: installed and started if not */
 const ensureDocker = async () => {
   let state = dockerState()
@@ -273,12 +309,15 @@ const ensureDocker = async () => {
   )
   if (process.platform === 'darwin') installDockerMac(state)
   else if (process.platform === 'linux') installDockerLinux()
+  else if (process.platform === 'win32') installDockerWindows(state)
   else
     throw new Error(
       `Docker is ${state}: install Docker Desktop, then run this again`
     )
-  // a runtime just started takes a moment to answer
-  for (let i = 0; i < 30 && (state = dockerState()) === 'down'; i++)
+  // a runtime just started takes a moment to answer (Docker Desktop on
+  // Windows boots its WSL VM first: give it longer)
+  const waitSeconds = process.platform === 'win32' ? 180 : 30
+  for (let i = 0; i < waitSeconds && (state = dockerState()) === 'down'; i++)
     await new Promise((res) => setTimeout(res, 1000))
   if (state !== 'ready')
     throw new Error(
