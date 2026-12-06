@@ -80,3 +80,8 @@ docs
 # Supabase self-host: generated secrets and keys (config/utils/Supabase.mjs)
 infra/supabase/.env
 infra/supabase/postfix-sasl-password.cf
+
+# Local tooling (graphify knowledge graph, Claude Code instructions)
+graphify-out/
+src/graphify-out/
+CLAUDE.md
