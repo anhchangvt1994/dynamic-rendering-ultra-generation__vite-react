@@ -81,7 +81,8 @@ export function oceanLife(env: Env) {
   const trayAt = env.radius ?? trayKanto
   const live: { m: Group | Mesh; s: any; ph: number }[] = []
   let lastT = 0
-  sites.forEach((s: any, i: number) => {
+  const mobile = typeof window !== 'undefined' && window.innerWidth < 700
+  sites.filter((_: any, i: number) => !mobile || i % 3 === 0).forEach((s: any, i: number) => {
     const m: Group | Mesh = s.kind === 'fish' ? fish(env, s.hue) : s.kind === 'turtle' ? turtle(env) : s.kind === 'crab' ? crab(env) : s.kind === 'shrimp' ? shrimp(env) : s.kind === 'jelly' ? jelly(env) : s.kind === 'coral' ? coral(env, i) : s.kind === 'starfish' ? star(env, i) : weed(env, i)
     const R = trayAt(s.a) * s.rf
     part(m, Math.cos(s.a) * R, s.y, Math.sin(s.a) * R)

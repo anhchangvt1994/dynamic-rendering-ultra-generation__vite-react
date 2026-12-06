@@ -130,7 +130,10 @@ export function turtleStroke(t, phase = 0) {
 /** Teardrop envelope (apex up, throat down) in 12 alternating gores. */
 export function paperBalloon(a, b) {
   const m = new Mesh3(), ca = rgb(a), cb = rgb(b), G = 12, R = 16, rows = 12
-  const prof = (v) => ({ r: R * (v < 0.72 ? Math.sin(Math.PI * (0.02 + v * 0.7)) ** 0.8 : Math.max(0.28, Math.sin(Math.PI * (0.02 + 0.72 * 0.7 + (v - 0.72) * 0.3)) ** 0.8 * (1 - (v - 0.72) * 1.9))), y: R * 1.5 * (1 - v * 2.1) + R * 0.45 })
+  // Elliptical cross-section: full upper shoulders and a round crown, with
+  // the bottom cut just above the lower pole to leave a small basket throat.
+  // Keep the same rows/gores on phones; silhouette must not depend on viewport.
+  const prof = (v) => ({ r: R * Math.sqrt(Math.max(0, 1 - (1 - 1.98 * v) ** 2)), y: 26 - 42 * v })
   for (let k = 0; k < G; k++) {
     const c = k % 2 ? ca : cb
     for (let i = 0; i < rows; i++) {

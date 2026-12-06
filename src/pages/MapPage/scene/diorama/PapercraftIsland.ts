@@ -1,9 +1,9 @@
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments, type Material, Mesh, MeshBasicMaterial, MeshLambertMaterial } from 'three'
 import type { Island } from '../Island'
 import { PALETTES, FRESH } from './artBible.mjs'
-import { papercraftRegion, paperLayout } from './papercraftRegion.mjs'
+import { papercraftRegion } from './papercraftRegion.mjs'
 import { paperTerrain } from './paperTerrain.mjs'
-import { paperScatter } from './paperScatter.mjs'
+import generatedLayouts from './paperLayouts.generated.json'
 import { acacia, bush, house, palm, pine, round, type Ctx } from './builders'
 import { campfire } from './beachProps'
 import { paperLandmark } from './paperLandmarks'
@@ -20,7 +20,8 @@ const TAU = Math.PI * 2
 /** Every non-Kanto region, rebuilt from scratch in Kanto's paper language on its own authored composition. */
 export function createPapercraftIsland(base: Island, region: Region, baseLayout: Layout, opts: { reduced?: boolean } = {}): Island {
   const reduced = Boolean(opts.reduced)
-  const c = papercraftRegion(region.id), L = paperLayout(region, baseLayout), pal = PALETTES[region.id as keyof typeof PALETTES]
+  const generated = generatedLayouts[region.id as keyof typeof generatedLayouts]
+  const c = papercraftRegion(region.id), L = generated.layout, pal = PALETTES[region.id as keyof typeof PALETTES]
   const owned: { dispose(): void }[] = []
   const own = <X extends { dispose(): void }>(x: X) => (owned.push(x), x)
   const lam = (o: Record<string, unknown> = {}) => own(paperMaterial(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, emissive: new Color('#fff6e6'), emissiveIntensity: FRESH.lift, ...o })))
@@ -40,7 +41,8 @@ export function createPapercraftIsland(base: Island, region: Region, baseLayout:
     const k = 0.5 + 0.5 * Math.sin(x * 0.05) * Math.cos(z * 0.06)
     return '#' + grass.clone().lerp(edge, k * 0.5 + Math.min(1, y / 30) * 0.3).getHexString()
   }
-  const land = paperTerrain(c, { tint })
+  const mobile = typeof window !== 'undefined' && window.innerWidth < 700
+  const land = paperTerrain(c, { tint, cell: mobile ? 6.4 : 3.2 })
   const groundAt = land.groundAt
   const wet = (x: number, z: number) => c.features.some((f: { kind: string; x: number; z: number; r: number }) => (f.kind === 'lake' || f.kind === 'bay') && Math.hypot(x - f.x, z - f.z) < f.r * 1.15)
   group.add(new Mesh(own(land.surface), lam({ emissiveIntensity: 0.08 })))
@@ -53,15 +55,15 @@ export function createPapercraftIsland(base: Island, region: Region, baseLayout:
   group.add(ocean.root)
 
   // ---- one batched lit mesh for every static paper object
-  const kit = new Kit(), shade = new Kit(), ctx: Ctx = { kit, shade }, S = paperScatter(c, L)
+  const kit = new Kit(), shade = new Kit(), ctx: Ctx = { kit, shade }, S = generated.scatter
   const blade = own(new BufferGeometry())
   blade.setAttribute('position', new BufferAttribute(new Float32Array([-0.5, 0, 0, 0, 1, 0.18, 0, 0, 0.2, 0, 0, 0.2, 0, 1, 0.18, 0.5, 0, 0]), 3))
   blade.computeVertexNormals()
-  const meadowTufts = S.tufts
+  const meadowTufts = S.tufts.filter((_, i) => !mobile || i % 3 === 0)
   for (const g of meadowTufts) for (let b = 0; b < g.blades; b++) kit.add(blade, ['#91b550', '#b8ce70', '#739b4e'][b % 3], mat({ p: [g.x + (b - (g.blades - 1) / 2) * 0.25, groundAt(g.x, g.z) + 0.05, g.z], s: [0.4, g.h, 0.4], r: [0, g.turn + b * 2.4, (b - 1) * 0.17] }), { tint: 0.025 })
   const petals = ['#ffd24a', '#ff8fb4', '#ffffff', '#b99cff']
   for (const f of S.flowers) kit.add(blob(0, 0.1, f.i), petals[f.i % 4], mat({ p: [f.x, groundAt(f.x, f.z) + 0.7, f.z], s: 0.7 }))
-  for (const t of S.trees) {
+  for (const t of S.trees.filter((_, i) => !mobile || i % 2 === 0)) {
     const y = groundAt(t.x, t.z)
     if (t.kind === 'pine') pine(ctx, t.x, y, t.z, t.s, t.i)
     else if (t.kind === 'palm') palm(ctx, t.x, y, t.z, t.s, t.turn)
@@ -77,7 +79,7 @@ export function createPapercraftIsland(base: Island, region: Region, baseLayout:
 
   // ---- birds and clouds, the same rigs and cards as Kanto
   const birdEnv = { own, mat: () => lam({ emissiveIntensity: 0.3 }) as Material }
-  const birds = Array.from({ length: 6 }, (_, i) => {
+  const birds = Array.from({ length: mobile ? 2 : 6 }, (_, i) => {
     const g = makeBird(birdEnv)
     g.scale.setScalar(5.5 + (i % 3) * 0.8)
     group.add(g)

@@ -57,8 +57,45 @@ const K = 1.9
 
 /** Kanto keeps its hand-built diorama; every other region is rebuilt by the shared papercraft island. */
 export function createIsland(region: Region, layout: Layout, opts: { reduced?: boolean } = {}): Island {
-  const base = createLegacyIsland(region, layout)
+  const base = createIslandShell(region, layout)
   return region.id === 'kanto' ? createDioramaIsland(base, region, layout, opts) : createPapercraftIsland(base, region, layout, opts)
+}
+
+// Modern builders replace terrain, props and habitats. Keep only their shared
+// transform/interaction shell instead of constructing a second, hidden island.
+export function createIslandShell(region: Region, layout: Layout): Island {
+  const root = new Group(), inner = new Group()
+  root.add(inner)
+  const geometry = new CircleGeometry(REGION_R * TRAY, 48)
+  const material = new MeshBasicMaterial({ side: DoubleSide })
+  const surface = new Mesh(geometry, material)
+  surface.rotation.x = -Math.PI / 2
+  surface.position.y = -0.2
+  surface.visible = false
+  surface.userData = { kind: 'island', id: region.id }
+  inner.add(surface)
+  const label = new Sprite(new SpriteMaterial())
+  label.visible = false
+  let hover = false, hoverT = 0, age = 99
+  const phase = makeRng(hashSeed(region.id, 'shell'))() * 6
+  return {
+    regionId: region.id, root, inner, hit: [surface], label,
+    labelRatio: 1, lmScale: K * 1.15, zones: {}, towns: [], layout,
+    groundAt: () => 0, isLand: () => true,
+    keepOnLand: (x, z) => ({ x, z }),
+    top: () => root.localToWorld(new Vector3(0, 34, 0)),
+    setHover(on) { if (on && !hover) age = 0; hover = on },
+    shake() {},
+    update(dt, t) {
+      age += dt
+      hoverT += ((hover ? 1 : 0) - hoverT) * Math.min(1, dt * 9)
+      const bounce = Math.sin(age * 15) * Math.exp(-age * 4.5) * 0.16
+      inner.scale.set(1 - bounce * 0.55 + hoverT * 0.05, 1 + bounce + hoverT * 0.05, 1 - bounce * 0.55 + hoverT * 0.05)
+      inner.position.y = Math.sin(t * 0.8 + phase) * 1.6 + hoverT * 6
+      inner.rotation.y = Math.sin(t * 0.3 + phase) * 0.02 + (hover ? Math.sin(age * 6) * 0.03 * Math.exp(-age) : 0)
+    },
+    dispose() { root.removeFromParent(); geometry.dispose(); material.dispose(); label.material.dispose() },
+  }
 }
 
 function createLegacyIsland(region: Region, layout: Layout): Island {

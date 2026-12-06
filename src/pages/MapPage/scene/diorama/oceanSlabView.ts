@@ -13,7 +13,8 @@ const TAU = Math.PI * 2, SEA = -0.2
 export function createOceanSlab(env: Env) {
   const { own, lam, reduced } = env
   const root = new Group()
-  const { surface, wall, floor, trayAt } = oceanSlabGeometry(env.coastAt, env.heightAt)
+  const mobile = typeof window !== 'undefined' && window.innerWidth < 700
+  const { surface, wall, floor, trayAt } = oceanSlabGeometry(env.coastAt, env.heightAt, mobile ? 64 : 128, mobile ? 16 : 40)
   own(surface); own(wall); own(floor)
   const hitSurface = new Mesh(surface, lam({ emissive: new Color(env.water), emissiveIntensity: 0.5 }))
   const surfaceMat = hitSurface.material as MeshLambertMaterial

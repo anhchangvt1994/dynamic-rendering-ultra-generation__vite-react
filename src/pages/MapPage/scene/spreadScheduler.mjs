@@ -1,4 +1,7 @@
-/** Spread points while yielding between iterations so a large region build does not block input. */
+/** Spread points while yielding between iterations so a large region build does not block input.
+ * @param {Array<any>} points
+ * @param {{iterations?: number, schedule?: (work: () => void) => void, yieldEvery?: number}} [options]
+ */
 export function scheduleSpread(points, {
   iterations = 120,
   schedule = (work) => setTimeout(work, 0),

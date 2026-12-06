@@ -23,14 +23,26 @@ const hash = (n: number) => {
  * Collects many small shapes into one flat-shaded, vertex-coloured mesh: every face gets its own slight tint
  * (the faceted look of the references) and an optional top colour fades up the shape (a cheap ambient occlusion).
  */
+const unindexed = new WeakMap<BufferGeometry, BufferGeometry>()
 export class Kit {
   private pos: number[] = []
   private col: number[] = []
   private face = 0
   add(geo: BufferGeometry, colour: string | Color, m: Matrix4, o: { top?: string | Color; tint?: number; paint?: (x: number, y: number, z: number) => string } = {}) {
-    const g = (geo.index ? geo.toNonIndexed() : geo.clone()) as BufferGeometry
-    g.applyMatrix4(m)
-    const p = g.attributes.position as BufferAttribute
+    let source = geo
+    if (geo.index) {
+      source = unindexed.get(geo)!
+      if (!source) { source = geo.toNonIndexed(); unindexed.set(geo, source) }
+    }
+    // Transform positions only: cloning/transformation of normals and UVs is
+    // wasted because the final batched mesh recomputes its flat normals.
+    const positions = new Float32Array(source.attributes.position.count * 3)
+    const vtx = new Vector3()
+    for (let i = 0; i < source.attributes.position.count; i++) {
+      vtx.fromBufferAttribute(source.attributes.position as BufferAttribute, i).applyMatrix4(m)
+      positions.set([vtx.x, vtx.y, vtx.z], i * 3)
+    }
+    const p = new BufferAttribute(positions, 3)
     let lo = Infinity
     let hi = -Infinity
     for (let i = 0; i < p.count; i++) {
@@ -40,22 +52,25 @@ export class Kit {
     const a = new Color(colour)
     const b = o.top ? new Color(o.top) : null
     const tint = o.tint ?? 0.05
-    const c = new Color()
+    const c = new Color(), vertexColour = new Color()
     for (let f = 0; f < p.count / 3; f++) {
       const k = (hash(this.face++) - 0.5) * tint
       const base = o.paint ? new Color(o.paint((p.getX(f * 3) + p.getX(f * 3 + 1) + p.getX(f * 3 + 2)) / 3, (p.getY(f * 3) + p.getY(f * 3 + 1) + p.getY(f * 3 + 2)) / 3, (p.getZ(f * 3) + p.getZ(f * 3 + 1) + p.getZ(f * 3 + 2)) / 3)) : a
+      const flatColour = !b && !source.attributes.color
+      if (flatColour) c.copy(base).offsetHSL(0, k * 0.5, k)
       for (let v = 0; v < 3; v++) {
         const i = f * 3 + v
         this.pos.push(p.getX(i), p.getY(i), p.getZ(i))
         const u = b ? (p.getY(i) - lo) / Math.max(1e-3, hi - lo) : 0
-        c.copy(base)
-        if (g.attributes.color) c.multiply(new Color().fromBufferAttribute(g.attributes.color as BufferAttribute, i))
-        if (b) c.lerp(b, u)
-        c.offsetHSL(0, k * 0.5, k)
+        if (!flatColour) {
+          c.copy(base)
+          if (source.attributes.color) c.multiply(vertexColour.fromBufferAttribute(source.attributes.color as BufferAttribute, i))
+          if (b) c.lerp(b, u)
+          c.offsetHSL(0, k * 0.5, k)
+        }
         this.col.push(c.r, c.g, c.b)
       }
     }
-    g.dispose()
   }
   geometry() {
     const g = new BufferGeometry()

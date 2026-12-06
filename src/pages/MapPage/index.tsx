@@ -11,6 +11,7 @@ import { clearDefeated, clearRematchCounts, fetchRematchCounts, getDefeated, ref
 import { useAccount } from 'app/supabase/account'
 import { getSupabase } from 'app/supabase/client'
 import { MapStyle } from './styles'
+import { renderQuality } from './scene/renderQuality.mjs'
 import FallbackList from './ui/FallbackList'
 import InfoCard, { describe } from './ui/InfoCard'
 import type { Picked } from './ui/InfoCard'
@@ -123,10 +124,12 @@ export default function MapPage() {
         if (!alive) return
         if (!webglOk()) return setFlat(true)
         try {
+          const quality = renderQuality(window.innerWidth, window.devicePixelRatio)
           const w = createWorld({
             canvas: el,
             reduced,
-            dprMax: window.innerWidth < 700 ? 1.6 : 2,
+            dprMax: quality.dpr,
+            samples: quality.samples,
             onPick: (hit) => {
               if (hit.kind === 'island') {
                 if (!regionRef.current) goRegion(hit.id)

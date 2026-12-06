@@ -18,7 +18,7 @@ test('diorama builder keeps the Island contract by wrapping the base island and 
   assert.match(src, /\.\.\.base/)
   assert.match(src, /hit: base\.hit|\.\.\.base/)
   assert.match(src, /PALETTES\[/)
-  assert.match(src, /layoutKanto\(/)
+  assert.match(src, /generatedKanto\.layout/)
   assert.match(src, /keepOnLand/)
 })
 

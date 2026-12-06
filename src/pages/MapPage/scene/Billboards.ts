@@ -119,6 +119,18 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
       cache.delete(oldest)
     }
   }
+  const textureJobs: (() => void)[] = []
+  let textureFrame = 0
+  const drainTextures = () => {
+    textureFrame = 0
+    if (!alive) { textureJobs.splice(0).forEach(run => run()); return }
+    textureJobs.shift()?.()
+    if (textureJobs.length) textureFrame = requestAnimationFrame(drainTextures)
+  }
+  const textureTurn = () => new Promise<void>(resolve => {
+    textureJobs.push(resolve)
+    if (!textureFrame) textureFrame = requestAnimationFrame(drainTextures)
+  })
   const load = (key: string, urls: string[]) => {
     const hit = cache.get(key)
     if (hit) return Promise.resolve(hit)
@@ -128,6 +140,7 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
       for (const url of urls) {
         try {
           const tex = await loader.loadAsync(url)
+          await textureTurn()
           if (!alive) {
             tex.dispose()
             return null
@@ -145,13 +158,11 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
           remember(key, small)
           if (key.startsWith('p:')) {
             const id = Number(key.slice(2))
-            const canvasUrl = URL.createObjectURL(await new Promise<Blob>((resolve, reject) =>
-              c.toBlob((blob) => blob ? resolve(blob) : reject(new Error('image encode failed')), 'image/png')
-            ))
-            artUrls.set(id, canvasUrl)
+            // Reuse the already-loaded source for cards. Encoding every decoded
+            // portrait to PNG competes with the camera flight on mobile.
+            artUrls.set(id, src.currentSrc || src.src)
             if (artUrls.size > 80) {
               const oldest = artUrls.keys().next().value as number
-              URL.revokeObjectURL(artUrls.get(oldest)!)
               artUrls.delete(oldest)
             }
           }
@@ -371,9 +382,16 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
     const made: Item[] = []
     const all = Object.entries(sp.rolled).flatMap(([zone, ids]) => ids.map((id) => ({ id, zone })))
     const keep = new Set(textureBudget(all.map((x) => x.id), 400, owned))
-    all.forEach(({ id, zone }, k) => {
+    const yieldFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+    // Register the in-progress batch so switching regions can clear it too.
+    byRegion.set(regionId, made)
+    for (const [k, { id, zone }] of all.entries()) {
+      if (k % 2 === 0) {
+        await yieldFrame()
+        if (!alive || generations.get(regionId) !== buildGeneration || active !== regionId) return
+      }
       const z = island.zones[zone]
-      if (!z) return
+      if (!z) continue
       const sibs = sp.rolled[zone]
       const tier = tierOf(id)
       const types = typesOf(id) as string[]
@@ -386,18 +404,24 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
       if (keep.has(k)) load(`p:${id}`, [getPokemonImage(id), getPokemonSprite(id)]).then((t) => skin(it, t))
       else skin(it, null)
       made.push(it)
-    })
-    sp.npcs.forEach((n) => {
+    }
+    for (const [i, n] of sp.npcs.entries()) {
+      if (i % 2 === 0) {
+        await yieldFrame()
+        if (!alive || generations.get(regionId) !== buildGeneration || active !== regionId) return
+      }
       const it = make('npc', n.id, island, [n.x, island.groundAt(n.x, n.z), n.z], 24, { priority: 10, colours: ['#ff7aa8', '#ffd24a', '#5fe3b4', '#7ac8ff'] })
       it.group.visible = shown.has('npc')
       const url = characterSticker('npc', n.cls ?? n.look?.cls)
       if (url) load(`character:npc:${n.cls ?? n.look?.cls}`, [url]).then(async t => skin(it, t ?? await portrait(n.look)))
       else portrait(n.look).then((t) => skin(it, t))
       made.push(it)
-    })
-    sp.gyms.forEach((g, i) => {
+    }
+    for (const [i, g] of sp.gyms.entries()) {
+      await yieldFrame()
+      if (!alive || generations.get(regionId) !== buildGeneration || active !== regionId) return
       const town = island.towns.find((t) => t.id === g.town)
-      if (!town) return
+      if (!town) continue
       const side = g.kind === 'champion' || g.kind === 'elite4' ? i : 0
       const x = town.x + 34 + side * 8
       const z = town.z + 8 + side * 4
@@ -408,7 +432,7 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
       if (url) load(`character:gym:${g.id}`, [url]).then(async t => skin(it, t ?? await portrait(g.look)))
       else portrait(g.look).then((t) => skin(it, t))
       made.push(it)
-    })
+    }
     // town name pills
     island.towns.forEach((town) => {
       const { tex, ratio } = pillTexture(town.name, { size: 30, accent: town.gym ? '#ff7aa8' : '#5fe3b4' })
@@ -425,7 +449,7 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
     const fixed = island.towns.map((t) => ({ x: t.x, z: t.z, r: 20, fixed: true }))
     const pts = await scheduleSpread(
       [...fixed, ...movers.map((it) => ({ x: it.pos[0], z: it.pos[2], r: it.size * 0.62, clamp: (p: { x: number; z: number }) => island.keepOnLand(p.x, p.z, it.kind === 'pokemon' && it.group.userData.water) }))],
-      { iterations: 160, yieldEvery: 4 },
+      { iterations: 160, yieldEvery: 1, schedule: work => requestAnimationFrame(work) },
     )
     if (!alive || generations.get(regionId) !== buildGeneration || active !== regionId) {
       for (const it of made) {
@@ -507,7 +531,7 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
       const it = [...items.values()].find((v) => v.kind === h.kind && (h.kind === 'pokemon' ? v.id.split('@')[0] === h.id : v.id === h.id) && v.island.regionId === active)
       return !!it && it.group.visible && Math.hypot(it.sx - x, it.sy - y) <= it.px * 0.8
     },
-    /** A Pokémon's cached 256px canvas as a Blob URL, built off the click path. */
+    /** Reuse the loaded portrait source without encoding it again during camera motion. */
     artOf(pokemonId: number): string | null {
       return artUrls.get(pokemonId) ?? null
     },
@@ -603,6 +627,15 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
         it.fade += (it.want - it.fade) * Math.min(1, dt * 7)
         ;(it.sprite.material as SpriteMaterial).opacity = it.fade
         lm.opacity = it.fade
+        // Opacity zero does not remove a WebGL draw call. Keep the item in the
+        // picking/declutter model, but stop submitting its hidden visual parts.
+        const drawn = it.fade > 0.01 && it.group.visible
+        it.sprite.visible = drawn
+        it.line.visible = drawn
+        it.shadow.visible = drawn
+        if (it.aura) it.aura.visible = drawn
+        if (it.challengeRing) it.challengeRing.visible = drawn
+        if (it.challengeIcon) it.challengeIcon.visible = drawn
       }
       // thin out whatever lands on top of something more important
       if (frame % 8 === 0 && live.length) {
@@ -617,9 +650,10 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
     },
     dispose() {
       alive = false
+      cancelAnimationFrame(textureFrame)
+      textureJobs.splice(0).forEach(run => run())
       challengeRingGeo.dispose()
       for (const id of [...byRegion.keys()]) clear(id)
-      for (const url of artUrls.values()) URL.revokeObjectURL(url)
       artUrls.clear()
       for (const t of cache.values()) t.dispose()
       cache.clear()

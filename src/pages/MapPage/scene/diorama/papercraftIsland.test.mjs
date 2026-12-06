@@ -13,7 +13,7 @@ test('every non-Kanto region routes through the shared papercraft island', () =>
 
 test('papercraft island uses Kanto builders for land, ocean, plants, houses, birds and clouds', () => {
   const src = read('./PapercraftIsland.ts')
-  for (const name of ['paperTerrain(', 'createOceanSlab(', 'pine(', 'round(', 'house(', 'makeBird(', 'paperCloudStack(', 'paperStrata(', 'paperTerraces(', 'paperMaterial(', 'paperLayout(', 'meadowTufts']) assert.ok(src.includes(name), name)
+  for (const name of ['paperTerrain(', 'createOceanSlab(', 'pine(', 'round(', 'house(', 'makeBird(', 'paperCloudStack(', 'paperStrata(', 'paperTerraces(', 'paperMaterial(', 'generated.layout', 'meadowTufts']) assert.ok(src.includes(name), name)
   assert.match(src, /\.\.\.base/)
   assert.match(src, /hit: \[ocean\.hitSurface/)
   assert.match(src, /base\.update\(dt,\s*reduced \? 0 : t,\s*focus\)/)

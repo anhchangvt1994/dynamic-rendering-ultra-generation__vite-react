@@ -75,9 +75,13 @@ export function heightAt(x, z) {
   if (e >= 1) return Math.max(FLOOR, 0.2 - (e - 1) * 34)
   let h = 2.4 + (fbm(x * 0.028, z * 0.028) - 0.42) * 3.4
   let m = 0
+  let peakNoise
   for (const p of PEAKS) {
     const t = clamp01(1 - Math.hypot(x - p.x, z - p.z) / p.r)
-    m = Math.max(m, p.h * sm(t) ** 1.2 * (0.88 + 0.24 * noise(SEED + 3, x * 0.06, z * 0.06)))
+    if (t === 0) continue
+    // The noise is shared by every overlapping peak, and irrelevant outside it.
+    peakNoise ??= 0.88 + 0.24 * noise(SEED + 3, x * 0.06, z * 0.06)
+    m = Math.max(m, p.h * sm(t) ** 1.2 * peakNoise)
   }
   h += m
   if (h > 9) {

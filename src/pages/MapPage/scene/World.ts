@@ -2,7 +2,8 @@ import { PAPER_SKY } from './paperSky.mjs'
 import { createPaperPass } from './paperPassGl'
 import { AmbientLight, Color, DirectionalLight, Euler, Fog, HemisphereLight, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
 import { FOV, ease, flyPose, focusPose, overviewPose, regionPose } from '../camera.mjs'
-import { SPACING, approach, clampIndex, settle, slotAt } from '../carousel.mjs'
+import { SPACING, clampIndex, slotAt } from '../carousel.mjs'
+import { integrateVelocity, projectCarouselIndex, springStep, velocityFromSamples } from './gestureMotion.mjs'
 import { REGIONS } from '../data/regions.mjs'
 import { REGION_R, TRAY, layoutRegion } from '../layout.mjs'
 import { GYMS } from '../data/gyms.mjs'
@@ -26,6 +27,7 @@ export type WorldOptions = {
   canvas: HTMLCanvasElement
   reduced: boolean
   dprMax: number
+  samples?: number
   onPick: (hit: Hit) => void
   onHover: (info: HoverInfo | null) => void
   onLost: () => void
@@ -70,7 +72,7 @@ export function createWorld(opts: WorldOptions): World {
   const { canvas, reduced } = opts
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, opts.dprMax))
-  const paper = createPaperPass(renderer, [900, 2600])
+  const paper = createPaperPass(renderer, [900, 2600], opts.samples)
   const scene = new Scene()
   scene.background = new Color(PAPER_SKY.background)
   scene.fog = new Fog(PAPER_SKY.fog, 2400, 6000)
@@ -92,13 +94,21 @@ export function createWorld(opts: WorldOptions): World {
     layouts.set(r.id, island.layout ?? layout)
     islands.push(island)
     islandBy.set(r.id, island)
+    // Invisible islands must not recursively update thousands of transforms.
+    const updateMatrices = island.root.updateMatrixWorld.bind(island.root)
+    island.root.updateMatrixWorld = (force?: boolean) => {
+      if (island.root.visible) updateMatrices(force)
+    }
     scene.add(island.root)
   }
   const N = islands.length
   const boards = createBillboards(islandBy, particles, { reduced })
+  const burstCount = reduced ? 0 : window.innerWidth < 700 ? 16 : 48
+  const burstSpeed = reduced ? 0 : window.innerWidth < 700 ? 3 : 5
   let owned = new Set<number>()
   let filters: Filters = { pokemon: true, npc: true, gym: true }
   let region: string | null = null
+  let pendingPopulate: string | null = null
   let aspect = 1.6
   let vw = 1
   let vh = 1
@@ -112,6 +122,11 @@ export function createWorld(opts: WorldOptions): World {
   let pos = 0
   let index = 0
   let dragging = false
+  let carouselVelocity = 0
+  let panVelocity = { x: 0, y: 0 }
+  let pointerSamples: { x: number; y: number; t: number }[] = []
+  let suppressTap = false
+  const stopMomentum = () => { carouselVelocity = 0; panVelocity = { x: 0, y: 0 } }
 
   // the camera never turns: it has a target, a fixed tilt and a distance
   let home: Pose = overviewPose(aspect)
@@ -151,6 +166,7 @@ export function createWorld(opts: WorldOptions): World {
 
   const current = (): Pose => ({ target: target.toArray(), yaw: 0, pitch, dist })
   const flyTo = (to: Pose, dur = FLIGHT_S) => {
+    stopMomentum()
     if (reduced) {
       target.copy(v3(to.target))
       pitch = to.pitch
@@ -214,14 +230,32 @@ export function createWorld(opts: WorldOptions): World {
     const dt = Math.min(0.05, (now - last) / 1000)
     last = now
     time += dt
-    if (!dragging) pos = reduced ? index : approach(pos, index, dt)
+    if (!dragging) {
+      const next = springStep(pos, carouselVelocity, index, dt)
+      pos = reduced ? index : clampIndex(next.position, N)
+      carouselVelocity = reduced || pos !== next.position ? 0 : next.velocity
+    }
+    if (region && !ptrs.size && !flight && !reduced && (panVelocity.x !== 0 || panVelocity.y !== 0)) {
+      const x = integrateVelocity(0, panVelocity.x, dt, 5)
+      const y = integrateVelocity(0, panVelocity.y, dt, 5)
+      pan(x.position, y.position)
+      panVelocity = { x: Math.abs(x.velocity) < 2 ? 0 : x.velocity, y: Math.abs(y.velocity) < 2 ? 0 : y.velocity }
+    }
     if (flight) {
       const u = Math.min(1, (time - flight.t0) / flight.dur)
       const p = flyPose(flight.from, flight.to, ease(u), 0.22)
       target.copy(v3(p.target))
       dist = p.dist
       pitch = p.pitch
-      if (u >= 1) flight = null
+      if (u >= 1) {
+        flight = null
+        if (pendingPopulate) {
+          const id = pendingPopulate
+          pendingPopulate = null
+          // Paint the final camera pose before scheduling character creation.
+          setTimeout(() => { if (!disposed && region === id) populate(id) }, 0)
+        }
+      }
     }
     for (let i = 0; i < N; i++) {
       const island = islands[i]
@@ -233,9 +267,11 @@ export function createWorld(opts: WorldOptions): World {
       island.root.position.set(s.x * UNIT, s.y * T, s.z * T)
       island.root.rotation.y = s.yaw
       island.root.scale.setScalar(Math.max(0.0001, sc))
-      island.root.visible = s.visible && sc > 0.01
+      // A mobile flight should not keep submitting neighbouring islands while
+      // their scale-out animation runs alongside the selected island's zoom.
+      island.root.visible = s.visible && sc > 0.01 && (window.innerWidth >= 700 || !region || id === region)
       island.label.visible = false
-      island.update(dt, time, region ? (id === region ? 1 : 0) : Math.max(0, 1 - Math.abs(i - pos) * 1.6))
+      if (island.root.visible) island.update(dt, time, region ? (id === region ? 1 : 0) : Math.max(0, 1 - Math.abs(i - pos) * 1.6))
     }
     sky.update(dt, time, camera)
     boards.update(dt, time, camera, vw, vh)
@@ -303,8 +339,10 @@ export function createWorld(opts: WorldOptions): World {
   const ptrs = new Map<number, { x: number; y: number }>()
   let downAt = { x: 0, y: 0, t: 0 }
   let travelled = 0
-  let vel = 0
-  let lastMove = 0
+  const sample = (p: { x: number; y: number }, t: number) => {
+    pointerSamples.push({ ...p, t })
+    pointerSamples = pointerSamples.filter(s => t - s.t <= 120).slice(-24)
+  }
   const rect = () => canvas.getBoundingClientRect()
   const local = (e: PointerEvent) => {
     const r = rect()
@@ -325,13 +363,20 @@ export function createWorld(opts: WorldOptions): World {
     canvas.setPointerCapture?.(e.pointerId)
     ptrs.set(e.pointerId, local(e))
     if (ptrs.size === 1) {
-      downAt = { ...local(e), t: performance.now() }
+      downAt = { ...local(e), t: e.timeStamp }
       travelled = 0
-      vel = 0
+      suppressTap = Math.abs(carouselVelocity) > 0.05 || Math.hypot(panVelocity.x, panVelocity.y) > 2 || Math.abs(pos - index) > 0.015
+      stopMomentum()
+      pointerSamples = []
+      sample(local(e), e.timeStamp)
       dragging = !region
-      lastMove = performance.now()
     }
     flight = region ? null : flight
+    if (region && pendingPopulate) {
+      const id = pendingPopulate
+      pendingPopulate = null
+      setTimeout(() => { if (!disposed && region === id) populate(id) }, 0)
+    }
     wake()
   }
   const move = (e: PointerEvent) => {
@@ -349,13 +394,11 @@ export function createWorld(opts: WorldOptions): World {
     const dy = now.y - p.y
     if (ptrs.size === 1) {
       travelled += Math.hypot(dx, dy)
+      sample(now, e.timeStamp)
       if (!region) {
         if (travelled > 4) {
           const per = Math.min(vw * 0.46, 380)
           pos = Math.min(N - 1, Math.max(0, pos - dx / per))
-          const t = performance.now()
-          vel = vel * 0.6 + (-dx / per / Math.max(0.008, (t - lastMove) / 1000)) * 0.4
-          lastMove = t
           setHover(null)
         }
       } else if (travelled > 4) pan(dx, dy)
@@ -374,19 +417,43 @@ export function createWorld(opts: WorldOptions): World {
     const had = ptrs.has(e.pointerId)
     const single = ptrs.size === 1
     ptrs.delete(e.pointerId)
-    if (!had || !single) return
+    if (e.type === 'pointercancel') {
+      if (!had) return
+      pointerSamples = []
+      suppressTap = false
+      if (ptrs.size === 0) {
+        stopMomentum()
+        dragging = false
+        if (!region) index = clampIndex(Math.round(pos), N)
+        announce()
+      }
+      return
+    }
+    if (!had) return
+    if (!single) { pointerSamples = []; return }
+    const velocity = velocityFromSamples(pointerSamples, e.timeStamp)
     const now = local(e)
-    const tap = travelled <= 8 && performance.now() - downAt.t <= 450
+    const tap = !suppressTap && travelled <= 8 && e.timeStamp - downAt.t <= 450
     if (dragging) {
       dragging = false
       if (!tap) {
-        index = settle(pos, Math.abs(vel) > 0.6 ? Math.max(-2.2, Math.min(2.2, vel)) : 0, N)
+        carouselVelocity = reduced ? 0 : Math.max(-12, Math.min(12, -velocity.x / Math.min(vw * 0.46, 380)))
+        index = projectCarouselIndex(pos, carouselVelocity, N, reduced)
         announce()
+        suppressTap = false
         return
       }
       index = clampIndex(Math.round(pos), N)
     }
-    if (!tap) return
+    if (!tap) {
+      suppressTap = false
+      if (region && travelled > 4 && !reduced) panVelocity = {
+        x: Math.max(-2400, Math.min(2400, velocity.x)),
+        y: Math.max(-2400, Math.min(2400, velocity.y)),
+      }
+      return
+    }
+    suppressTap = false
     const touch = e.pointerType !== 'mouse'
     const h = what(now.x, now.y, touch ? 28 : 18)
     if (!h) {
@@ -414,8 +481,10 @@ export function createWorld(opts: WorldOptions): World {
   const wheel = (e: WheelEvent) => {
     e.preventDefault()
     if (region) {
+      stopMomentum()
       pan(-e.deltaX, -e.deltaY)
       flight = null
+      if (pendingPopulate) { const id = pendingPopulate; pendingPopulate = null; setTimeout(() => { if (!disposed && region === id) populate(id) }, 0) }
     } else {
       wheelAcc += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
       if (Math.abs(wheelAcc) > 50 && performance.now() - wheelAt > 260) {
@@ -443,6 +512,7 @@ export function createWorld(opts: WorldOptions): World {
       else if (k === '0') fly(poseFor(region))
       else return
       flight = null
+      if (pendingPopulate) { const id = pendingPopulate; pendingPopulate = null; setTimeout(() => { if (!disposed && region === id) populate(id) }, 0) }
     }
   }
   const ctx = (e: Event) => e.preventDefault()
@@ -471,7 +541,10 @@ export function createWorld(opts: WorldOptions): World {
   dist = home.dist
   pitch = home.pitch
   announce()
-  wake()
+  // Compile every island's material variants before the first camera flight.
+  // compileAsync uses parallel shader compilation where supported rather than
+  // paying the driver stall on the first zoom into a newly visible material.
+  void paper.compile(scene, camera).catch(() => {}).finally(wake)
 
   return {
     setActive(id) {
@@ -480,16 +553,18 @@ export function createWorld(opts: WorldOptions): World {
     },
     async setRegion(id) {
       region = id
+      pendingPopulate = null
       setHover(null)
       boards.setActive(id)
       if (id) {
         index = indexOf(id)
         pos = index
         announce()
-        populate(id)
-        if (!reduced) {
+        if (reduced) populate(id)
+        else pendingPopulate = id
+        if (!reduced && window.innerWidth >= 700) {
           const c = v3([0, 40, 0])
-          for (let k = 0; k < 4; k++) particles.burst(c.clone().add(new Vector3(0, k * 14, 0)), ['#ffffff', '#e4f3ff', '#ffd9ec'], 'dot', 12, 5 + k)
+          for (let k = 0; k < 4; k++) particles.burst(c.clone().add(new Vector3(0, k * 14, 0)), ['#ffffff', '#e4f3ff', '#ffd9ec'], 'dot', burstCount / 4, window.innerWidth < 700 ? burstSpeed : 5 + k)
         }
       }
       home = poseFor(id)

@@ -3,23 +3,20 @@ import {
 } from 'three'
 import { hashSeed, makeRng } from '../../rng.mjs'
 import { PALETTES, LIGHT, GROUND } from './artBible.mjs'
-import { calmProps } from './calmProps.mjs'
 import { acacia, balloon, boat, boulder, bridge, bush, dock, house, islet, lighthouse, palm, pavilion, pine, round, spire, stairs, type Ctx } from './builders'
 import { Kit, ball, blob, mat } from './kit'
-import { layoutKanto } from './kantoLayout.mjs'
-import { storyLayout } from './storyLayout.mjs'
+import generatedKanto from './kantoLayout.generated.json'
 import { storyPaths, storyProps } from './storyProps'
 import { createWeather } from '../Weather'
 import { nightLights } from './nightLights'
 import { beachProps } from './beachProps'
-import { beachSites } from './beachSites.mjs'
 import { oceanLife } from './oceanLife'
 import { weatherAt } from './weatherCycle.mjs'
 import { OCEAN_D, seabedY, waterTone } from './reef.mjs'
 import { FRESH } from './artBible.mjs'
 import { cliffBand, paperCloud, paperMaterial, paperStrata, paperTerraces } from './paper.mjs'
 import { PAPER_SKY } from '../paperSky.mjs'
-import { bankGrass, meadowGrass, streamRibbon, waterTones } from './streamDressing.mjs'
+import { streamRibbon, waterTones } from './streamDressing.mjs'
 import { lakeSurface } from './lakeWater.mjs'
 import { animateBird, makeBird } from './creatureRig'
 import * as T from './kantoTerrain.mjs'
@@ -63,8 +60,8 @@ function facets(tris: Tri[], colourOf: (c: number[], n: number[]) => Color) {
 export function createDioramaIsland(base: Island, region: { id: string }, baseLayout: BaseLayout, opts: { reduced?: boolean } = {}): Island {
   const reduced = Boolean(opts.reduced)
   const pal = PALETTES[region.id as keyof typeof PALETTES]
-  const L = layoutKanto(baseLayout)
-  const story = storyLayout(L)
+  const L = structuredClone(generatedKanto.layout)
+  const story = generatedKanto.story
   const rng = makeRng(hashSeed('kanto', 'diorama-art'))
   const C = (h: string) => new Color(h)
   const owned: { dispose(): void }[] = []
@@ -86,7 +83,7 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
   }
 
   // ---- land: a fine grid over the real height field
-  const CELL = 3.2
+  const CELL = typeof window !== 'undefined' && window.innerWidth < 700 ? 6.4 : 3.2
   const N = Math.ceil((T.R * 2.1) / CELL)
   const ORG = -N * CELL * 0.5
   const H = new Float32Array((N + 1) * (N + 1))
@@ -147,7 +144,8 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
   const tone = (u: number) => C(waterTone(u))
   const waterColour = (depth: number) => (depth < 2.4 ? mix(shallow, tone(0), depth / 2.4) : mix(tone(0), tone(0.5), clamp01((depth - 2.4) / 6)))
   {
-    const SEG = 128, RW = 40
+    const mobile = typeof window !== 'undefined' && window.innerWidth < 700
+    const SEG = mobile ? 64 : 128, RW = mobile ? 16 : 40
     const pt = (r: number, s: number) => {
       const a = ((s % SEG) / SEG) * TAU
       const u = r / RW
@@ -338,7 +336,7 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
   const paperGrassBlade = own(new BufferGeometry())
   paperGrassBlade.setAttribute('position', new BufferAttribute(new Float32Array([-0.5,0,0, 0,1,0.18, 0,0,0.2, 0,0,0.2, 0,1,0.18, 0.5,0,0]), 3))
   paperGrassBlade.computeVertexNormals()
-  for (const g of [...bankGrass(L, story), ...meadowGrass(L, story)]) {
+  for (const g of generatedKanto.grass) {
     for (let blade = 0; blade < g.blades; blade++) kit.add(
       // Folded paper blades stay in the existing static batch, with no added draw calls.
       paperGrassBlade, ['#91b550', '#b8ce70', '#739b4e'][blade % 3],
@@ -346,9 +344,9 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
     )
   }
   storyPaths(kit, story.paths)
-  beachProps(ctx, beachSites(L, story))
+  beachProps(ctx, generatedKanto.beach)
   storyProps(kit, story.scenes)
-  const calm = calmProps(L, story)
+  const calm = generatedKanto.calm
   L.trees = calm.trees as typeof L.trees; L.rocks = calm.rocks; L.flowers = calm.flowers; L.spires = calm.spires
   L.trees.palm.forEach((t: any) => palm(ctx, t.x, t.y, t.z, t.s, t.turn))
   L.trees.acacia.forEach((t: any, i: number) => acacia(ctx, t.x, t.y, t.z, t.s, t.turn, i))
@@ -400,7 +398,7 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
     g.rotation.y = -t * 0.05 + 1.6
   })
   const birdEnv = { own, mat: () => lam({ emissiveIntensity: 0.3 }) as Material }
-  const birds = Array.from({ length: 6 }, (_, i) => {
+  const birds = Array.from({ length: typeof window !== 'undefined' && window.innerWidth < 700 ? 2 : 6 }, (_, i) => {
     const g = makeBird(birdEnv)
     g.scale.setScalar(5.5 + (i % 3) * 0.8)
     group.add(g)

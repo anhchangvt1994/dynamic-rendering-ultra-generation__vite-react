@@ -19,8 +19,9 @@ function broadleaf(c: Ctx, x: number, y: number, z: number, K: number, turn: num
   shadow(c, x, y, z, 1.2 * K)
   c.kit.add(cyl(0.085, 0.145, 0.76, 6), '#7d5539', mat({ p: [x, y + 0.44 * K, z], s: [1.08 * K, 1.24 * K, 1.08 * K] }))
   const col = (k: number) => pal[(i + k) % pal.length]
-  PUFFS.forEach(([px, py, pz, sx, sy, sz], k) => c.kit.add(puff, [col(0), col(1), col(2)][k % 3], mat({ p: [x + px * K, y + py * K, z + pz * K], s: [sx * K, sy * K, sz * K], r: [k * 0.9, turn + k * 1.3, k * 0.5] }), { tint: 0.03 }))
-  CARDS.forEach(([cx, cy, cz, rx, ry, rz, sc], k) => {
+  const mobile = typeof window !== 'undefined' && window.innerWidth < 700
+  PUFFS.filter((_, i) => !mobile || i < 3).forEach(([px, py, pz, sx, sy, sz], k) => c.kit.add(puff, [col(0), col(1), col(2)][k % 3], mat({ p: [x + px * K, y + py * K, z + pz * K], s: [sx * K, sy * K, sz * K], r: [k * 0.9, turn + k * 1.3, k * 0.5] }), { tint: 0.03 }))
+  CARDS.filter((_, i) => !mobile || i < 2).forEach(([cx, cy, cz, rx, ry, rz, sc], k) => {
     const m = (o: number) => mat({ p: [x + (cx + o * Math.sin(ry) * 0.036) * K, y + (cy + o * 0.02) * K, z + (cz + o * Math.cos(ry) * 0.036) * K], s: [sc * K, sc * K, K], r: [rx, ry + turn, rz] })
     c.kit.add(rosetteRim, rim, m(0), { tint: 0.01 })
     c.kit.add(rosette, col(k % 2 ? 1 : 0), m(1), { tint: 0.03 })
@@ -157,7 +158,9 @@ function plinth(c: Ctx, m: Matrix4, w: number, d: number) {
 function tiledRoof(c: Ctx, parent: Matrix4, width: number, height: number, depth: number, colour: string) {
   c.kit.add(gable(), colour, within(parent, { s: [width, height, depth] }), { tint: 0.015 })
   const clay = ['#b65b40', '#c46b4a', '#cf7854', '#b9674a', '#d38a62']
-  for (const t of roofTiles(width, depth, height)) c.kit.add(box(), clay[t.tint], within(parent, { p: [t.x, t.y, t.z], s: t.size as [number, number, number], r: [0, 0, t.angle] }), { tint: 0.015 })
+  const tiles = roofTiles(width, depth, height)
+  const mobile = typeof window !== 'undefined' && window.innerWidth < 700
+  for (const t of tiles.filter((_, i) => !mobile || i % 4 === 0)) c.kit.add(box(), clay[t.tint], within(parent, { p: [t.x, t.y, t.z], s: t.size as [number, number, number], r: [0, 0, t.angle] }), { tint: 0.015 })
   for (let z = -depth / 2 + 0.4; z < depth / 2; z += 0.85) c.kit.add(box(), '#aa583e', within(parent, { p: [0, height + 0.22, z], s: [0.65, 0.38, 0.9] }), { tint: 0.02 })
 }
 

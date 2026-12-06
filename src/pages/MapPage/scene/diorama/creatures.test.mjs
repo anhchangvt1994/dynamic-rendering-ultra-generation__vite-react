@@ -55,6 +55,23 @@ test('turtle: domed shell with scute colours, paddle flippers; strokes rest betw
   for (let t = 0; t < 12; t += 0.02) { const p = C.turtleStroke(t, 0); if (Math.abs(p.front) < 0.03) rest++; if (Math.abs(p.front) > 0.45) big++; assert.ok(Math.abs(p.front) < 0.7 && Math.abs(p.rear) < 0.4) }
   assert.ok(rest > 20 && big > 10, 'glides, then strokes')
 })
+test('paper balloon: rounded crown and full shoulders rather than a pointed diamond', () => {
+  const g = C.paperBalloon('#ff7aa8', '#ffe27a'), p = g.attributes.position, b = box(g)
+  const height = b.max.y - b.min.y
+  let crownRadius = 0, shoulderRadius = 0, neckRadius = 0, maxRadius = 0
+  for (let i = 0; i < p.count; i++) {
+    const v = (b.max.y - p.getY(i)) / height
+    const radius = Math.hypot(p.getX(i), p.getZ(i))
+    maxRadius = Math.max(maxRadius, radius)
+    if (v < 0.001) crownRadius = Math.max(crownRadius, radius)
+    if (Math.abs(v - 0.25) < 0.001) shoulderRadius = Math.max(shoulderRadius, radius)
+    if (v > 0.999) neckRadius = Math.max(neckRadius, radius)
+  }
+  assert.ok(crownRadius < 0.001, 'rounded crown closes at its pole')
+  assert.ok(shoulderRadius / maxRadius > 0.8, 'upper shoulders are full, not conical')
+  assert.ok(neckRadius / maxRadius < 0.25, 'narrow throat above basket')
+  assert.ok(height / (2 * maxRadius) < 1.4, 'envelope is not stretched into a pointed spindle')
+})
 test('paper balloon: tall teardrop with alternating gores', () => {
   const g = C.paperBalloon('#ff7aa8', '#ffe27a'), b = box(g)
   assert.ok(finite(g) && b.max.y - b.min.y > (b.max.x - b.min.x) * 1.05)
