@@ -7,7 +7,7 @@ import {
 } from '../../puppeteer-ssr/constants'
 import { getStore, setStore } from '../../store'
 import Console from '../ConsoleHandler'
-import { PROCESS_ENV } from '../InitEnv'
+import { ENV_MODE, PROCESS_ENV } from '../InitEnv'
 import {
   getDataPath,
   getPagesPath,
@@ -28,7 +28,9 @@ const workerManagerPath = getWorkerManagerPath()
 const { isMainThread } = require('worker_threads')
 
 const workerManager = (() => {
-  if (!isMainThread) return
+  // CleanerService is disabled in development; do not start its worker tasks
+  // merely because the SSR module imports these utilities.
+  if (!isMainThread || ENV_MODE === 'development') return
   return WorkerManager.init(
     path.resolve(
       __dirname,

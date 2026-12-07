@@ -117,7 +117,7 @@ try {
       close().finally(() => process.exit(code || 1))
     }
   })
-  await new Promise((resolve, reject) => {
+  const backendReady = new Promise((resolve, reject) => {
     const timeout = setTimeout(
       () =>
         reject(new Error('API backend did not become ready within 30 seconds')),
@@ -140,9 +140,14 @@ try {
     backend.once('error', failed)
     backend.once('exit', exited)
   })
-  vite = await createServer({ root, mode: 'development' })
-  if (backendExitError) throw backendExitError
-  await vite.listen()
+  // Prepare Vite while the child registers its routes; do not announce ready
+  // until both sides are ready. Attach the rejection handler immediately.
+  const viteReady = createServer({ root, mode: 'development', configLoader: 'native' })
+    .then(async (server) => {
+      vite = server
+      await vite.listen()
+    })
+  await Promise.all([backendReady, viteReady])
   if (backendExitError) throw backendExitError
   started = true
   console.log(

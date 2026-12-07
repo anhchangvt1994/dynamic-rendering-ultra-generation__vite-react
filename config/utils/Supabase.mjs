@@ -21,6 +21,7 @@ import net from 'net'
 import { fileURLToPath } from 'url'
 import { isEnabled, loadEnv } from './ServerEnv.mjs'
 import { loadSeeds, localSeedFiles, seedFiles } from './Seeds.mjs'
+import { readLocalStackCache, writeLocalStackCache } from './LocalSupabaseCache.mjs'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 // NOTE - The package's JS entry, run with this Node: node_modules/.bin/supabase
@@ -337,6 +338,37 @@ export async function ensureLocalSupabase() {
   if (!fs.existsSync(`${ROOT}supabase/config.toml`))
     throw new Error('supabase/config.toml is missing')
 
+  // A live, unchanged container with unchanged config/seeds needs no CLI
+  // discovery or reseeding. Health probes still run on every invocation.
+  const fingerprint = crypto.createHash('sha256')
+  const migrationDir = `${ROOT}supabase/migrations/`
+  const migrations = fs.existsSync(migrationDir)
+    ? fs.readdirSync(migrationDir).filter((name) => name.endsWith('.sql')).sort().map((name) => `${migrationDir}${name}`)
+    : []
+  for (const file of [`${ROOT}supabase/config.toml`, ...migrations, ...localSeedFiles()]) {
+    fingerprint.update(file).update(fs.readFileSync(file))
+  }
+  const digest = fingerprint.digest('hex')
+  const cacheFile = `${ROOT}node_modules/.cache/local-supabase/stack.json`
+  const inspect = spawnSync('docker', ['inspect', '--format', '{{.Id}}:{{.State.Running}}:{{.State.StartedAt}}', 'supabase_db_pokedex'], {
+    encoding: 'utf8', timeout: 1500, windowsHide: true,
+  })
+  const container = inspect.status === 0 && inspect.stdout.includes(':true:')
+    ? inspect.stdout.trim() : ''
+  const cached = readLocalStackCache(cacheFile, digest, container)
+  if (cached) {
+    try {
+      const healthy = await Promise.all(['/auth/v1/health', '/rest/v1/'].map(async (endpoint) => {
+        const response = await fetch(`${cached.url}${endpoint}`, {
+          headers: { apikey: cached.publishableKey }, signal: AbortSignal.timeout(500),
+        })
+        await response.body?.cancel()
+        return response.ok
+      }))
+      if (healthy.every(Boolean)) return cached
+    } catch { /* Fall back to normal provisioning when the stack is unhealthy. */ }
+  }
+
   await ensureDocker()
 
   let status = localStatus()
@@ -359,7 +391,9 @@ export async function ensureLocalSupabase() {
   log(`Ready at ${url}${mailUrl ? ` (emails: ${mailUrl})` : ''}`)
   // the quiz's media proxy (server/src/api/routes/quiz) reads rounds with it
   const serviceRoleKey = status.SERVICE_ROLE_KEY || status.SECRET_KEY || ''
-  return { url, publishableKey, mailUrl, serviceRoleKey }
+  const stack = { url, publishableKey, mailUrl, serviceRoleKey }
+  if (container) writeLocalStackCache(cacheFile, digest, container, stack)
+  return stack
 } // ensureLocalSupabase
 
 // ---------------------------------------------------------------------------
