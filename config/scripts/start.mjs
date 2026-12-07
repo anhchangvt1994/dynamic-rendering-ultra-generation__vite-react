@@ -5,12 +5,11 @@ async function runScript() {
   try {
     await preflight()
 
-    await runCommand('node', ['server/server-build.js'])
+    await runCommand(process.execPath, ['server/server-build.js'], { shell: false })
 
-    await runCommand('./node_modules/.bin/cross-env', [
-      'ENV=production',
-      'node -r sucrase/register server/dist/index.uws.js',
-    ])
+    await runCommand(process.execPath, [
+      '-r', 'sucrase/register', 'server/dist/index.uws.js',
+    ], { shell: false, env: { ...process.env, ENV: 'production' } })
   } catch (err) {
     console.error(err.message)
     process.exit(1)

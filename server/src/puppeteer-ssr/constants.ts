@@ -289,6 +289,7 @@ export const puppeteer = (() => {
 export type TBrowserEngine = 'chromium' | 'lightpanda'
 
 export const BROWSER_ENGINE: TBrowserEngine =
+  process.platform !== 'win32' &&
   String(PROCESS_ENV.BROWSER_ENGINE || '').toLowerCase() === 'lightpanda'
     ? 'lightpanda'
     : 'chromium'

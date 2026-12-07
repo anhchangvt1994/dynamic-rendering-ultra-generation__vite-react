@@ -19,6 +19,7 @@ import {
   LIGHTPANDA_VERSION,
 } from './LightpandaInstaller.mjs'
 import { isEnabled, loadEnv } from './ServerEnv.mjs'
+import { resolveBrowserEngine } from './BrowserEngine.mjs'
 import { ensureLocalSupabase, ensureSelfHostedSupabase } from './Supabase.mjs'
 
 const LOCAL_HOSTS = ['', '127.0.0.1', 'localhost', '::1', '0.0.0.0']
@@ -319,8 +320,9 @@ export default async function preflight({
 } = {}) {
   const resolvedEnv = loadEnv(env)
 
-  const isLightpanda =
-    String(resolvedEnv.BROWSER_ENGINE || '').toLowerCase() === 'lightpanda'
+  const isLightpanda = resolveBrowserEngine(resolvedEnv.BROWSER_ENGINE) === 'lightpanda'
+  if (process.platform === 'win32' && String(resolvedEnv.BROWSER_ENGINE).toLowerCase() === 'lightpanda')
+    log('Lightpanda is not supported on Windows; using Chromium')
 
   if (isLightpanda) await ensureLightpanda(resolvedEnv)
 
