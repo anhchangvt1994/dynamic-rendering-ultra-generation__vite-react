@@ -135,7 +135,9 @@ const scanToCleanBrowsers = async (
   expiredTime = 1,
   browserStore
 ) => {
-  if (fs.existsSync(dirPath)) {
+  // WorkerManager also invokes registered tasks without arguments at startup.
+  // That warm-up must not perform filesystem operations or cleanup.
+  if (typeof dirPath === 'string' && dirPath.length > 0 && fs.existsSync(dirPath)) {
     let browserList
 
     try {
@@ -198,7 +200,9 @@ const scanToCleanOutdateBrowsers = async (outdateBrowser) => {
 } // scanToCleanOutdateBrowsers
 
 const scanToCleanPages = (dirPath: string) => {
-  if (fs.existsSync(dirPath)) {
+  // WorkerManager also invokes registered tasks without arguments at startup.
+  // That warm-up must not perform filesystem operations or cleanup.
+  if (typeof dirPath === 'string' && dirPath.length > 0 && fs.existsSync(dirPath)) {
     let pageList
 
     try {
@@ -258,7 +262,9 @@ const scanToCleanViews = (
     forceToClean?: boolean
   }
 ) => {
-  if (fs.existsSync(dirPath)) {
+  // WorkerManager also invokes registered tasks without arguments at startup.
+  // That warm-up must not perform filesystem operations or cleanup.
+  if (typeof dirPath === 'string' && dirPath.length > 0 && fs.existsSync(dirPath)) {
     let viewList
 
     try {
