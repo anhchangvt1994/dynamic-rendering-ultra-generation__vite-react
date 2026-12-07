@@ -164,7 +164,8 @@ function Layout() {
         {searchBarOfPage}
         <EvolutionHost />
       </MainContainerStyle>
-      <PortraitGuard />
+      {/* Orientation belongs to the viewer, never to the crawler viewport. */}
+      {RenderingInfo.type !== 'SSR' && !RenderingInfo.loader && <PortraitGuard />}
     </div>
   )
 }
