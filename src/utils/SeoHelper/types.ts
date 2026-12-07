@@ -15,7 +15,6 @@ export interface ISetSeoTagOptionsParam {
   [SeoTagsEnum.og_url]?: string
   [SeoTagsEnum.og_type]?: string
   [SeoTagsEnum.og_site_name]?: string
-  [SeoTagsEnum.og_site_name]?: string
   [SeoTagsEnum.author]?: string
   [SeoTagsEnum.googlebot]?: string
   [SeoTagsEnum.google_site_verification]?: string

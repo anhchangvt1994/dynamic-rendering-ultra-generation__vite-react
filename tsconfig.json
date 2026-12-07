@@ -53,6 +53,8 @@
     // https://www.typescriptlang.org/tsconfig#noEmit
     // https://stackoverflow.com/questions/55002137/typescript-noemit-use-case
     "noEmit": true,
+    // Explicit .ts imports let Node's native loader resolve Vite config modules.
+    "allowImportingTsExtensions": true,
 
     // NOTE - This option allow us to use .tsx in project
     // https://www.typescriptlang.org/tsconfig#jsx

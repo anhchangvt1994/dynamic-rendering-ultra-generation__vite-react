@@ -1,6 +1,6 @@
-import type { IStore } from '../store';
-import store from '../store';
-import getFileSize from './getFileSize';
+import type { IStore } from '../store.ts';
+import store from '../store.ts';
+import getFileSize from './getFileSize.ts';
 
 const splitChunkHandler = () => {
   let _store: IStore

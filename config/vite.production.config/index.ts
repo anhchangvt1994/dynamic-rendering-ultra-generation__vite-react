@@ -1,22 +1,24 @@
 import type { RollupAliasOptions } from '@rollup/plugin-alias'
 // import type { UserConfig } from 'vite'
-import NormalSplitChunks from '../plugins/NormalSplitChunks'
-import SplitJsonArray, { jsonPartChunk } from '../plugins/SplitJsonArray'
-import splitChunkConstants from './utils/splitChunkConstants'
-import splitChunkContexts from './utils/splitChunkContexts'
-import splitChunkHooks from './utils/splitChunkHooks'
-import splitChunkRoutes from './utils/splitChunkRoutes'
-import splitChunkSchemas from './utils/splitChunkSchemas'
-import splitChunkStore from './utils/splitChunkStore'
-import splitChunkUtils from './utils/splitChunkUtils'
-import splitChunkPageParts from './utils/splitChunkPageParts'
-import splitChunkThree from './utils/splitChunkThree'
-import splitChunkVendors from './utils/splitChunkVendors'
+import NormalSplitChunks from '../plugins/NormalSplitChunks.ts'
+import BudgetChunks from '../plugins/BudgetChunks.mjs'
+import SplitJsonArray, { jsonPartChunk } from '../plugins/SplitJsonArray.ts'
+import splitChunkConstants from './utils/splitChunkConstants.ts'
+import splitChunkContexts from './utils/splitChunkContexts.ts'
+import splitChunkHooks from './utils/splitChunkHooks.ts'
+import splitChunkRoutes from './utils/splitChunkRoutes.ts'
+import splitChunkSchemas from './utils/splitChunkSchemas.ts'
+import splitChunkStore from './utils/splitChunkStore.ts'
+import splitChunkUtils from './utils/splitChunkUtils.ts'
+import splitChunkPageParts from './utils/splitChunkPageParts.ts'
+import splitChunkThree from './utils/splitChunkThree.ts'
+import splitChunkVendors from './utils/splitChunkVendors.ts'
 
 export default (): any => {
   return {
     // NOTE - If you want to use Regex please use /...\/([^/]+)/ to split chunks right way
     plugins: [
+      BudgetChunks(),
       // the shard catalog (every species) is one ~170 KB JSON file
       SplitJsonArray({
         file: 'src/pages/QuizPage/shards/catalog.json',

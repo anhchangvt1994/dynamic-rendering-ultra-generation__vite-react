@@ -1,5 +1,5 @@
 import tailwind from '@tailwindcss/vite'
-import react from '@vitejs/plugin-react-swc'
+import react from '@vitejs/plugin-react'
 import autoprefixer from 'autoprefixer'
 import fs from 'fs'
 import { fileURLToPath } from 'node:url'
@@ -7,14 +7,12 @@ import path from 'path'
 import postcssSimpleVars from 'postcss-simple-vars'
 import { defineConfig } from 'vite'
 import EnvironmentPlugin from 'vite-plugin-environment'
-import viteDevelopmentConfig from './config/vite.development.config'
-import viteProductionConfig, {
-  aliasExternal,
-} from './config/vite.production.config'
+import { isOptionalRouterApiWarning } from './config/utils/BuildWarnings.mjs'
+import BudgetChunks from './config/plugins/BudgetChunks.mjs'
 
 import { ENV_OBJECT_DEFAULT } from './config/env/env.mjs'
-import { getPort } from './config/utils/PortHandler'
-import vitePrepareConfig from './config/vite.prepare.config'
+import { getPort } from './config/utils/PortHandler/index.js'
+import vitePrepareConfig from './config/vite.prepare.config.mjs'
 
 const resolve = resolveTsconfigPathsToAlias()
 
@@ -33,13 +31,17 @@ const PREACT_ALIASES = [
 const THREE_ALIASES = [
   {
     find: /^three$/,
-    replacement: path.resolve(__dirname, 'node_modules/three/src/Three.js'),
+    replacement: path.resolve(import.meta.dirname, 'node_modules/three/src/Three.js'),
   },
 ]
 
-export default defineConfig(({ mode, command }) => {
-  const ViteConfigWithMode = getViteConfigWithMode(mode)
-  const config = ViteConfigWithMode?.() ?? {}
+export default defineConfig(async ({ mode, command }) => {
+  // Production chunk rules read the filesystem; none are needed by dev.
+  const modeConfig = mode === 'development'
+    ? await import('./config/vite.development.config.ts')
+    : await import('./config/vite.production.config/index.ts')
+  const config = modeConfig.default?.() ?? {}
+  const aliasExternal = modeConfig.aliasExternal ?? { entries: {} }
   const apiPort = Number(
     process.env.DEV_API_PORT || getPort('PUPPETEER_SSR_PORT') || 8080
   )
@@ -86,6 +88,10 @@ export default defineConfig(({ mode, command }) => {
       ],
     },
     optimizeDeps: {
+      // NOTE - Scan the app entry only. By default Vite crawls every .html in
+      // the repo (server error pages, supabase mail templates, graph reports)
+      // before the dev server can answer its first request
+      entries: ['index.html'],
       include: [
         'react',
         'react-dom/client',
@@ -102,20 +108,30 @@ export default defineConfig(({ mode, command }) => {
           }
         : {}),
     },
-    esbuild:
-      command === 'build'
-        ? { drop: ['console'], legalComments: 'none' }
-        : undefined,
+    worker: {
+      format: 'es',
+      plugins: () => [BudgetChunks()],
+    },
     build: {
       assetsDir: '',
-      rollupOptions: {
+      // NOTE - Every supported browser has native modulepreload
+      modulePreload: { polyfill: false },
+      rolldownOptions: {
+        onwarn(warning, defaultHandler) {
+          if (!isOptionalRouterApiWarning(warning)) defaultHandler(warning)
+        },
         output: {
           chunkFileNames() {
             return `[name].[hash].js`
           },
+          // NOTE - Oxc minifier (Vite 8 default, no esbuild needed): merged
+          // into Vite's own minify settings; drops console.* and legal comments
+          minify: {
+            compress: { dropConsole: true },
+            codegen: { legalComments: 'none' },
+          },
         },
       },
-      minify: 'esbuild',
       reportCompressedSize: false,
       // NOTE - Budget per file (kB): a chunk over it is reported on every
       // build (React runs as Preact in production to fit, see PREACT_ALIASES)
@@ -133,7 +149,21 @@ export default defineConfig(({ mode, command }) => {
         ],
       },
       watch: {
-        ignored: ['**/server/**', '**/dist/**', '**/.cache/**'],
+        // NOTE - Every watched file costs a native watcher (Windows: seconds
+        // at start-up): only src, public and config are Vite's to watch.
+        ignored: [
+          '**/server/**',
+          '**/dist/**',
+          '**/.cache/**',
+          '**/pokemon-art/**', // ~10k generated art files
+          '**/graphify-out/**',
+          '**/docs/**',
+          '**/READMORE/**',
+          '**/supabase/**',
+          '**/infra/**',
+          '**/tools/**',
+          '**/.claude/**',
+        ],
       },
       proxy:
         mode === 'development'
@@ -158,7 +188,7 @@ export default defineConfig(({ mode, command }) => {
                     )
                   ) {
                     req.headers['static-html-path'] = path.resolve(
-                      __dirname,
+                      import.meta.dirname,
                       './config/templates/index.development.html'
                     )
                   } else return req.url
@@ -178,20 +208,12 @@ export default defineConfig(({ mode, command }) => {
   }
 })
 
-const getViteConfigWithMode = (mode: any) => {
-  if (!mode) return
-
-  return mode === 'development' ? viteDevelopmentConfig : viteProductionConfig
-} // getViteConfigFilePathWithMode(mode?: 'development' | 'production')
-
 function resolveTsconfigPathsToAlias(tsconfigPath = 'tsconfig.json') {
-  const __filename = fileURLToPath(import.meta.url)
-  const __dirname = path.dirname(__filename)
   // NOTE - Get json content without comment line (ignore error JSON parse some string have unexpected symbol)
   // https://stackoverflow.com/questions/40685262/read-json-file-ignoring-custom-comments
   const tsconfig = JSON.parse(
     fs
-      .readFileSync(path.resolve(__dirname, tsconfigPath))
+      .readFileSync(path.resolve(import.meta.dirname, tsconfigPath))
       ?.toString()
       .replace(/\\"|"(?:\\"|[^"])*"|(\/\/.*|\/\*[\s\S]*?\*\/)/g, (m, g) =>
         g ? '' : m
@@ -207,7 +229,7 @@ function resolveTsconfigPathsToAlias(tsconfigPath = 'tsconfig.json') {
       .map(([pathKey, pathValues]) => {
         const key = pathKey.replace('/*', '')
         const value = path.resolve(
-          __dirname,
+          import.meta.dirname,
           baseUrl,
           (pathValues as Array<string>)[0].replace(/[\/|\*]+(?:$)/g, '')
         )
@@ -217,7 +239,7 @@ function resolveTsconfigPathsToAlias(tsconfigPath = 'tsconfig.json') {
 
   return {
     alias: {
-      src: path.resolve(__dirname, 'src'),
+      src: path.resolve(import.meta.dirname, 'src'),
       ...alias,
     },
   }

@@ -17,7 +17,7 @@ export default (
       )
         return
 
-      const output = config.build?.rollupOptions?.output as any
+      const output = config.build?.rolldownOptions?.output as any
       output.manualChunks = function (pathName, meta) {
         /**
          * NOTE - refer to
@@ -26,7 +26,8 @@ export default (
         for (const splitChunkCondition of splitChunkConfig) {
           const moduleInfo = meta.getModuleInfo(pathName)
 
-          if (!moduleInfo?.isIncluded) continue
+          // Rolldown does not expose Rollup's isIncluded flag here.
+          if (!moduleInfo || moduleInfo.isIncluded === false) continue
 
           let name = ''
 

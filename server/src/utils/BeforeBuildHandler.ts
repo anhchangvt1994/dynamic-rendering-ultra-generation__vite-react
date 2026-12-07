@@ -3,7 +3,7 @@ import path from 'path'
 import {
   handleAutoImport,
   handleImportMetaENV,
-} from '../../../config/vite.prepare.config'
+} from '../../../config/vite.prepare.config.mjs'
 
 // NOTE - Reset types
 Promise.all([handleAutoImport(true), handleImportMetaENV()])

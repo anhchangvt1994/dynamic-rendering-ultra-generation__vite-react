@@ -1,5 +1,5 @@
-import { initStore } from '../store'
-import splitChunkHanler from './splitChunkHandler'
+import { initStore } from '../store.ts'
+import splitChunkHanler from './splitChunkHandler.ts'
 
 const splitChunkRoutesRegex = /routes\/([^/]+)/
 const nodeModulesRegex = /node_modules\/([^/]+)/

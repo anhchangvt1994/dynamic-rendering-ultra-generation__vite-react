@@ -2,27 +2,21 @@ import fs from 'fs'
 import path from 'path'
 import AutoImport from 'unplugin-auto-import/vite'
 import { ENV_OBJECT_DEFAULT, promiseENVWriteFileSync } from './env/env.mjs'
-import { generateDTS } from './types/dts-generator.mjs'
-
-// NOTE - If you are using ESM, uncomment the following lines
-// import { fileURLToPath } from 'node:url'
-// const __filename = fileURLToPath?.(import.meta.url)
-// const __dirname = path.dirname(__filename)
 
 // NOTE - This is path of auto-import type declaration
-const dtsAutoImportLibsPath = path.resolve(__dirname, './auto-imports.d.ts')
+const dtsAutoImportLibsPath = path.resolve(import.meta.dirname, './auto-imports.d.ts')
 const dtsAutoImportTypesPath = path.resolve(
-  __dirname,
+  import.meta.dirname,
   './auto-imports-type.d.ts'
 )
 
 // NOTE - This is path of auto-import eslint
 const eslintAutoImportLibsPath = path.join(
-  __dirname,
+  import.meta.dirname,
   './.eslintrc-auto-import.json'
 )
 const eslintAutoImportTypesPath = path.join(
-  __dirname,
+  import.meta.dirname,
   './.eslintrc-auto-import-type.json'
 )
 
@@ -140,6 +134,10 @@ const getAutoImportLibs = () =>
         '@reduxjs/toolkit/query/react': ['createApi', 'fetchBaseQuery'],
       },
     ],
+    // NOTE - React's `use` is never auto-imported: production runs on Preact
+    // (preact/compat has no `use`) and a props/variable named `use` must not
+    // pull in a missing export
+    ignore: ['use'],
     dts: dtsAutoImportLibsPath,
     eslintrc: {
       enabled: true,
@@ -230,8 +228,9 @@ export const handleAutoImport = (enable = false) => {
 } // handleAutoImport
 
 export const handleImportMetaENV = () => {
-  promiseENVWriteFileSync.then(function () {
-    generateDTS({
+  return promiseENVWriteFileSync.then(async function () {
+    const { generateDTS } = await import('./types/dts-generator.mjs')
+    return generateDTS({
       input: ENV_OBJECT_DEFAULT,
       outputDir: './config/types',
       filename: 'ImportMeta.d.ts',
@@ -239,9 +238,9 @@ export const handleImportMetaENV = () => {
   })
 } // handleImportMetaENV
 
-if (process.env.NODE_ENV === 'development') {
-  Promise.all([handleAutoImport(true), handleImportMetaENV()])
-}
+// AutoImport's Vite hooks maintain declarations in development. Do not delete
+// and regenerate them a second time during config evaluation (or load quicktype).
+// Build preflight explicitly generates the environment declarations.
 
 // NOTE - export the prepare configuration
 export default {

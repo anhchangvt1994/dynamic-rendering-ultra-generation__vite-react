@@ -1,4 +1,4 @@
-import splitChunkHanler from './splitChunkHandler'
+import splitChunkHanler from './splitChunkHandler.ts'
 
 const splitChunkHooksRegex = /hooks\/([^/]+)/
 const componentsRegex = /components\/([^/]+)/

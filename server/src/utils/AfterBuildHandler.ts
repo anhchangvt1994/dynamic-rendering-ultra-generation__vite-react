@@ -31,7 +31,7 @@ const _getViewsPath = () => {
 
 	if (!fs.existsSync(viewsPath)) {
 		try {
-			fs.mkdirSync(viewsPath)
+			fs.mkdirSync(viewsPath, { recursive: true })
 		} catch (err) {
 			console.error(err)
 		}

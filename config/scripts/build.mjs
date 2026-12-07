@@ -22,12 +22,17 @@ async function runScript() {
     ])
 
     const checks = await Promise.allSettled([
-      runCommand('./node_modules/.bin/tsc', [
+      // NOTE - TypeScript 7 (native) is a type-checker only, ~6x faster than the
+      // JS tsc; typescript-eslint keeps using TypeScript 5. Run through node so
+      // it also works on Windows (no .bin shim)
+      runCommand(process.execPath, [
+        'node_modules/typescript-native/bin/tsc',
         '--incremental',
         '--tsBuildInfoFile',
         'node_modules/.cache/build-tsconfig.tsbuildinfo',
       ]),
-      runCommand('./node_modules/.bin/eslint', [
+      runCommand(process.execPath, [
+        'node_modules/eslint/bin/eslint.js',
         'src/**/*.{t,j}s{,x}',
         '--no-error-on-unmatched-pattern',
         '--quiet',
@@ -42,7 +47,8 @@ async function runScript() {
     if (failedCheck) throw failedCheck.reason
 
     const staging = process.env.DEPLOY_STAGING_DIR
-    await runCommand('./node_modules/.bin/vite', [
+    await runCommand(process.execPath, [
+      'node_modules/vite/bin/vite.js',
       'build',
       ...(staging ? ['--outDir', `${staging}/dist`] : []),
     ])
