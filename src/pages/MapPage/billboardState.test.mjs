@@ -28,3 +28,11 @@ test('the next slot is never more than 10 minutes away', () => {
   assert.equal(nextSlotDelay(599999), 1)
   assert.equal(nextSlotDelay(600000), 600000)
 })
+
+import { readFileSync } from 'node:fs'
+test('town name tags stay hidden on the map (the items remain only as camera targets)', () => {
+  const src = readFileSync(new URL('./scene/Billboards.ts', import.meta.url), 'utf8')
+  const town = src.slice(src.indexOf("// town name pills"), src.indexOf("// nobody stands on anybody"))
+  assert.match(town, /it\.group\.visible = false/)
+  assert.doesNotMatch(town, /it\.want = 1/)
+})

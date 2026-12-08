@@ -441,7 +441,9 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
       ;(it.sprite.material as SpriteMaterial).needsUpdate = true
       it.group.remove(it.line, it.shadow)
       it.ratio = ratio
-      it.want = 1
+      // Town tags are not drawn: the item only gives the camera a point to fly to (positionOf).
+      it.group.visible = false
+      it.want = 0
       made.push(it)
     })
     // nobody stands on anybody: push the movers apart, towns and landmark stay put
