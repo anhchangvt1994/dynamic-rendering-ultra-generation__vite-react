@@ -51,3 +51,11 @@ export function flyPose(from, to, u, bump = 0.25) {
     dist: lerp(from.dist, to.dist, u) * (1 + Math.sin(u * Math.PI) * bump),
   }
 }
+
+/**
+ * In the region view the island is drawn this much larger while the camera stays put and sprites keep their pixel
+ * size, so the same characters spread over 1.5x the land: a screen shows fewer of them and they stop crowding.
+ */
+export const REGION_SPACE = 1.5
+/** Island scale for `mix` 0 (carousel) .. 1 (inside the region). */
+export const regionSpace = (mix) => 1 + (REGION_SPACE - 1) * mix

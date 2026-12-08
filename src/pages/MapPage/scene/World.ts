@@ -1,7 +1,7 @@
 import { PAPER_SKY } from './paperSky.mjs'
 import { createPaperPass } from './paperPassGl'
 import { AmbientLight, Color, DirectionalLight, Euler, Fog, HemisphereLight, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
-import { FOV, ease, flyPose, focusPose, overviewPose, regionPose } from '../camera.mjs'
+import { FOV, REGION_SPACE, ease, flyPose, focusPose, overviewPose, regionPose, regionSpace } from '../camera.mjs'
 import { SPACING, clampIndex, slotAt } from '../carousel.mjs'
 import { integrateVelocity, projectCarouselIndex, springStep, velocityFromSamples } from './gestureMotion.mjs'
 import { REGIONS } from '../data/regions.mjs'
@@ -68,6 +68,8 @@ const FLIGHT_S = 1.5
 const T = REGION_R * TRAY
 const UNIT = T * 0.85
 const v3 = (a: number[]) => new Vector3(a[0], a[1], a[2])
+/** A point of the active island, local → world, once it has grown to its region size. */
+const scaled = (p: number[]) => p.map((v) => v * REGION_SPACE) as [number, number, number]
 
 export function createWorld(opts: WorldOptions): World {
   const { canvas, reduced } = opts
@@ -149,6 +151,8 @@ export function createWorld(opts: WorldOptions): World {
   let raf = 0
   let last = performance.now()
   const vanish = new Map<string, number>(REGIONS.map((r: any) => [r.id, 0]))
+  // how far each island has grown to its region size (0 = carousel, 1 = inside the region)
+  const space = new Map<string, number>(REGIONS.map((r: any) => [r.id, 0]))
 
   // the carousel: `pos` slides (fractional while a finger drags), `index` is where it settles
   let pos = 0
@@ -348,7 +352,10 @@ export function createWorld(opts: WorldOptions): World {
       const gone = vanish.get(id)! + (((region && id !== region ? 1 : 0) - vanish.get(id)!) * Math.min(1, dt * 4))
       vanish.set(id, gone)
       const grow = reduced ? 1 : ease(Math.min(1, (time - born.get(id)!) / 0.45))
-      const sc = s.scale * (1 - ease(Math.min(1, gone))) * grow
+      const wideTo = region === id ? 1 : 0
+      const wide = reduced ? wideTo : space.get(id)! + (wideTo - space.get(id)!) * Math.min(1, dt * 2.5)
+      space.set(id, wide)
+      const sc = s.scale * (1 - ease(Math.min(1, gone))) * grow * regionSpace(ease(Math.min(1, wide)))
       island.root.position.set(s.x * UNIT, s.y * T, s.z * T)
       island.root.rotation.y = s.yaw
       island.root.scale.setScalar(Math.max(0.0001, sc))
@@ -437,7 +444,7 @@ export function createWorld(opts: WorldOptions): World {
     const k = (2 * dist * Math.tan((camera.fov * Math.PI) / 360)) / vh
     target.x -= dx * k
     target.z -= (dy * k) / Math.max(0.35, Math.sin(Math.abs(pitch)))
-    const lim = region ? REGION_R * 0.92 : T * 0.75
+    const lim = region ? REGION_R * 0.92 * REGION_SPACE : T * 0.75
     const d = Math.hypot(target.x, target.z)
     if (d > lim) {
       target.x *= lim / d
@@ -552,7 +559,7 @@ export function createWorld(opts: WorldOptions): World {
     }
     if (h.kind === 'town') {
       const t = boards.positionOf('town', h.id, region ?? undefined)
-      if (t) fly(focusPose(t.local, poseFor(region), 0.42))
+      if (t) fly(focusPose(scaled(t.local), poseFor(region), 0.42))
       return
     }
     if (touch) setHover(h, now.x, now.y, true)
@@ -676,7 +683,7 @@ export function createWorld(opts: WorldOptions): World {
     focus(kind, id, regionId) {
       const at = boards.positionOf(kind, id, regionId)
       if (!at) return
-      fly(focusPose(at.local, poseFor(at.island), 0.4))
+      fly(focusPose(scaled(at.local), poseFor(at.island), 0.4))
     },
     select: (hit) => boards.select(hit),
     artOf: (pokemonId) => boards.artOf(pokemonId),

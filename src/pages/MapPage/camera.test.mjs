@@ -49,3 +49,18 @@ test('fit distance is monotonic and a sprite shrinks with distance', () => {
   assert.ok(fitDistance({ halfW: 100, halfH: 60, fovDeg: 40, aspect: 1 }) > fitDistance({ halfW: 50, halfH: 60, fovDeg: 40, aspect: 1 }))
   assert.ok(pixelsOf(5, 100, 40, 800) > pixelsOf(5, 200, 40, 800))
 })
+
+import { REGION_SPACE, regionSpace } from './camera.mjs'
+import { readFileSync } from 'node:fs'
+test('the region view draws the island at least 50% larger than the overview', () => {
+  assert.ok(REGION_SPACE >= 1.5)
+  assert.equal(regionSpace(0), 1)
+  assert.equal(regionSpace(1), REGION_SPACE)
+  assert.ok(regionSpace(0.5) > 1 && regionSpace(0.5) < REGION_SPACE)
+})
+test('world code follows the larger island: pan limit and camera focus scale with it', () => {
+  const world = readFileSync(new URL('./scene/World.ts', import.meta.url), 'utf8')
+  assert.match(world, /REGION_R \* 0\.92 \* REGION_SPACE/)
+  assert.match(world, /focusPose\(scaled\(at\.local\)/)
+  assert.match(world, /focusPose\(scaled\(t\.local\)/)
+})
