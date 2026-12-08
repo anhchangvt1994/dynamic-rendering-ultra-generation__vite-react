@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { parseSync } from 'rolldown/utils'
 
@@ -133,16 +134,62 @@ export default function BudgetChunks() {
           }
         }
         for (const id of ids) if (!indices.has(id)) visit(id)
-        // Tarjan emits SCCs dependency-first. Merge only consecutive SCCs in
-        // that order so contracting them cannot introduce a chunk cycle.
+        // Route-aware budgets. A module's signature is the set of entry /
+        // dynamic-import roots that statically reach it; only modules sharing a
+        // signature are batched together, so a page never downloads code that
+        // only other pages need. Imports always point to a superset signature
+        // (or the same one, in dependency order), so chunks cannot form a cycle.
+        const rootIndex = new Map()
+        for (const id of ids) {
+          const info = meta.getModuleInfo(id)
+          if (info?.isEntry || info?.dynamicImporters?.length)
+            rootIndex.set(id, rootIndex.size)
+        }
+        const reached = new Map()
+        for (const [root, bit] of rootIndex) {
+          const seen = new Set([root])
+          const walk = [root]
+          while (walk.length) {
+            const id = walk.pop()
+            if (!reached.has(id)) reached.set(id, [])
+            reached.get(id).push(bit)
+            for (const dep of meta.getModuleInfo(id)?.importedIds ?? [])
+              if (!seen.has(dep)) {
+                seen.add(dep)
+                walk.push(dep)
+              }
+          }
+        }
+        const signatureOf = (id) => (reached.get(id) ?? [-1]).join(',')
+        // Unique per signature: equal chunk names would merge unrelated groups.
+        const labelOf = (signature) => {
+          const hash = crypto
+            .createHash('sha1')
+            .update(signature)
+            .digest('hex')
+            .slice(0, 6)
+          const bits = signature.split(',').map(Number)
+          if (bits.length === 1 && bits[0] >= 0) {
+            const root = [...rootIndex].find(([, bit]) => bit === bits[0])?.[0]
+            const parts = String(root ?? '')
+              .split('?')[0]
+              .split(/[\\/]/)
+              .filter(Boolean)
+            const base = parts.at(-1)?.replace(/\.[^.]+$/, '')
+            const name = /^index$/i.test(base ?? '') ? parts.at(-2) : base
+            if (name) return `${name.replace(/[^\w-]/g, '-')}-${hash}`
+          }
+          return `shared-${hash}`
+        }
+        // Tarjan emits SCCs dependency-first: merge consecutive SCCs per signature.
         const components = new Map()
         for (const [id, component] of groupOf) {
           if (!components.has(component)) components.set(component, [])
           components.get(component).push(id)
         }
-        let batch = 0,
-          bytes = 0
+        const batches = new Map()
         for (const members of components.values()) {
+          const signature = signatureOf(members[0])
           const weight = members.reduce((sum, id) => {
             let source = sources.get(id)
             if (!source) {
@@ -152,12 +199,18 @@ export default function BudgetChunks() {
             }
             return sum + (source?.length ?? 1000)
           }, 0)
-          if (bytes && bytes + weight > 100000) {
-            batch++
-            bytes = 0
+          let state = batches.get(signature)
+          if (!state) {
+            state = { batch: 0, bytes: 0, label: labelOf(signature) }
+            batches.set(signature, state)
           }
-          for (const id of members) groupOf.set(id, `part-${batch}`)
-          bytes += weight
+          if (state.bytes && state.bytes + weight > 100000) {
+            state.batch++
+            state.bytes = 0
+          }
+          for (const id of members)
+            groupOf.set(id, `${state.label}-${state.batch}`)
+          state.bytes += weight
         }
         cachedGroups = groupOf
         return groupOf.get(moduleId)
