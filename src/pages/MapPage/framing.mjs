@@ -55,3 +55,22 @@ export function pickNearest(points, pointer, minRadius = 28) {
   }
   return best
 }
+
+/**
+ * `declutter`, but only among points a player can actually see. Points that are off-screen, behind the camera
+ * (|depth| > 1) or filtered out (`hidden`) never take a slot, so panning to a part of the island that is not
+ * crowded by higher-priority characters elsewhere still shows its Pokémon.
+ * points: [{ x, y, size, priority, depth, hidden? }], bounds: { w, h, margin } → Set of kept indexes.
+ */
+export function declutterOnScreen(points, { w, h, margin = 0 }, gap = 0.7, max = Infinity) {
+  const index = []
+  const visible = []
+  points.forEach((p, i) => {
+    if (p.hidden || !(Math.abs(p.depth) <= 1)) return
+    if (p.x < -margin || p.x > w + margin || p.y < -margin || p.y > h + margin) return
+    index.push(i)
+    visible.push(p)
+  })
+  const kept = declutter(visible, gap, max)
+  return new Set([...kept].map((j) => index[j]))
+}

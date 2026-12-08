@@ -48,3 +48,26 @@ test('declutter never keeps more than max', () => {
   assert.equal(kept.size, 4)
   assert.ok(kept.has(9) && kept.has(8) && !kept.has(0))
 })
+
+import { declutterOnScreen } from './framing.mjs'
+test('off-screen and filtered-out points never use up the on-screen budget', () => {
+  const bounds = { w: 400, h: 800, margin: 40 }
+  const far = Array.from({ length: 30 }, (_, i) => ({ x: 2000 + i * 100, y: 300, size: 50, priority: 100, depth: 0.5 }))
+  const behind = [{ x: 200, y: 300, size: 50, priority: 100, depth: 1.4 }]
+  const hidden = [{ x: 100, y: 100, size: 50, priority: 100, depth: 0.5, hidden: true }]
+  const near = [0, 1, 2].map((i) => ({ x: 60 + i * 140, y: 400, size: 50, priority: 1, depth: 0.5 }))
+  const all = [...far, ...behind, ...hidden, ...near]
+  const kept = declutterOnScreen(all, bounds, 0.95, 3)
+  assert.deepEqual([...kept].sort((a, b) => a - b), [32, 33, 34])
+})
+test('on-screen points still thin out by priority and the max', () => {
+  const bounds = { w: 400, h: 800, margin: 40 }
+  const pts = [
+    { x: 100, y: 100, size: 50, priority: 5, depth: 0 },
+    { x: 110, y: 100, size: 50, priority: 9, depth: 0 },
+    { x: 300, y: 500, size: 50, priority: 1, depth: 0 },
+    { x: 300, y: 650, size: 50, priority: 0, depth: 0 },
+  ]
+  assert.deepEqual([...declutterOnScreen(pts, bounds, 0.95, 3)].sort(), [1, 2, 3])
+  assert.deepEqual([...declutterOnScreen(pts, bounds, 0.95, 2)].sort(), [1, 2])
+})

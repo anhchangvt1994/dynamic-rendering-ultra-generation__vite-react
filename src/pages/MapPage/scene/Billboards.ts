@@ -7,7 +7,7 @@ import { TYPE_DATA } from '../../../components/pokemon-page/type-data.mjs'
 import { typesOf } from '../../../components/pokemon-page/type-index.mjs'
 import { auraOf, textureBudget, visibleKinds } from '../billboardState.mjs'
 import { challengeCueGeometry, challengeMarker, challengeVisual, markerGlyph } from './challengeMarker.mjs'
-import { declutter, pickNearest, spriteLimits, spriteScale } from '../framing.mjs'
+import { declutterOnScreen, pickNearest, spriteLimits, spriteScale } from '../framing.mjs'
 import { scheduleSpread } from './spreadScheduler.mjs'
 import { portraitSvg } from '../portrait.mjs'
 import { characterSticker } from '../characterStickers.mjs'
@@ -637,13 +637,14 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
         if (it.challengeRing) it.challengeRing.visible = drawn
         if (it.challengeIcon) it.challengeIcon.visible = drawn
       }
-      // thin out whatever lands on top of something more important
-      if (frame % 8 === 0 && live.length) {
-        const pts = live.map((it) => ({ x: it.sx, y: it.sy, size: it.px, priority: it.priority + (it === hovered ? 1000 : 0) }))
-        const keep = declutter(pts, vw < 700 ? 0.95 : 0.8, vw < 480 ? 14 : vw < 900 ? 22 : 32)
+      // Thin out whatever lands on top of something more important. Only what is on screen competes for the
+      // budget: otherwise the top-priority characters elsewhere on the island used it all up and panning
+      // showed few or no Pokémon.
+      if (frame % 4 === 0 && live.length) {
+        const pts = live.map((it) => ({ x: it.sx, y: it.sy, size: it.px, depth: it.depth, hidden: !it.group.visible, priority: it.priority + (it === hovered ? 1000 : 0) }))
+        const keep = declutterOnScreen(pts, { w: vw, h: vh, margin: 40 }, vw < 700 ? 0.95 : 0.8, vw < 480 ? 14 : vw < 900 ? 22 : 32)
         live.forEach((it, i) => {
-          const visible = it.group.visible && keep.has(i) && it.sx > -40 && it.sx < vw + 40 && it.sy > -40 && it.sy < vh + 40
-          it.want = visible ? 1 : 0
+          it.want = keep.has(i) ? 1 : 0
           if (!it.group.visible) it.fade = 0
         })
       }
