@@ -74,3 +74,11 @@ export function declutterOnScreen(points, { w, h, margin = 0 }, gap = 0.7, max =
   const kept = declutter(visible, gap, max)
   return new Set([...kept].map((j) => index[j]))
 }
+
+/**
+ * How crowded the map may get before a character is dropped. Everything in view should show: a region can have
+ * 40-60 characters on one screen, so the cap is a draw-cost safety net (3 draws per character), not a layout rule,
+ * and the gap only removes sprites that would almost completely cover each other.
+ */
+export const declutterLimits = (viewportW) =>
+  viewportW < 700 ? { gap: 0.6, max: 56 } : { gap: 0.55, max: 90 }

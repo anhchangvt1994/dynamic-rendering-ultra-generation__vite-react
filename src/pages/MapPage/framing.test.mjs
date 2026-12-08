@@ -71,3 +71,12 @@ test('on-screen points still thin out by priority and the max', () => {
   assert.deepEqual([...declutterOnScreen(pts, bounds, 0.95, 3)].sort(), [1, 2, 3])
   assert.deepEqual([...declutterOnScreen(pts, bounds, 0.95, 2)].sort(), [1, 2])
 })
+
+import { declutterLimits } from './framing.mjs'
+test('the declutter cap is high enough to show every character a region puts on one screen', () => {
+  for (const w of [360, 430, 768, 1280, 1920]) {
+    const { gap, max } = declutterLimits(w)
+    assert.ok(max >= 56, `${w}px cap ${max}`)
+    assert.ok(gap <= 0.6, `${w}px gap ${gap}`)
+  }
+})

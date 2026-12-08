@@ -7,7 +7,7 @@ import { TYPE_DATA } from '../../../components/pokemon-page/type-data.mjs'
 import { typesOf } from '../../../components/pokemon-page/type-index.mjs'
 import { auraOf, textureBudget, visibleKinds } from '../billboardState.mjs'
 import { challengeCueGeometry, challengeMarker, challengeVisual, markerGlyph } from './challengeMarker.mjs'
-import { declutterOnScreen, pickNearest, spriteLimits, spriteScale } from '../framing.mjs'
+import { declutterLimits, declutterOnScreen, pickNearest, spriteLimits, spriteScale } from '../framing.mjs'
 import { scheduleSpread } from './spreadScheduler.mjs'
 import { portraitSvg } from '../portrait.mjs'
 import { characterSticker } from '../characterStickers.mjs'
@@ -642,7 +642,8 @@ export function createBillboards(islands: Map<string, Island>, particles: Partic
       // showed few or no Pokémon.
       if (frame % 4 === 0 && live.length) {
         const pts = live.map((it) => ({ x: it.sx, y: it.sy, size: it.px, depth: it.depth, hidden: !it.group.visible, priority: it.priority + (it === hovered ? 1000 : 0) }))
-        const keep = declutterOnScreen(pts, { w: vw, h: vh, margin: 40 }, vw < 700 ? 0.95 : 0.8, vw < 480 ? 14 : vw < 900 ? 22 : 32)
+        const { gap, max } = declutterLimits(vw)
+        const keep = declutterOnScreen(pts, { w: vw, h: vh, margin: 40 }, gap, max)
         live.forEach((it, i) => {
           it.want = keep.has(i) ? 1 : 0
           if (!it.group.visible) it.fade = 0
