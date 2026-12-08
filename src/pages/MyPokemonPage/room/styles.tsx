@@ -149,11 +149,10 @@ const motion = css`
     @media (max-width: 959px) {
       .rm-profile {
         transition:
-          grid-template-rows 0.38s cubic-bezier(0.32, 0.72, 0, 1),
-          padding 0.38s cubic-bezier(0.32, 0.72, 0, 1),
+          height 0.42s cubic-bezier(0.32, 0.72, 0, 1),
+          padding 0.42s cubic-bezier(0.32, 0.72, 0, 1),
           opacity 0.26s ease,
-          transform 0.38s cubic-bezier(0.32, 0.72, 0, 1),
-          visibility 0s linear 0.38s;
+          visibility 0s linear 0.42s;
       }
       .rm-profile[data-open] {
         transition-delay: 0s;
@@ -336,10 +335,11 @@ export const RoomStyle = styled.div`
   --bathe: #1e8fff;
   --pet: #ff4f8b;
   --cook: #17a85a;
-  --dock: 146px;
+  /* the dock's real height on phones: toggle + two rows of care actions */
+  --dock: 252px;
   /* as wide as the phone allows, giving way on short ones so the sticker
      clears the dock */
-  --disc: clamp(176px, min(100vw - 48px, 100dvh - 440px), 320px);
+  --disc: clamp(176px, min(100vw - 48px, 100dvh - 548px), 320px);
   position: relative;
   padding-bottom: var(--dock);
   color: var(--fg);
@@ -1484,32 +1484,35 @@ export const RoomStyle = styled.div`
     scrollbar-width: none;
   }
   @media (max-width: 959px) {
+    /* One bottom sheet: the "Chỉ số · hồ sơ" bar is its header and its close
+       button. Opening grows the sheet upward from the bottom edge, carrying the
+       header with it; the care actions stay pinned under the profile. */
+    --sheet-h: max(160px, calc(100dvh - 288px - env(safe-area-inset-bottom)));
+    /* as tall as the screen allows: the whole sheet (header, profile, care
+       actions) stops under the site's 64px header, which would cover it */
+    .rm-dock {
+      max-height: calc(100dvh - 80px - env(safe-area-inset-bottom));
+    }
     .rm-profile {
-      display: grid;
-      grid-template-rows: 0fr;
+      display: block;
+      flex: 0 1 auto;
+      min-height: 0;
+      height: 0;
       padding: 0 2px;
+      overflow: hidden;
       visibility: hidden;
       opacity: 0;
-      transform: translateY(24px);
     }
     .rm-profile[data-open] {
-      grid-template-rows: 1fr;
-      align-content: start;
-      gap: 10px;
+      height: var(--sheet-h);
       padding: 2px 2px 10px;
       visibility: visible;
       opacity: 1;
-      transform: none;
-    }
-    /* the 0fr collapse clips the paper; once open, the paper is what scrolls */
-    .rm-profile {
-      overflow: hidden;
     }
     .rm-profile-body {
+      height: 100%;
       min-height: 0;
-      overflow: hidden;
-    }
-    .rm-profile[data-open] > .rm-profile-body {
+      padding-bottom: 12px;
       overflow-y: auto;
       overscroll-behavior: contain;
       scrollbar-width: none;
@@ -1519,7 +1522,7 @@ export const RoomStyle = styled.div`
     display: grid;
     align-content: start;
   }
-  /* the paper is the single row that collapses */
+  /* the profile paper */
   .rm-profile-body {
     display: grid;
     align-content: start;
