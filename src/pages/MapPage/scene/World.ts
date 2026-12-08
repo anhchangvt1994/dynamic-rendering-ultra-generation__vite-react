@@ -19,6 +19,7 @@ import { createParticles } from './Particles'
 import { createSky } from './Sky'
 import { viewH } from './Weather'
 import { retainHover } from './hoverState.mjs'
+import { createAdaptiveDpr } from './adaptiveDpr.mjs'
 
 export type { Filters, Hit }
 export type HoverInfo = { hit: Hit; x: number; y: number; touch: boolean }
@@ -72,6 +73,8 @@ export function createWorld(opts: WorldOptions): World {
   const { canvas, reduced } = opts
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, opts.dprMax))
+  // Phones render sharp (up to 2x) but step down if they cannot hold the frame rate.
+  const adaptive = window.innerWidth < 700 ? createAdaptiveDpr({ max: renderer.getPixelRatio() }) : null
   const paper = createPaperPass(renderer, [900, 2600], opts.samples)
   const scene = new Scene()
   scene.background = new Color(PAPER_SKY.background)
@@ -299,8 +302,16 @@ export function createWorld(opts: WorldOptions): World {
   const frame = (now: number) => {
     raf = 0
     if (disposed || document.hidden) return
-    const dt = Math.min(0.05, (now - last) / 1000)
+    const frameMs = now - last
+    const dt = Math.min(0.05, frameMs / 1000)
     last = now
+    if (adaptive && !building && islands.every(Boolean)) {
+      const next = adaptive.sample(frameMs)
+      if (next) {
+        renderer.setPixelRatio(next)
+        fit()
+      }
+    }
     time += dt
     if (!dragging) {
       const next = springStep(pos, carouselVelocity, index, dt)
