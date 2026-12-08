@@ -14,7 +14,7 @@ test('Kanto uses the diorama island; the rest go through the papercraft island',
 
 test('diorama builder keeps the Island contract by wrapping the base island and keeps its hit meshes pickable', () => {
   const src = read('./DioramaIsland.ts')
-  assert.match(src, /export function createDioramaIsland\(base: Island/)
+  assert.match(src, /export function\*? createDioramaIsland\(base: Island/)
   assert.match(src, /\.\.\.base/)
   assert.match(src, /hit: base\.hit|\.\.\.base/)
   assert.match(src, /PALETTES\[/)

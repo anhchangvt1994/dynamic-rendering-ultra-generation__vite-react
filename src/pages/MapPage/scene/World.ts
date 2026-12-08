@@ -14,7 +14,6 @@ import { rollRegion, slotOf } from '../spawn.mjs'
 import { nextSlotDelay } from '../billboardState.mjs'
 import { createBillboards } from './Billboards'
 import type { Filters, Hit } from './Billboards'
-import { createIsland } from './Island'
 import type { Island } from './Island'
 import { createParticles } from './Particles'
 import { createSky } from './Sky'
@@ -53,6 +52,7 @@ export type World = {
   dispose(): void
 }
 
+type IslandApi = typeof import('./Island')
 export function webglOk() {
   try {
     const c = document.createElement('canvas')
@@ -85,15 +85,28 @@ export function createWorld(opts: WorldOptions): World {
 
   const sky = createSky(scene, { reduced })
   const particles = createParticles(scene)
-  const islands: Island[] = []
+  // Nothing but the sky is built before the first frame. Islands are built in
+  // steps (see createIslandSteps) between frames, nearest to the carousel first,
+  // and grow in once complete, so the page paints and answers input meanwhile.
+  const N = REGIONS.length
+  const islands: (Island | undefined)[] = Array.from({ length: N }, () => undefined)
   const islandBy = new Map<string, Island>()
   const layouts = new Map<string, ReturnType<typeof layoutRegion>>()
-  for (const r of REGIONS) {
-    const layout = layoutRegion(r)
-    const island = createIsland(r, layout, { reduced })
+  const born = new Map<string, number>()
+  let time = 0
+  // The island builders (and their layout data) are a separate chunk, fetched after the first frame.
+  let api: IslandApi | undefined
+  const prepare = async (id: string) => {
+    api ??= await import('./Island')
+    await api.prepareIsland(id)
+  }
+  let building: { i: number; steps: ReturnType<IslandApi['createIslandSteps']>; layout: ReturnType<typeof layoutRegion> } | null = null
+  const settle = (i: number, layout: ReturnType<typeof layoutRegion>, island: Island) => {
+    const r = REGIONS[i]
     layouts.set(r.id, island.layout ?? layout)
-    islands.push(island)
+    islands[i] = island
     islandBy.set(r.id, island)
+    born.set(r.id, time)
     // Invisible islands must not recursively update thousands of transforms.
     const updateMatrices = island.root.updateMatrixWorld.bind(island.root)
     island.root.updateMatrixWorld = (force?: boolean) => {
@@ -101,7 +114,24 @@ export function createWorld(opts: WorldOptions): World {
     }
     scene.add(island.root)
   }
-  const N = islands.length
+  const startBuilding = (i: number) => {
+    const layout = layoutRegion(REGIONS[i])
+    return { i, layout, steps: api!.createIslandSteps(REGIONS[i], layout, { reduced }) }
+  }
+  /** Finish an island now (something needs it this instant). */
+  const ensureIsland = (i: number): Island => {
+    const have = islands[i]
+    if (have) return have
+    const job = building?.i === i ? building : startBuilding(i)
+    if (building === job) building = null
+    for (;;) {
+      const step = job.steps.next()
+      if (step.done) {
+        settle(i, job.layout, step.value)
+        return step.value
+      }
+    }
+  }
   const boards = createBillboards(islandBy, particles, { reduced })
   const burstCount = reduced ? 0 : window.innerWidth < 700 ? 16 : 48
   const burstSpeed = reduced ? 0 : window.innerWidth < 700 ? 3 : 5
@@ -112,11 +142,10 @@ export function createWorld(opts: WorldOptions): World {
   let aspect = 1.6
   let vw = 1
   let vh = 1
-  let time = 0
   let disposed = false
   let raf = 0
   let last = performance.now()
-  const vanish = new Map<string, number>(islands.map((i) => [i.regionId, 0]))
+  const vanish = new Map<string, number>(REGIONS.map((r: any) => [r.id, 0]))
 
   // the carousel: `pos` slides (fractional while a finger drags), `index` is where it settles
   let pos = 0
@@ -139,8 +168,8 @@ export function createWorld(opts: WorldOptions): World {
   const euler = new Euler(0, 0, 0, 'YXZ')
 
   const poseFor = (id: string | null): Pose => (id ? regionPose(aspect) : overviewPose(aspect))
-  const idAt = (i: number) => islands[clampIndex(i, N)].regionId
-  const indexOf = (id: string) => Math.max(0, islands.findIndex((i) => i.regionId === id))
+  const idAt = (i: number) => REGIONS[clampIndex(i, N)].id
+  const indexOf = (id: string) => Math.max(0, REGIONS.findIndex((r: any) => r.id === id))
 
   const fit = () => {
     const w = canvas.clientWidth || 1
@@ -192,6 +221,14 @@ export function createWorld(opts: WorldOptions): World {
 
   const populate = (id: string) => {
     const r = REGIONS.find((x) => x.id === id)!
+    if (!islands[indexOf(id)]) {
+      if (!api?.islandPrepared(id)) {
+        // the island's code or data is still on its way: draw its characters as soon as it lands
+        void prepare(id).then(() => { if (!disposed && region === id) populate(id) }).catch(opts.onLost)
+        return
+      }
+      ensureIsland(indexOf(id))
+    }
     const layout = layouts.get(id)!
     const slot = slotOf(Date.now())
     const beaten = getDefeated()
@@ -213,6 +250,41 @@ export function createWorld(opts: WorldOptions): World {
     }, nextSlotDelay(Date.now()) + 50)
   }
   rearm()
+
+  // One step per slice. The first island runs back to back between frames; the
+  // rest wait for idle time so a swipe or a flight is never starved.
+  let stageTimer: ReturnType<typeof setTimeout> | number | undefined
+  let stageIdle = false
+  const later = (run: () => void) => {
+    const ric = (window as any).requestIdleCallback as undefined | ((cb: () => void, o?: { timeout: number }) => number)
+    stageIdle = !!ric && islands.some(Boolean)
+    stageTimer = stageIdle ? ric!(run, { timeout: 400 }) : setTimeout(run, 0)
+  }
+  const stageIslands = () => {
+    if (disposed) return
+    if (!building) {
+      let next = -1
+      for (let i = 0; i < N; i++) if (!islands[i] && (next < 0 || Math.abs(i - index) < Math.abs(next - index))) next = i
+      if (next < 0) {
+        // every island exists: compile the material variants they added
+        void paper.compile(scene, camera).catch(() => {})
+        return
+      }
+      const id = REGIONS[next].id
+      if (!api?.islandPrepared(id)) {
+        void prepare(id).then(() => later(stageIslands)).catch(opts.onLost)
+        return
+      }
+      building = startBuilding(next)
+    }
+    const step = building.steps.next()
+    if (step.done) {
+      settle(building.i, building.layout, step.value)
+      building = null
+      wake()
+    }
+    later(stageIslands)
+  }
 
   let lastActive = ''
   const announce = () => {
@@ -259,11 +331,13 @@ export function createWorld(opts: WorldOptions): World {
     }
     for (let i = 0; i < N; i++) {
       const island = islands[i]
+      if (!island) continue
       const id = island.regionId
       const s = slotAt(i - pos)
       const gone = vanish.get(id)! + (((region && id !== region ? 1 : 0) - vanish.get(id)!) * Math.min(1, dt * 4))
       vanish.set(id, gone)
-      const sc = s.scale * (1 - ease(Math.min(1, gone)))
+      const grow = reduced ? 1 : ease(Math.min(1, (time - born.get(id)!) / 0.45))
+      const sc = s.scale * (1 - ease(Math.min(1, gone))) * grow
       island.root.position.set(s.x * UNIT, s.y * T, s.z * T)
       island.root.rotation.y = s.yaw
       island.root.scale.setScalar(Math.max(0.0001, sc))
@@ -308,7 +382,7 @@ export function createWorld(opts: WorldOptions): World {
     if (region) return null
     ndc.set((x / vw) * 2 - 1, -(y / vh) * 2 + 1)
     ray.setFromCamera(ndc, camera)
-    const live = islands.filter((i) => i.root.visible)
+    const live = islands.filter((i): i is Island => !!i && i.root.visible)
     const hits = ray.intersectObjects(live.flatMap((i) => i.hit), false)
     return hits.length ? (islandBy.get(hits[0].object.userData.id) ?? null) : null
   }
@@ -323,7 +397,7 @@ export function createWorld(opts: WorldOptions): World {
   const setHover = (h: Hit | null, x = 0, y = 0, touch = false) => {
     hoverHit = h
     const key = h ? `${h.kind}:${h.id}` : ''
-    for (const i of islands) i.setHover(h?.kind === 'island' && h.id === i.regionId)
+    for (const i of islands) i?.setHover(h?.kind === 'island' && h.id === i.regionId)
     if (key !== hoverKey) {
       hoverKey = key
       boards.hover(h && h.kind !== 'island' ? h : null)
@@ -541,10 +615,11 @@ export function createWorld(opts: WorldOptions): World {
   dist = home.dist
   pitch = home.pitch
   announce()
-  // Compile every island's material variants before the first camera flight.
-  // compileAsync uses parallel shader compilation where supported rather than
-  // paying the driver stall on the first zoom into a newly visible material.
-  void paper.compile(scene, camera).catch(() => {}).finally(wake)
+  // Material variants are compiled once every island exists (see stageIslands),
+  // in parallel where supported, instead of stalling the first zoom.
+  // The first frame is painted before the first island starts to build.
+  wake()
+  requestAnimationFrame(() => later(stageIslands))
 
   return {
     setActive(id) {
@@ -602,6 +677,8 @@ export function createWorld(opts: WorldOptions): World {
       disposed = true
       cancelAnimationFrame(raf)
       clearTimeout(slotTimer)
+      if (stageIdle) (window as any).cancelIdleCallback(stageTimer)
+      else clearTimeout(stageTimer as any)
       observer.disconnect()
       canvas.removeEventListener('pointerdown', down)
       canvas.removeEventListener('pointermove', move)
@@ -615,7 +692,7 @@ export function createWorld(opts: WorldOptions): World {
       document.removeEventListener('visibilitychange', visible)
       boards.dispose()
       particles.dispose()
-      for (const island of islands) island.dispose()
+      for (const island of islands) island?.dispose()
       sky.dispose()
       paper.dispose()
       renderer.dispose()

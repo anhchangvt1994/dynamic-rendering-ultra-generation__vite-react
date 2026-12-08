@@ -6,7 +6,7 @@ const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')
 
 test('every non-Kanto region routes through the shared papercraft island', () => {
   const src = read('../Island.ts')
-  assert.match(src, /import \{ createPapercraftIsland \} from '\.\/diorama\/PapercraftIsland'/)
+  assert.match(src, /import \{ createPapercraftIsland[^}]*\} from '\.\/diorama\/PapercraftIsland'/)
   assert.match(src, /createPapercraftIsland\(base, region, layout, opts\)/)
   assert.ok(!/createHoennIsland\(/.test(src), 'Hoenn now uses the shared rebuild')
 })

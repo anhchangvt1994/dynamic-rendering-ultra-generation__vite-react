@@ -57,7 +57,8 @@ function facets(tris: Tri[], colourOf: (c: number[], n: number[]) => Color) {
   return g
 }
 
-export function createDioramaIsland(base: Island, region: { id: string }, baseLayout: BaseLayout, opts: { reduced?: boolean } = {}): Island {
+/** A generator: it yields between the heavy parts so the caller can keep the page responsive while an island is built. */
+export function* createDioramaIsland(base: Island, region: { id: string }, baseLayout: BaseLayout, opts: { reduced?: boolean } = {}): Generator<void, Island, void> {
   const reduced = Boolean(opts.reduced)
   const pal = PALETTES[region.id as keyof typeof PALETTES]
   const L = structuredClone(generatedKanto.layout)
@@ -134,6 +135,7 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
     group.add(new Mesh(own(paperTerraces((a: number) => T.coastAt(a), T.heightAt, dry, 8)), lam({ emissiveIntensity: 0.04 })))
   }
 
+  yield
   let surfaceMat: MeshLambertMaterial = lam() as MeshLambertMaterial
   let foamPatches: { m: Mesh; ph: number }[] = []
   const reef = oceanLife({ own, lam, reduced })
@@ -329,6 +331,7 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
   }))
   group.add(new Mesh(own(streamRibbon()), streamMat))
 
+  yield
   // ---- everything standing on the land, in one lit mesh + soft contact shadows
   const kit = new Kit()
   const shade = new Kit()
@@ -343,6 +346,7 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
       mat({ p: [g.x + (blade - (g.blades - 1) / 2) * 0.25, g.y + 0.05, g.z], s: [0.4, g.height * (0.8 + (blade % 3) * 0.15), 0.4], r: [0, g.turn + blade * 2.4, (blade - (g.blades - 1) / 2) * 0.17] }), { tint: 0.025 }
     )
   }
+  yield
   storyPaths(kit, story.paths)
   beachProps(ctx, generatedKanto.beach)
   storyProps(kit, story.scenes)
@@ -357,6 +361,7 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
   L.spires.forEach((r: any) => spire(ctx, r.x, r.y, r.z, r.s, r.turn))
   const petals = ['#ffd24a', '#ff8fb4', '#ffffff', '#b99cff']
   L.flowers.forEach((f: any, i: number) => kit.add(blob(0, 0.1, i), petals[i % 4], mat({ p: [f.x, f.y + 0.7, f.z], s: 0.7 })))
+  yield
   L.houses.forEach((h: any, i: number) => house(ctx, h.kind, h.x, T.groundAt(h.x, h.z), h.z, h.turn, h.s, i))
   lighthouse(ctx, L.landmark.x, T.groundAt(L.landmark.x, L.landmark.z), L.landmark.z, 1.05)
   pavilion(ctx, L.pavilion.x, T.groundAt(L.pavilion.x, L.pavilion.z), L.pavilion.z)
@@ -366,6 +371,7 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
   group.add(new Mesh(own(kit.geometry()), lam({ emissiveIntensity: 0.1 })))
   group.add(new Mesh(own(shade.geometry()), own(new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.26, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: DoubleSide }))))
 
+  yield
   // ---- satellite islets, a balloon, boats, birds and clouds
   const live: { m: Group; f: (t: number, dt: number) => void }[] = []
   const solo = (build: (c: Ctx) => void, f: (g: Group, t: number) => void) => {
@@ -423,6 +429,7 @@ export function createDioramaIsland(base: Island, region: { id: string }, baseLa
     return { g, a: (i / 11) * TAU + 0.4, r: T.R * (1.05 + (i % 3) * 0.28), y: -34 - (i % 4) * 11 + (i === 3 ? 90 : 0), sp: 0.01 + i * 0.002 }
   })
 
+  yield
   // ---- weather (sun / rain / snow, cross-fading), lights that come on in the dark, a turning lighthouse beam
   const kU = { value: 1 }, klU = { value: 1 }
   const wx = { sun: { value: 0 }, rain: { value: 0 }, snow: { value: 0 } }

@@ -3,7 +3,13 @@ import type { Island } from '../Island'
 import { PALETTES, FRESH } from './artBible.mjs'
 import { papercraftRegion } from './papercraftRegion.mjs'
 import { paperTerrain } from './paperTerrain.mjs'
-import generatedLayouts from './paperLayouts.generated.json'
+type PaperLayouts = typeof import('./paperLayouts.generated.json')
+// The eight regional layouts are ~800 KB of data: fetched after the first frame, not with the map route.
+let generatedLayouts: PaperLayouts | undefined
+export const paperLayoutsLoaded = () => generatedLayouts !== undefined
+export const loadPaperLayouts = async () => {
+  generatedLayouts ??= (await import('./paperLayouts.generated.json')).default
+}
 import { acacia, bush, house, palm, pine, round, type Ctx } from './builders'
 import { campfire } from './beachProps'
 import { paperLandmark } from './paperLandmarks'
@@ -18,8 +24,9 @@ type Layout = NonNullable<Island['layout']>
 const TAU = Math.PI * 2
 
 /** Every non-Kanto region, rebuilt from scratch in Kanto's paper language on its own authored composition. */
-export function createPapercraftIsland(base: Island, region: Region, baseLayout: Layout, opts: { reduced?: boolean } = {}): Island {
+export function* createPapercraftIsland(base: Island, region: Region, baseLayout: Layout, opts: { reduced?: boolean } = {}): Generator<void, Island, void> {
   const reduced = Boolean(opts.reduced)
+  if (!generatedLayouts) throw new Error('loadPaperLayouts() must finish before a papercraft island is built')
   const generated = generatedLayouts[region.id as keyof typeof generatedLayouts]
   const c = papercraftRegion(region.id), L = generated.layout, pal = PALETTES[region.id as keyof typeof PALETTES]
   const owned: { dispose(): void }[] = []
@@ -49,11 +56,13 @@ export function createPapercraftIsland(base: Island, region: Region, baseLayout:
   group.add(new Mesh(own(paperStrata((a: number) => c.coastAt(a) * 0.985, land.heightAt)), lam({ emissiveIntensity: 0.04 })))
   group.add(new Mesh(own(paperTerraces(c.coastAt, land.heightAt, (x: number, z: number) => land.heightAt(x, z) < 3 || wet(x, z), 8)), lam({ emissiveIntensity: 0.04 })))
 
+  yield
   // ---- Kanto's ocean: same clear turquoise block, reef fronts, rocks in foam
   const ocean = createOceanSlab({ coastAt: c.coastAt, heightAt: land.heightAt, water: PALETTES.kanto.water, rock: pal.rockLight, own, lam, reduced })
   ocean.hitSurface.userData = { kind: 'island', id: region.id }
   group.add(ocean.root)
 
+  yield
   // ---- one batched lit mesh for every static paper object
   const kit = new Kit(), shade = new Kit(), ctx: Ctx = { kit, shade }, S = generated.scatter
   const blade = own(new BufferGeometry())
@@ -71,12 +80,14 @@ export function createPapercraftIsland(base: Island, region: Region, baseLayout:
     else round(ctx, t.x, y, t.z, t.s, t.turn, t.i)
     if (t.i % 5 === 0) bush(ctx, t.x + 4, y, t.z + 2, 0.8, t.i)
   }
+  yield
   for (const h of S.houses) house(ctx, h.kind, h.x, groundAt(h.x, h.z), h.z, h.turn, h.s, h.tone)
   paperLandmark(ctx, L.landmark.kind, L.landmark.x, groundAt(L.landmark.x, L.landmark.z), L.landmark.z)
   for (const t of L.towns.slice(0, 2)) campfire(ctx, t.x + 6, groundAt(t.x + 6, t.z - 6), t.z - 6)
   group.add(new Mesh(own(kit.geometry()), lam({ emissiveIntensity: 0.1 })))
   group.add(new Mesh(own(shade.geometry()), own(new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.26, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: DoubleSide }))))
 
+  yield
   // ---- birds and clouds, the same rigs and cards as Kanto
   const birdEnv = { own, mat: () => lam({ emissiveIntensity: 0.3 }) as Material }
   const birds = Array.from({ length: mobile ? 2 : 6 }, (_, i) => {

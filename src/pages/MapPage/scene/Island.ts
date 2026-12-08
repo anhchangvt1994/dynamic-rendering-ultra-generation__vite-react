@@ -11,7 +11,7 @@ import { GYMS } from '../data/gyms.mjs'
 import { CANDY, pillTexture, toon } from './flat'
 import { createWeather, jets, WEATHER } from './Weather'
 import { createDioramaIsland } from './diorama/DioramaIsland'
-import { createPapercraftIsland } from './diorama/PapercraftIsland'
+import { createPapercraftIsland, loadPaperLayouts, paperLayoutsLoaded } from './diorama/PapercraftIsland'
 import { paperMaterial } from './diorama/paper.mjs'
 import { paperTone } from './diorama/paperTone.mjs'
 
@@ -56,9 +56,22 @@ const RINGS = 64
 const K = 1.9
 
 /** Kanto keeps its hand-built diorama; every other region is rebuilt by the shared papercraft island. */
-export function createIsland(region: Region, layout: Layout, opts: { reduced?: boolean } = {}): Island {
+export function* createIslandSteps(region: Region, layout: Layout, opts: { reduced?: boolean } = {}): Generator<void, Island, void> {
   const base = createIslandShell(region, layout)
-  return region.id === 'kanto' ? createDioramaIsland(base, region, layout, opts) : createPapercraftIsland(base, region, layout, opts)
+  return yield* (region.id === 'kanto' ? createDioramaIsland(base, region, layout, opts) : createPapercraftIsland(base, region, layout, opts))
+}
+
+/** Fetch what an island needs besides its code (resolves at once for Kanto). */
+export const prepareIsland = (regionId: string) => (regionId === 'kanto' ? Promise.resolve() : loadPaperLayouts())
+export const islandPrepared = (regionId: string) => regionId === 'kanto' || paperLayoutsLoaded()
+
+/** The whole island at once, for callers that cannot wait between steps. */
+export function createIsland(region: Region, layout: Layout, opts: { reduced?: boolean } = {}): Island {
+  const steps = createIslandSteps(region, layout, opts)
+  for (;;) {
+    const step = steps.next()
+    if (step.done) return step.value
+  }
 }
 
 // Modern builders replace terrain, props and habitats. Keep only their shared
