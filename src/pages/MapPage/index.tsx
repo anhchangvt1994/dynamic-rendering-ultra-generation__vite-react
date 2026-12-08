@@ -46,6 +46,12 @@ function Tip({ tip, owned, nameOf, npcs, pokemon }: { tip: HoverInfo; owned: Set
   )
 }
 
+// The 3D scene (three.js, ~2.5 MB) is the page. Its download starts when this
+// module runs, in parallel with the first render, not after it.
+let worldModule: Promise<typeof import('./scene/World')> | undefined
+const loadWorld = () => (worldModule ??= import('./scene/World'))
+if (typeof window !== 'undefined') loadWorld().catch(() => {})
+
 /** The floating islands: public, but drawn on the device, so never indexed. */
 export default function MapPage() {
   const location = useLocation()
@@ -119,7 +125,7 @@ export default function MapPage() {
     if (!el) return
     let alive = true
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    import('./scene/World')
+    loadWorld()
       .then(({ createWorld, webglOk }) => {
         if (!alive) return
         if (!webglOk()) return setFlat(true)

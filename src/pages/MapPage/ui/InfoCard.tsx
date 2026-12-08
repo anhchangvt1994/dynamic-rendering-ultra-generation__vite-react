@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { TYPE_DATA } from 'components/pokemon-page/type-data.mjs'
 import { typesOf } from 'components/pokemon-page/type-index.mjs'
 import { GYMS } from '../data/gyms.mjs'
@@ -12,10 +12,14 @@ import { badgeLabel } from 'pages/BattlePage/rewards.mjs'
 import { getDefeated, getRematchCounts, issueTicket, subscribeDefeated, subscribeRematchCounts } from 'pages/BattlePage/progress.mjs'
 import { AUTO_SPEEDS } from 'pages/BattlePage/auto/schema.mjs'
 import { loadAutoConfig, readCachedAutoConfig, saveAutoConfig } from 'pages/BattlePage/auto/store.mjs'
-import { loadPlayerTeam } from 'pages/BattlePage/loadTeam.mjs'
-import AutoSetupModal, { type AutoTeamMember } from 'pages/BattlePage/ui/AutoSetupModal'
+import type { AutoTeamMember } from 'pages/BattlePage/ui/AutoSetupModal'
 import { FREE, lockOf } from '../data/unlock.mjs'
 import { getSupabase } from 'app/supabase/client'
+
+// Battle data (every move and species, ~700 kB) loads only when the auto-battle
+// setup opens, not with the map.
+const AutoSetupModal = lazy(() => import('pages/BattlePage/ui/AutoSetupModal'))
+const loadTeam = () => import('pages/BattlePage/loadTeam.mjs').then((m) => m.loadPlayerTeam())
 
 export type Picked = { kind: 'pokemon' | 'npc' | 'gym'; id: string }
 const TIER: Record<string, string> = { common: 'Phổ biến', uncommon: 'Ít gặp', rare: 'Hiếm', veryRare: 'Rất hiếm', pseudo: 'Bán thần', legendary: 'Huyền thoại', mythical: 'Thần thoại' }
@@ -97,7 +101,7 @@ export default function InfoCard({ picked, owned, nameOf, npcs, artOf, onClose, 
   useEffect(() => {
     if (!autoOpen || autoTeam.length) return
     let live = true
-    void loadPlayerTeam().then((team) => {
+    void loadTeam().then((team: any[]) => {
       if (!live) return
       setAutoTeam(team.map((c: any, idx: number) => ({ uid: c.uid, species: c.species, name: c.name ?? nameOf(c.species), slot: idx + 1, stats: c.stats, moves: c.moves ?? [] })))
     }).catch(() => {})
@@ -211,15 +215,17 @@ export default function InfoCard({ picked, owned, nameOf, npcs, artOf, onClose, 
       </div>
       <button type="button" className="mp-x" aria-label="Đóng" onClick={onClose}>×</button>
       {autoOpen && (
-        <AutoSetupModal
-          config={autoConfig}
-          team={autoTeam}
-          saving={autoSaving}
-          statusMsg={autoMsg}
-          error={autoErr}
-          onSaveDefault={saveAutoDefault}
-          onClose={() => setAutoOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <AutoSetupModal
+            config={autoConfig}
+            team={autoTeam}
+            saving={autoSaving}
+            statusMsg={autoMsg}
+            error={autoErr}
+            onSaveDefault={saveAutoDefault}
+            onClose={() => setAutoOpen(false)}
+          />
+        </Suspense>
       )}
     </aside>
   )

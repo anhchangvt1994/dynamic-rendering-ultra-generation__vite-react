@@ -36,19 +36,23 @@ export class Kit {
     }
     // Transform positions only: cloning/transformation of normals and UVs is
     // wasted because the final batched mesh recomputes its flat normals.
-    const positions = new Float32Array(source.attributes.position.count * 3)
-    const vtx = new Vector3()
-    for (let i = 0; i < source.attributes.position.count; i++) {
-      vtx.fromBufferAttribute(source.attributes.position as BufferAttribute, i).applyMatrix4(m)
-      positions.set([vtx.x, vtx.y, vtx.z], i * 3)
-    }
-    const p = new BufferAttribute(positions, 3)
+    const input = source.attributes.position
+    const positions = new Float32Array(input.count * 3)
+    const e = m.elements
     let lo = Infinity
     let hi = -Infinity
-    for (let i = 0; i < p.count; i++) {
-      lo = Math.min(lo, p.getY(i))
-      hi = Math.max(hi, p.getY(i))
+    for (let i = 0; i < input.count; i++) {
+      const x = input.getX(i), y = input.getY(i), z = input.getZ(i)
+      const w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15])
+      const offset = i * 3
+      positions[offset] = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w
+      positions[offset + 1] = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w
+      positions[offset + 2] = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w
+      // Match the rounded Float32 positions used by the colour gradient.
+      lo = Math.min(lo, positions[offset + 1])
+      hi = Math.max(hi, positions[offset + 1])
     }
+    const p = new BufferAttribute(positions, 3)
     const a = new Color(colour)
     const b = o.top ? new Color(o.top) : null
     const tint = o.tint ?? 0.05

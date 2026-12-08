@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { closeEvolution, useEvolutionQueue } from './evolutionStore'
+import { closeEvolution } from './evolutionStore'
 import type { EvolutionRequest } from './evolutionStore'
 import EvolveDialog from './EvolveDialog'
 import { defaultChoice, promptBranches, stoneGroups } from './format.mjs'
@@ -13,7 +13,8 @@ import { warmPlan, warmUp } from './warm.mjs'
 const loadFx = () => import('./EvolveFx')
 const EvolveFx = lazy(loadFx)
 
-function Active({ request }: { request: EvolutionRequest }) {
+/** The dialog and effect of one queued evolution (loaded when the first is queued). */
+export default function EvolutionActive({ request }: { request: EvolutionRequest }) {
   const api = useEvolution(request.individualId)
   const nameOf = useSpeciesNames()
   const [result, setResult] = useState<EvolveResult | null>(null)
@@ -133,12 +134,4 @@ function Active({ request }: { request: EvolutionRequest }) {
       )}
     </>
   )
-}
-
-/** Mounted once in the layout: shows the head of the evolution queue. */
-export default function EvolutionHost() {
-  const queue = useEvolutionQueue()
-  const head = queue[0]
-  if (!head) return null
-  return <Active key={head.id} request={head} />
 }

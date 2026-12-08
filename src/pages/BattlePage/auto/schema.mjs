@@ -1,4 +1,4 @@
-import { TACTICAL_ROLES } from './roles.mjs'
+import { TACTICAL_ROLES } from './roleMeta.mjs'
 
 export const AUTO_VERSION = 1
 export const AUTO_SPEEDS = [1, 2, 4]
