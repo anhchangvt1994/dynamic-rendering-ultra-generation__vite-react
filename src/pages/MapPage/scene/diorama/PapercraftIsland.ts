@@ -18,6 +18,7 @@ import { paperCloud, paperCloudStack, paperMaterial, paperStrata, paperTerraces 
 import { PAPER_SKY } from '../paperSky.mjs'
 import { createOceanSlab } from './oceanSlabView'
 import { animateBird, makeBird } from './creatureRig'
+import { behindIsland } from '../orbit.mjs'
 
 type Region = { id: string; name: string }
 type Layout = NonNullable<Island['layout']>
@@ -118,7 +119,7 @@ export function* createPapercraftIsland(base: Island, region: Region, baseLayout
     groundAt,
     isLand: (x: number, z: number) => c.heightAt(x, z) > 0.2,
     keepOnLand: c.settle,
-    update(dt: number, t: number, focus: number) {
+    update(dt: number, t: number, focus: number, yaw = 0) {
       base.update(dt, reduced ? 0 : t, focus)
       hideOld()
       const animT = reduced ? 0 : t
@@ -132,7 +133,7 @@ export function* createPapercraftIsland(base: Island, region: Region, baseLayout
       for (const cl of clouds) {
         const a = cl.a + animT * cl.sp
         cl.g.position.set(Math.cos(a) * cl.r, cl.y, Math.sin(a) * cl.r)
-        cl.g.visible = cl.g.position.z < -60
+        cl.g.visible = behindIsland(cl.g.position.x, cl.g.position.z, yaw, 60)
       }
     },
     dispose() {

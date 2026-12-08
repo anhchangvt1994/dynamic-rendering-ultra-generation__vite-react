@@ -20,6 +20,7 @@ import { streamRibbon, waterTones } from './streamDressing.mjs'
 import { lakeSurface } from './lakeWater.mjs'
 import { animateBird, makeBird } from './creatureRig'
 import * as T from './kantoTerrain.mjs'
+import { behindIsland } from '../orbit.mjs'
 import type { Island } from '../Island'
 
 type BaseLayout = { towns: { id: string; name: string; gym?: string; x: number; z: number }[]; zones: { id: string; kind: string; x: number; z: number; r: number }[]; routes: { from: string; to: string }[] }
@@ -454,7 +455,7 @@ export function* createDioramaIsland(base: Island, region: { id: string }, baseL
     groundAt: T.groundAt,
     isLand: (x: number, z: number) => T.inside(x, z),
     keepOnLand: (x: number, z: number, water = false) => T.settle(x, z, water),
-    update(dt: number, t: number, focus: number) {
+    update(dt: number, t: number, focus: number, yaw = 0) {
       base.update(dt, reduced ? 0 : t, focus)
       hideOld()
       const animT = reduced ? 0 : t
@@ -483,7 +484,7 @@ export function* createDioramaIsland(base: Island, region: { id: string }, baseL
       for (const c of clouds) {
         const a = c.a + animT * c.sp
         c.g.position.set(Math.cos(a) * c.r, c.y, Math.sin(a) * c.r)
-        c.g.visible = c.g.position.z < -T.R * 0.3 // never drift in front of the island
+        c.g.visible = behindIsland(c.g.position.x, c.g.position.z, yaw, T.R * 0.3) // never drift in front of the island
       }
     },
     dispose() {

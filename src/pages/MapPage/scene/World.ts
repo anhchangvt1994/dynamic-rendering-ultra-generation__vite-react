@@ -20,6 +20,7 @@ import { createSky } from './Sky'
 import { viewH } from './Weather'
 import { retainHover } from './hoverState.mjs'
 import { createAdaptiveDpr } from './adaptiveDpr.mjs'
+import { angleBetween, createWheelClassifier, panOnGround, turnDelta, turnedAway, wheelTurn } from './orbit.mjs'
 
 export type { Filters, Hit }
 export type HoverInfo = { hit: Hit; x: number; y: number; touch: boolean }
@@ -49,6 +50,10 @@ export type World = {
   /** a Pokémon's picture as the map decoded it (data URL), null if not loaded */
   artOf(pokemonId: number): string | null
   resetView(): void
+  /** turn the island (inside a region) by an angle in radians; positive turns it clockwise */
+  rotateBy(rad: number): void
+  /** keep turning while held: -1, 0 or 1 */
+  spin(dir: -1 | 0 | 1): void
   resize(): void
   dispose(): void
 }
@@ -164,11 +169,14 @@ export function createWorld(opts: WorldOptions): World {
   let suppressTap = false
   const stopMomentum = () => { carouselVelocity = 0; panVelocity = { x: 0, y: 0 } }
 
-  // the camera never turns: it has a target, a fixed tilt and a distance
+  // the camera orbits the island's centre: a target, a fixed tilt, a distance and a heading (`yaw`)
   let home: Pose = overviewPose(aspect)
   const target = v3(home.target)
   let pitch = home.pitch
   let dist = home.dist
+  let yaw = 0
+  let yawGoal = 0
+  let spinDir: -1 | 0 | 1 = 0
   let flight: { t0: number; dur: number; from: Pose; to: Pose } | null = null
   let away = false
   const q = new Quaternion()
@@ -196,17 +204,19 @@ export function createWorld(opts: WorldOptions): World {
         target.copy(v3(p.target))
         dist = p.dist
         pitch = p.pitch
+        yaw = yawGoal = p.yaw
       }
     }
   }
 
-  const current = (): Pose => ({ target: target.toArray(), yaw: 0, pitch, dist })
+  const current = (): Pose => ({ target: target.toArray(), yaw, pitch, dist })
   const flyTo = (to: Pose, dur = FLIGHT_S) => {
     stopMomentum()
     if (reduced) {
       target.copy(v3(to.target))
       pitch = to.pitch
       dist = to.dist
+      yaw = yawGoal = to.yaw
       flight = null
       return
     }
@@ -219,7 +229,7 @@ export function createWorld(opts: WorldOptions): World {
   }
 
   const apply = () => {
-    euler.set(pitch, 0, 0)
+    euler.set(pitch, yaw, 0)
     q.setFromEuler(euler)
     camera.quaternion.copy(q)
     camera.position.set(0, 0, dist).applyQuaternion(q).add(target)
@@ -334,7 +344,9 @@ export function createWorld(opts: WorldOptions): World {
       target.copy(v3(p.target))
       dist = p.dist
       pitch = p.pitch
+      yaw = yawGoal = p.yaw
       if (u >= 1) {
+        yaw = yawGoal = flight.to.yaw
         flight = null
         if (pendingPopulate) {
           const id = pendingPopulate
@@ -363,7 +375,12 @@ export function createWorld(opts: WorldOptions): World {
       // their scale-out animation runs alongside the selected island's zoom.
       island.root.visible = s.visible && sc > 0.01 && (window.innerWidth >= 700 || !region || id === region)
       island.label.visible = false
-      if (island.root.visible) island.update(dt, time, region ? (id === region ? 1 : 0) : Math.max(0, 1 - Math.abs(i - pos) * 1.6))
+      if (island.root.visible) island.update(dt, time, region ? (id === region ? 1 : 0) : Math.max(0, 1 - Math.abs(i - pos) * 1.6), yaw)
+    }
+    if (!flight) {
+      if (spinDir && region) yawGoal += spinDir * 1.4 * dt
+      yaw += (yawGoal - yaw) * Math.min(1, dt * 16)
+      if (Math.abs(yawGoal - yaw) < 1e-4) yaw = yawGoal
     }
     sky.update(dt, time, camera)
     boards.update(dt, time, camera, vw, vh)
@@ -371,7 +388,7 @@ export function createWorld(opts: WorldOptions): World {
     apply()
     if (region) {
       const base = poseFor(region)
-      const far = !flight && (Math.abs(dist - base.dist) > base.dist * 0.08 || target.distanceTo(v3(base.target)) > 4)
+      const far = !flight && (Math.abs(dist - base.dist) > base.dist * 0.08 || target.distanceTo(v3(base.target)) > 4 || turnedAway(yawGoal))
       if (far !== away) {
         away = far
         opts.onMoved(far)
@@ -442,8 +459,9 @@ export function createWorld(opts: WorldOptions): World {
   }
   const pan = (dx: number, dy: number) => {
     const k = (2 * dist * Math.tan((camera.fov * Math.PI) / 360)) / vh
-    target.x -= dx * k
-    target.z -= (dy * k) / Math.max(0.35, Math.sin(Math.abs(pitch)))
+    const [mx, mz] = panOnGround(dx, dy, yaw, k, Math.max(0.35, Math.sin(Math.abs(pitch))))
+    target.x += mx
+    target.z += mz
     const lim = region ? REGION_R * 0.92 * REGION_SPACE : T * 0.75
     const d = Math.hypot(target.x, target.z)
     if (d > lim) {
@@ -497,11 +515,18 @@ export function createWorld(opts: WorldOptions): World {
       p.x = now.x
       p.y = now.y
     } else if (ptrs.size === 2 && region) {
+      // two fingers: the middle drags the land, a twist turns the island
       const [a, b] = [...ptrs.values()]
       const before = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+      const twistBefore = angleBetween(a, b)
       p.x = now.x
       p.y = now.y
-      pan((a.x + b.x) / 2 - before.x, (a.y + b.y) / 2 - before.y)
+      const after = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+      pan(after.x - before.x, after.y - before.y)
+      const twist = turnDelta(twistBefore, angleBetween(a, b))
+      yawGoal += twist
+      yaw += twist
+      flight = null
       travelled += 10
     }
   }
@@ -568,14 +593,17 @@ export function createWorld(opts: WorldOptions): World {
   const leave = () => {
     if (!ptrs.size) setHover(null)
   }
+  const wheelKind = createWheelClassifier()
   let wheelAcc = 0
   let wheelAt = 0
   const wheel = (e: WheelEvent) => {
     e.preventDefault()
     if (region) {
       stopMomentum()
-      pan(-e.deltaX, -e.deltaY)
       flight = null
+      // a mouse wheel turns the island; a touchpad's two-finger scroll still drags the land
+      if (wheelKind(e, e.timeStamp) === 'mouse') yawGoal += wheelTurn(e)
+      else pan(-e.deltaX, -e.deltaY)
       if (pendingPopulate) { const id = pendingPopulate; pendingPopulate = null; setTimeout(() => { if (!disposed && region === id) populate(id) }, 0) }
     } else {
       wheelAcc += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
@@ -597,7 +625,8 @@ export function createWorld(opts: WorldOptions): World {
       else return
     } else {
       const step = 40
-      if (k === 'ArrowLeft') pan(step, 0)
+      if (e.shiftKey && (k === 'ArrowLeft' || k === 'ArrowRight')) yawGoal += k === 'ArrowLeft' ? -Math.PI / 12 : Math.PI / 12
+      else if (k === 'ArrowLeft') pan(step, 0)
       else if (k === 'ArrowRight') pan(-step, 0)
       else if (k === 'ArrowUp') pan(0, step)
       else if (k === 'ArrowDown') pan(0, -step)
@@ -622,6 +651,18 @@ export function createWorld(opts: WorldOptions): World {
   canvas.addEventListener('pointerleave', leave)
   canvas.addEventListener('wheel', wheel, { passive: false })
   canvas.addEventListener('contextmenu', ctx)
+  // Safari's touchpad twist (the same turn as two fingers on a touchscreen)
+  let gestureStart = 0
+  const gestureBegin = (e: Event) => { e.preventDefault(); gestureStart = yawGoal }
+  const gestureTurn = (e: Event) => {
+    e.preventDefault()
+    if (!region) return
+    flight = null
+    yawGoal = gestureStart + ((e as any).rotation * Math.PI) / 180
+    wake()
+  }
+  canvas.addEventListener('gesturestart', gestureBegin)
+  canvas.addEventListener('gesturechange', gestureTurn)
   canvas.addEventListener('webglcontextlost', lost)
   window.addEventListener('keydown', key)
   document.addEventListener('visibilitychange', visible)
@@ -690,6 +731,17 @@ export function createWorld(opts: WorldOptions): World {
     resetView() {
       fly(poseFor(region))
     },
+    rotateBy(rad) {
+      if (!region) return
+      flight = null
+      yawGoal += rad
+      wake()
+    },
+    spin(dir) {
+      spinDir = region ? dir : 0
+      if (dir) flight = null
+      wake()
+    },
     resize: fit,
     dispose() {
       disposed = true
@@ -705,6 +757,8 @@ export function createWorld(opts: WorldOptions): World {
       canvas.removeEventListener('pointerleave', leave)
       canvas.removeEventListener('wheel', wheel)
       canvas.removeEventListener('contextmenu', ctx)
+      canvas.removeEventListener('gesturestart', gestureBegin)
+      canvas.removeEventListener('gesturechange', gestureTurn)
       canvas.removeEventListener('webglcontextlost', lost)
       window.removeEventListener('keydown', key)
       document.removeEventListener('visibilitychange', visible)

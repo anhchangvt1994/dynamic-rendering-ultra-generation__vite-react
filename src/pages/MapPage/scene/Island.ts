@@ -39,7 +39,8 @@ export type Island = {
   top(): Vector3
   setHover(on: boolean): void
   shake(zoneId: string): void
-  update(dt: number, t: number, focus: number): void
+  /** `yaw` is the camera's heading round the island (0 = the original view) */
+  update(dt: number, t: number, focus: number, yaw?: number): void
   /** a layout this island drew instead of the generated one (the world places characters by it) */
   layout?: Layout
   dispose(): void

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { REGIONS } from '../data/regions.mjs'
 import { nextSlotDelay } from '../billboardState.mjs'
 import { searchMap } from '../search.mjs'
@@ -7,7 +7,7 @@ import type { Filters } from '../scene/World'
 type Hit = { kind: string; id: string; label: string; regionId: string }
 const CHIPS: [keyof Filters, string, string][] = [['pokemon', 'Pokémon', '🐾'], ['npc', 'Trainer', '🧢'], ['gym', 'Gym', '🏟️']]
 
-export default function Overlay({ region, active, onDock, filters, setFilters, onRegion, onFocus, onReset, away, ctx, now }: {
+export default function Overlay({ region, active, onDock, filters, setFilters, onRegion, onFocus, onReset, onSpin, onTurn, showTurn, away, ctx, now }: {
   region: string | null
   active: string
   onDock: (id: string) => void
@@ -16,12 +16,34 @@ export default function Overlay({ region, active, onDock, filters, setFilters, o
   onRegion: (id: string | null) => void
   onFocus: (hit: Hit) => void
   onReset: () => void
+  /** hold to keep turning the island (-1 / 1), release to stop (0) */
+  onSpin: (dir: -1 | 0 | 1) => void
+  /** a single tap turns the island by this angle */
+  onTurn: (rad: number) => void
+  /** a mouse is in use: show the turn control */
+  showTurn: boolean
   away: boolean
   ctx: Parameters<typeof searchMap>[1]
   now: number
 }) {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
+  // a tap turns a step; holding turns on until released
+  const hold = useRef<{ dir: -1 | 1; timer: number; spinning: boolean } | null>(null)
+  const press = (dir: -1 | 1) => () => {
+    const timer = window.setTimeout(() => {
+      if (hold.current) { hold.current.spinning = true; onSpin(dir) }
+    }, 260)
+    hold.current = { dir, timer, spinning: false }
+  }
+  const release = () => {
+    const h = hold.current
+    if (!h) return
+    hold.current = null
+    window.clearTimeout(h.timer)
+    if (h.spinning) onSpin(0)
+    else onTurn(h.dir * (Math.PI / 6))
+  }
   const hits = searchMap(q, ctx) as Hit[]
   const left = Math.ceil(nextSlotDelay(now || Date.now()) / 1000)
   const current = REGIONS.find((r: any) => r.id === (region ?? active))
@@ -69,6 +91,20 @@ export default function Overlay({ region, active, onDock, filters, setFilters, o
           </button>
         )}
       </div>
+      {region && showTurn && (
+        <div className="mp-turn" role="group" aria-label="Xoay đảo">
+          <button type="button" className="mp-btn mp-round" aria-label="Xoay đảo sang trái" title="Xoay trái (giữ để xoay liên tục)" onPointerDown={press(-1)} onPointerUp={release} onPointerLeave={release} onPointerCancel={release} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onTurn(-Math.PI / 6) }}>
+            ↺
+          </button>
+          <span>
+            Xoay đảo
+            <small>hoặc cuộn chuột</small>
+          </span>
+          <button type="button" className="mp-btn mp-round" aria-label="Xoay đảo sang phải" title="Xoay phải (giữ để xoay liên tục)" onPointerDown={press(1)} onPointerUp={release} onPointerLeave={release} onPointerCancel={release} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onTurn(Math.PI / 6) }}>
+            ↻
+          </button>
+        </div>
+      )}
       {!region && (
         <button type="button" className="mp-enter" onClick={() => onRegion(active)}>
           Khám phá {current?.name}

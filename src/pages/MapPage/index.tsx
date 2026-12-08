@@ -72,6 +72,28 @@ export default function MapPage() {
   const [ready, setReady] = useState(false)
   const [flat, setFlat] = useState(false)
   const [away, setAway] = useState(false)
+  // a mouse (or touchpad) is in use: show the turn buttons. Touchscreens turn with a two-finger twist instead.
+  const [mouse, setMouse] = useState(false)
+  useEffect(() => {
+    const query = window.matchMedia('(any-hover: hover) and (any-pointer: fine)')
+    let seen = false
+    const sync = () => setMouse(query.matches || seen)
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && !seen) { seen = true; sync() }
+    }
+    const onTouch = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' && seen) { seen = false; sync() }
+    }
+    sync()
+    query.addEventListener('change', sync)
+    window.addEventListener('pointermove', onMove, { passive: true })
+    window.addEventListener('pointerdown', onTouch, { passive: true })
+    return () => {
+      query.removeEventListener('change', sync)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerdown', onTouch)
+    }
+  }, [])
   const [tip, setTip] = useState<HoverInfo | null>(null)
   const [now, setNow] = useState(0)
   const regionRef = useRef(region)
@@ -204,6 +226,9 @@ export default function MapPage() {
         onRegion={goRegion}
         onFocus={focus}
         onReset={() => world.current?.resetView()}
+        onSpin={(dir) => world.current?.spin(dir)}
+        onTurn={(rad) => world.current?.rotateBy(rad)}
+        showTurn={mouse}
         away={away}
         now={now}
         ctx={ctx}

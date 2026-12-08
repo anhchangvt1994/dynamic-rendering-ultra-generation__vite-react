@@ -178,6 +178,40 @@ export const MapStyle = styled.div`
     flex-direction: column;
     gap: 10px;
   }
+  .mp-turn {
+    position: absolute;
+    z-index: 3;
+    left: 10px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border: 3px solid var(--ink);
+    border-radius: 999px;
+    background: var(--paper);
+    box-shadow: 0 3px 0 var(--ink);
+    animation: mp-pop-round 0.4s cubic-bezier(0.3, 1.8, 0.4, 1);
+  }
+  .mp-turn .mp-btn {
+    box-shadow: 0 2px 0 var(--ink);
+    user-select: none;
+    touch-action: none;
+  }
+  .mp-turn span {
+    display: grid;
+    padding: 0 4px;
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1.15;
+    color: var(--ink);
+    text-align: center;
+  }
+  .mp-turn small {
+    font-size: 11px;
+    font-weight: 700;
+    opacity: 0.65;
+  }
   .mp-dock {
     position: absolute;
     z-index: 3;
