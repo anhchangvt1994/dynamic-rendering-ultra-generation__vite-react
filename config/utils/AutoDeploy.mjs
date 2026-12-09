@@ -622,8 +622,20 @@ export async function deploy({
       adoptPokemonArt(root, log, process.env, artFolder, {
         quietMs: 30000,
       })
+      // Older servers kept the art in /tmp/pokemon-art: carry it over once.
+      adoptPokemonArt(
+        root,
+        log,
+        { ...process.env, POKEMON_ART_INBOX: '/tmp/pokemon-art' },
+        artFolder
+      )
     } catch (error) {
-      log(`Pokémon art not moved: ${error.message}`)
+      // Files are removed from the inbox only after they are copied, so
+      // whatever failed to move is still there and the next deploy (or the
+      // pokemon-art-watch process) retries it.
+      log(
+        `WARNING: Pokémon art not fully moved: ${error.message}. The rest stays in the inbox and is retried by the next deploy / yarn watch:pokemon-art`
+      )
     }
     log('Publishing successful builds...')
     publicationStarted = true

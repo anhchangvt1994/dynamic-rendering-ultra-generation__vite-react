@@ -191,33 +191,26 @@ export const getResourcePath = () => {
 /**
  * Where api/image reads the Pokémon art built by `yarn build:pokemon-art`
  * (<dir>/<key>/{anim.webp,rig.json,sheet-N.webp,flow.webp,flow-lo.webp,eye.png,region.png}).
- *   1. POKEMON_ART_DIR, when set (explicit, survives a /tmp clean)
- *   2. on the server: <rootCache | /tmp>/pokemon-art, like the other caches
+ *   1. POKEMON_ART_DIR, when set (explicit)
+ *   2. on the server, when ServerConfig.rootCache is set: <rootCache>/pokemon-art
  *   3. otherwise <project root>/pokemon-art (where the CLI writes by default)
+ * Never /tmp: the art is uploaded, not rebuilt on the server, so a temp folder
+ * (cleaned on reboot, often a small tmpfs) silently loses or truncates it.
+ * The deploy and the watcher resolve it through this same function, so all
+ * three agree without any PM2 environment.
  */
 export const getPokemonArtPath = () => {
   if (PROCESS_ENV.POKEMON_ART_DIR)
     return path.resolve(PROCESS_ENV.POKEMON_ART_DIR)
 
-  return PROCESS_ENV.IS_SERVER
-    ? (() => {
-        let root = '/tmp'
-        if (ServerConfig.rootCache) {
-          if (fs.existsSync(ServerConfig.rootCache)) {
-            root = ServerConfig.rootCache
-          } else {
-            try {
-              fs.mkdirSync(ServerConfig.rootCache, { recursive: true })
-              root = ServerConfig.rootCache
-            } catch (err) {
-              Console.error(err.message)
-            }
-          }
-        }
+  if (PROCESS_ENV.IS_SERVER && ServerConfig.rootCache) {
+    try {
+      fs.mkdirSync(ServerConfig.rootCache, { recursive: true })
+      return path.join(ServerConfig.rootCache, 'pokemon-art')
+    } catch (err) {
+      Console.error(err.message)
+    }
+  }
 
-        if (fs.existsSync(root)) return root + '/pokemon-art'
-
-        return path.resolve(__dirname, '../../../../pokemon-art')
-      })()
-    : path.resolve(__dirname, '../../../../pokemon-art')
+  return path.resolve(__dirname, '../../../../pokemon-art')
 } // getPokemonArtPath

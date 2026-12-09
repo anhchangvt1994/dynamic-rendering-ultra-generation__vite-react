@@ -16,6 +16,7 @@ export const KEY = /^[a-z0-9-]{1,40}$/
 export const CACHED = 'public, max-age=86400, stale-while-revalidate=604800'
 
 const ART_DIR = getPokemonArtPath()
+console.log(`[image] reading Pokémon art from ${ART_DIR}`)
 
 /** "/api/image/25.webp" → "25"; null if malformed */
 export const readKey = (url: string) => {

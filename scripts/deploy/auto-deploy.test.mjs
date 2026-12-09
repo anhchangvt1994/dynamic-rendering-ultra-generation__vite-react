@@ -676,6 +676,24 @@ test('pokemonArtFolder resolves from the deployed PM2 app environment', (t) => {
   assert.equal(pokemonArtFolder(root, app), path.resolve(answer))
 })
 
+test('server default art folder is the checkout, never a temp folder', () => {
+  const env = { ...process.env, ENV: 'production' }
+  delete env.POKEMON_ART_DIR
+  const asked = spawnSync(
+    process.execPath,
+    [
+      '-r',
+      'sucrase/register',
+      '-p',
+      "require('./server/src/utils/PathHandler').getPokemonArtPath()",
+    ],
+    { cwd: project, env, encoding: 'utf8' }
+  )
+  assert.equal(asked.status, 0, asked.stderr)
+  const folder = path.resolve(asked.stdout.trim().split('\n').pop())
+  assert.equal(folder, path.join(path.resolve(project), 'pokemon-art'))
+})
+
 test('adoptPokemonArt leaves inbox untouched while an upload lock exists', (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'art-'))
   t.after(() => fs.rmSync(base, { recursive: true, force: true }))
