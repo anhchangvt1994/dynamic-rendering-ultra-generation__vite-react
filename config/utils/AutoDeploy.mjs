@@ -272,7 +272,11 @@ export function publishArtifacts(root, stage) {
 // server reads (getPokemonArtPath, asked of the server code), one species at a
 // time, only where the target has no such species yet. Never overwrites.
 // The server's own answer (POKEMON_ART_DIR, <rootCache|/tmp>/pokemon-art...)
-export function pokemonArtFolder(root) {
+export function pokemonArtFolder(root, app) {
+  const pm2Env = app?.pm2_env || {}
+  const appEnv = { ...process.env, ...pm2Env, ...(pm2Env.env || {}) }
+  if (appEnv.POKEMON_ART_DIR)
+    return path.resolve(root, appEnv.POKEMON_ART_DIR)
   const asked = spawnSync(
     process.execPath,
     [
@@ -281,7 +285,11 @@ export function pokemonArtFolder(root) {
       '-p',
       "require('./server/src/utils/PathHandler').getPokemonArtPath()",
     ],
-    { cwd: root, env: process.env, encoding: 'utf8' }
+    {
+      cwd: root,
+      env: appEnv,
+      encoding: 'utf8',
+    }
   )
   return asked.status === 0 ? asked.stdout.trim().split('\n').pop() : undefined
 }
@@ -606,7 +614,12 @@ export async function deploy({
       await run('yarn', ['migrate'], { cwd: root, env: process.env })
     }
     try {
-      adoptPokemonArt(root, log, process.env, pokemonArtFolder(root), {
+      // Resolve storage using the live app's PM2 environment, not the
+      // auto-deploy hook's potentially different environment.
+      const artFolder = pokemonArtFolder(root, targets[0])
+      if (!artFolder)
+        throw new Error('Could not resolve Pokémon art directory for PM2 app')
+      adoptPokemonArt(root, log, process.env, artFolder, {
         quietMs: 30000,
       })
     } catch (error) {

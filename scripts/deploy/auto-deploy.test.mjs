@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import {
   adoptPokemonArt,
+  pokemonArtFolder,
   dependenciesChanged,
   deploymentDiagnostics,
   deploy,
@@ -653,6 +654,26 @@ test('a real fast-forward git pull invokes the shipped post-merge hook', (t) => 
     fs.readFileSync(path.join(f.root, 'hook-ran.txt'), 'utf8'),
     '--hook'
   )
+})
+
+test('pokemonArtFolder resolves from the deployed PM2 app environment', (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'art-env-'))
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }))
+  const root = path.join(base, 'app')
+  const script = path.join(root, 'server/dist/index.uws.worker.js')
+  write(
+    script,
+    `const fs=require('node:fs');fs.writeFileSync(process.argv[2], process.env.POKEMON_ART_DIR || '')`
+  )
+  const answer = path.join(base, 'pm2-pokemon-art')
+  const app = {
+    pm2_env: {
+      pm_exec_path: script,
+      pm_cwd: root,
+      env: { POKEMON_ART_DIR: answer },
+    },
+  }
+  assert.equal(pokemonArtFolder(root, app), path.resolve(answer))
 })
 
 test('adoptPokemonArt leaves inbox untouched while an upload lock exists', (t) => {
