@@ -1,6 +1,8 @@
-// yarn watch:pokemon-art — keeps running (pm2 start config/scripts/watch-pokemon-art.mjs
-// --name pokemon-art-watch): when a species lands in the inbox (the folder
-// yarn upload:pokemon-art fills), it is moved to the folder the server reads.
+// Keeps running; started under PM2 (name: pokemon-art-watch) by
+// `yarn watch:pokemon-art` (config/scripts/start-pokemon-art-watch.mjs), or in
+// the foreground by `yarn watch:pokemon-art:foreground`: when a species lands
+// in the inbox (the folder yarn upload:pokemon-art fills), it is moved to the
+// folder the server reads.
 // The server reads the disk per request: no build, no reload.
 import { fileURLToPath } from 'node:url'
 import { adoptPokemonArt, pokemonArtFolder } from '../utils/AutoDeploy.mjs'
