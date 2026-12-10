@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { beatsFromEvents } from '../fx/choreo.mjs'
 import { createPlayer } from '../fx/player.mjs'
-import { aiLevel } from '../ai/levels.mjs'
+import { aiLevel, scaleLevel } from '../ai/levels.mjs'
 import { decideAutoCommands } from '../engine/auto.mjs'
 import { createAiClient } from './aiClient.mjs'
 import { createSession } from './session.mjs'
@@ -16,8 +16,11 @@ type Snapshot = any
 const clone = <T,>(x: T): T => structuredClone(x)
 
 /** Engine state is authoritative. `display` advances beat-by-beat and snaps to the final state on skip. */
-export function useBattle(setup: any, seed: number, speciesName: (id: number) => string = (id) => `#${id}`, opts: { timeScale?: 1 | 2 | 4 } = {}) {
+export function useBattle(setup: any, seed: number, speciesName: (id: number) => string = (id) => `#${id}`, opts: { timeScale?: 1 | 2 | 4; auto?: boolean } = {}) {
   const timeScaleRef = useRef<number>(opts.timeScale ?? 1)
+  // while Auto plays, nobody reads the win-rate bar between turns: skip its 150-game estimate so the next turn starts sooner
+  const autoRef = useRef<boolean>(opts.auto ?? false)
+  autoRef.current = opts.auto ?? false
   const session = useMemo(() => createSession(setup, seed), [setup, seed])
   const level = useMemo(() => aiLevel(setup?.ai), [setup])
   const ai = useRef<ReturnType<typeof createAiClient> | null>(null)
@@ -66,7 +69,7 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
 
   const refreshWinrate = useCallback(() => {
     const client = ai.current
-    if (!client || session.result()) return
+    if (!client || session.result() || autoRef.current) return
     const snap = clone(session.state)
     client.winrate(snap, { games: 150, seed: seed + session.turn }).then((w) => {
       if (alive.current && w && snap.turn === session.turn) setWinrate(w)
@@ -76,11 +79,18 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
   useEffect(() => {
     alive.current = true
     let worker: Worker | null = null
-    try { worker = new Worker(new URL('./ai.worker.ts', import.meta.url), { type: 'module' }) } catch { worker = null }
-    ai.current = createAiClient({ worker, deadlineMs: level.deadlineMs })
+    let autoWorker: Worker | null = null
+    try {
+      worker = new Worker(new URL('./ai.worker.ts', import.meta.url), { type: 'module' })
+      // Auto's search gets its own thread: it no longer waits behind the opponent's search and the win-rate estimate
+      try { autoWorker = new Worker(new URL('./ai.worker.ts', import.meta.url), { type: 'module' }) } catch { autoWorker = null }
+    } catch { worker = null }
+    ai.current = createAiClient({ worker, autoWorker, deadlineMs: level.deadlineMs })
     refreshWinrate()
     return () => { alive.current = false; ai.current?.dispose(); ai.current = null }
   }, [refreshWinrate, level])
+  // Auto switched off: bring the win-rate bar up to date again
+  useEffect(() => { if (!opts.auto && phaseRef.current === 'choose') refreshWinrate() }, [opts.auto, refreshWinrate])
 
   const play = useCallback((events: any[], before: Snapshot) => {
     const positions = Object.fromEntries(before.sides.flatMap((s: any) => s.active.map((u: string) => {
@@ -114,7 +124,7 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
       pending.current = {
         key,
         answer: ai.current!.choose(clone(session.state), 1, {
-          ...level,
+          ...scaleLevel(level, timeScaleRef.current),
           tactical: true,
           lastSwitched: session.enemyLastSwitched(),
           config: { rolesByPokemon: session.state.tacticalRoles },

@@ -347,3 +347,28 @@ test('side-1 emergency swap applies before AI chooses commands and side-1 lastSw
   assert.equal(s2.enemyLastSwitched()[0], 1)
 })
 
+
+test('Auto searches go to their own worker, so they do not queue behind the opponent search and win-rate', async () => {
+  const seen = { main: [], auto: [] }
+  const make = (name) => ({ terminate() { seen[name].push('end') }, onmessage: null, onerror: null, postMessage(m) { seen[name].push(m.type); queueMicrotask(() => this.onmessage({ data: handle(m) })) } })
+  const s = createSession(setup(mine(1)), 11)
+  const ai = createAiClient({ worker: make('main'), autoWorker: make('auto'), deadlineMs: 2000 })
+  const state = () => JSON.parse(JSON.stringify(s.state))
+  await ai.choose(state(), 1, { evals: 20 })
+  await ai.winrate(state(), { games: 5 })
+  const auto = await ai.chooseAuto(state(), {}, {})
+  assert.equal(auto.source, 'worker')
+  assert.deepEqual(seen.main.filter((t) => t !== 'end'), ['choose', 'winrate'])
+  assert.deepEqual(seen.auto.filter((t) => t !== 'end'), ['auto'])
+  ai.dispose()
+  assert.deepEqual([seen.main.at(-1), seen.auto.at(-1)], ['end', 'end'])
+})
+test('a crash in one worker only fails its own requests', async () => {
+  const main = { terminate() {}, onmessage: null, onerror: null, postMessage() {} }
+  const auto = { terminate() {}, onmessage: null, onerror: null, postMessage() { queueMicrotask(() => this.onerror?.(new Error('boom'))) } }
+  const s = createSession(setup(mine(1)), 12)
+  const ai = createAiClient({ worker: main, autoWorker: auto, deadlineMs: 60 })
+  const [a, w] = await Promise.all([ai.chooseAuto(JSON.parse(JSON.stringify(s.state)), {}, {}), ai.winrate(s.state, { games: 5 })])
+  assert.equal(a.source, 'fallback') // its worker died: answered locally
+  assert.equal(w, null) // the other worker never answered: the deadline, not the crash, ended it
+})

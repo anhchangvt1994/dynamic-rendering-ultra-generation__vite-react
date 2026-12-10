@@ -61,7 +61,7 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
   const userTouchedAuto = useRef(initialAuto.enabled != null)
   const userTouchedSpeed = useRef(initialAuto.speed != null)
   const lastSwitchedRef = useRef<Record<number, number>>({})
-  const b = useBattle(encounter, seed, (id) => speciesName(id), { timeScale: speed })
+  const b = useBattle(encounter, seed, (id) => speciesName(id), { timeScale: speed, auto: autoOn })
   const [selectedUid, setSelectedUid] = useState<string | null>(null)
   const [popup, setPopup] = useState(false)
   const [commands, setCommands] = useState<Record<string, Choice>>({})

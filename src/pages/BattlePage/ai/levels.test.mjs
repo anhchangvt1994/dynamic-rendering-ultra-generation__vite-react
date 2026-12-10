@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { activeOf } from '../engine/state.mjs'
-import { aiLevel } from './levels.mjs'
+import { aiLevel, scaleLevel } from './levels.mjs'
 import { chooseCommands } from './search.mjs'
 import { battle, play, speciesPool, team } from './aikit.mjs'
 
@@ -43,4 +43,18 @@ test('the league AI beats the default AI on the same teams, and the gym AI is in
   console.log(`league AI won ${league.wins}/${league.decided}, mean HP edge ${league.edge.toFixed(3)}`)
   // wins alone are noisy (many games end undecided); the HP left at the end must also lean its way
   assert.ok(league.decided >= 30 && league.wins / league.decided >= 0.58 && league.edge > 0.08, `won ${league.wins}/${league.decided}, edge ${league.edge}`)
+})
+
+test('scaleLevel: faster playback thinks for less time, x1 is untouched, nothing drops below 100 ms', () => {
+  const gym = aiLevel('gym')
+  assert.equal(scaleLevel(gym, 1), gym)
+  assert.deepEqual([scaleLevel(gym, 2).budgetMs, scaleLevel(gym, 4).budgetMs], [360, 210])
+  assert.equal(scaleLevel(aiLevel('elite4'), 4).budgetMs, 315)
+  assert.equal(scaleLevel(aiLevel('npc'), 4).budgetMs, 105)
+  assert.equal(scaleLevel({ ...aiLevel('npc'), budgetMs: 150 }, 4).budgetMs, 100)
+  for (const k of ['npc', 'gym', 'elite4']) for (const sp of [2, 4]) {
+    const s = scaleLevel(aiLevel(k), sp)
+    assert.ok(s.deadlineMs > s.budgetMs && s.deadlineMs <= aiLevel(k).deadlineMs)
+    assert.equal(s.evals, aiLevel(k).evals) // the search keeps its depth, only its clock shrinks
+  }
 })

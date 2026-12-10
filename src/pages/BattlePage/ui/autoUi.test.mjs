@@ -41,7 +41,7 @@ test('GameSheet runs off-thread Auto turns with cancellation guard, cleanups, pa
   assert.match(gs, /b\.chooseAuto/)
   assert.match(gs, /cancelled/)
   assert.match(gs, /decideAutoReplacement/)
-  assert.match(gs, /useBattle\([^\n]*\{\s*timeScale:\s*speed\s*\}/)
+  assert.match(gs, /useBattle\([^\n]*\{\s*timeScale:\s*speed,\s*auto:\s*autoOn\s*\}/)
   assert.match(gs, /timeScale:\s*speed/)
   assert.match(gs, /clearTimeout/)
   assert.match(gs, /Đã tạm dừng Auto/)

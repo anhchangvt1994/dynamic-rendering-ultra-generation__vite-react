@@ -7,39 +7,47 @@ import { decideAutoCommands } from '../engine/auto.mjs'
  * Talks to the AI Worker with a deadline. `worker` is anything with postMessage and an onmessage slot (or null:
  * everything then runs here). A slow, failing or missing worker never leaves the UI waiting: after `deadlineMs`
  * the choice is made right here by the cheap one-ply policy.
+ * `autoWorker` (optional, a second Worker) takes the Auto search so it runs beside the opponent's search and the
+ * win-rate estimate instead of queueing behind them; without it everything shares `worker`.
  */
-export function createAiClient({ worker = null, deadlineMs = 1200 } = {}) {
+export function createAiClient({ worker = null, autoWorker = null, deadlineMs = 1200 } = {}) {
   let next = 1
   let disposed = false
-  const waiting = new Map()
-  if (worker) {
-    worker.onmessage = (e) => {
-      const r = e.data
-      const w = waiting.get(r?.id)
-      if (!w) return
-      waiting.delete(r.id)
-      w(r)
-    }
-    worker.onerror = () => {
-      for (const [id, w] of waiting) {
-        waiting.delete(id)
-        w({ type: 'error' })
-      }
+  const waiting = new Map() // id -> { done, from }
+  const workers = [...new Set([worker, autoWorker].filter(Boolean))]
+  const failAll = (from) => {
+    for (const [id, w] of waiting) {
+      if (from && w.from !== from) continue
+      waiting.delete(id)
+      w.done({ type: 'error' })
     }
   }
-  const ask = (request) =>
+  for (const w of workers) {
+    w.onmessage = (e) => {
+      const r = e.data
+      const entry = waiting.get(r?.id)
+      if (!entry) return
+      waiting.delete(r.id)
+      entry.done(r)
+    }
+    w.onerror = () => failAll(w)
+  }
+  const ask = (request, via = worker) =>
     new Promise((resolve) => {
       const id = next++
       const timer = setTimeout(() => {
         waiting.delete(id)
         resolve({ type: 'timeout' })
       }, deadlineMs)
-      waiting.set(id, (r) => {
-        clearTimeout(timer)
-        resolve(r)
+      waiting.set(id, {
+        from: via,
+        done: (r) => {
+          clearTimeout(timer)
+          resolve(r)
+        },
       })
       try {
-        worker.postMessage({ ...request, id })
+        via.postMessage({ ...request, id })
       } catch {
         waiting.delete(id)
         clearTimeout(timer)
@@ -76,7 +84,7 @@ export function createAiClient({ worker = null, deadlineMs = 1200 } = {}) {
     async chooseAuto(state, config, opts = {}) {
       if (disposed) return null
       if (worker) {
-        const r = await ask({ type: 'auto', state, config, opts })
+        const r = await ask({ type: 'auto', state, config, opts }, autoWorker ?? worker)
         if (disposed) return null
         if (r.type === 'auto' && r.result?.commands) return { ...r.result, source: 'worker' }
       } else {
@@ -106,11 +114,8 @@ export function createAiClient({ worker = null, deadlineMs = 1200 } = {}) {
     },
     dispose() {
       disposed = true
-      for (const [id, w] of waiting) {
-        waiting.delete(id)
-        w({ type: 'error' })
-      }
-      worker?.terminate?.()
+      failAll()
+      for (const w of workers) w.terminate?.()
     },
   }
 }

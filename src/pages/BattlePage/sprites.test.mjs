@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { avatarChain, cellChain, preload, showdownId, spriteChain, staticChain } from './sprites.mjs'
+import { avatarChain, cellChain, preload, showdownId, spriteChain, staticChain, warmArt } from './sprites.mjs'
 
 test('Showdown ids drop punctuation', () => {
   assert.equal(showdownId(25), 'pikachu')
@@ -60,4 +60,29 @@ test('field cells use our /api/image picture first, then the still ones', () => 
   const chain = cellChain(6)
   assert.equal(chain[0], '/api/image/6.webp')
   assert.deepEqual(chain.slice(1), staticChain(6))
+})
+
+test('our own /api/image picture gets 12 s before the chain moves on, other hosts 4 s, unless a limit is given', async () => {
+  const waits = []
+  const realSet = globalThis.setTimeout
+  globalThis.setTimeout = (fn, ms, ...rest) => { waits.push(ms); return realSet(fn, 0, ...rest) }
+  try {
+    const never = () => new Promise(() => {})
+    await preload(['/api/image/25.webp', 'https://x/25.png'], { loader: never })
+    await preload(['/api/image/25.webp'], { loader: never, timeoutMs: 50 })
+  } finally { globalThis.setTimeout = realSet }
+  assert.deepEqual(waits, [12000, 4000, 50])
+})
+
+test('warmArt asks for each species once, waits for them all, and never rejects', async () => {
+  const asked = []
+  const loader = async (url) => { asked.push(url); if (url.includes('/9.')) throw new Error('nope'); return true }
+  await warmArt([25, 25, 9, 0, null], { loader })
+  assert.deepEqual(asked.sort(), ['/api/image/25.webp', '/api/image/9.webp'])
+})
+
+test('warmArt gives up waiting after waitMs: a stuck picture cannot hold the battle back', async () => {
+  const t0 = Date.now()
+  await warmArt([1], { loader: () => new Promise(() => {}), waitMs: 50 })
+  assert.ok(Date.now() - t0 < 500)
 })

@@ -33,16 +33,33 @@ const browserLoader = (url) =>
     img.src = url
   })
 
-/** The first url in `urls` that loads (null if none): each gets `timeoutMs`, and a failing loader just moves on. */
-export async function preload(urls, { loader = browserLoader, timeoutMs = 4000 } = {}) {
+/** Our own server's picture is the one we want: it gets longer than a third-party host before the chain moves on. */
+const OWN = '/api/image/'
+const OWN_TIMEOUT_MS = 12000
+const OTHER_TIMEOUT_MS = 4000
+
+/** The first url in `urls` that loads (null if none): each gets `timeoutMs` (our own /api/image gets longer unless `timeoutMs` is given), and a failing loader just moves on. */
+export async function preload(urls, { loader = browserLoader, timeoutMs } = {}) {
   for (const url of urls) {
     let timer
+    const limit = timeoutMs ?? (url.startsWith(OWN) ? OWN_TIMEOUT_MS : OTHER_TIMEOUT_MS)
     const ok = await Promise.race([
       Promise.resolve().then(() => loader(url)).catch(() => false),
-      new Promise((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs) }),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(false), limit) }),
     ])
     clearTimeout(timer)
     if (ok) return url
   }
   return null
+}
+
+/**
+ * Start fetching our /api/image picture of every species at once and resolve when they are all in, or after `waitMs`
+ * (the rest keep loading and the browser cache hands them to the cells). Never rejects. Used while the battle is
+ * still on its loading screen, so the board opens with its pictures instead of filling in one by one.
+ */
+export function warmArt(speciesIds, { loader = browserLoader, waitMs = 3000 } = {}) {
+  let timer
+  const loads = [...new Set(speciesIds)].filter(Boolean).map((id) => Promise.resolve().then(() => loader(`${OWN}${id}.webp`)).catch(() => false))
+  return Promise.race([Promise.all(loads), new Promise((resolve) => { timer = setTimeout(resolve, waitMs) })]).then(() => { clearTimeout(timer) })
 }
