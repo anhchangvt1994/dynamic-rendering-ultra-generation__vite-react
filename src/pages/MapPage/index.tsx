@@ -115,7 +115,7 @@ export default function MapPage() {
       void refreshDefeated(sb).catch(() => {})
       void fetchRematchCounts(sb).catch(() => {})
     }).catch(() => {})
-  }, [account.status, account.user?.id])
+  }, [account.status, account.user?.id, account.sessionRevision])
   useEffect(() => {
     setNow(Date.now())
     const t = setInterval(() => setNow(Date.now()), 1000)

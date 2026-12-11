@@ -10,6 +10,12 @@ const ImageRouter = {
       res.setHeader('Cache-Control', out.cache)
       res.end(out.body)
     })
+    app.get('/api/image/mobile/:file', async (req, res) => {
+      const out = await serveImage(req.path)
+      res.status(out.status).type(out.type)
+      res.setHeader('Cache-Control', out.cache)
+      res.end(out.body)
+    })
     app.get('/api/image/:file', async (req, res) => {
       const out = await serveImage(req.path)
       res.status(out.status).type(out.type)

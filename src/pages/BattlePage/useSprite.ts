@@ -7,7 +7,11 @@ export function useImageChain(chain: string[]): { src: string | null; failed: bo
   const [state, setState] = useState<{ key: string; src: string | null; failed: boolean }>({ key, src: null, failed: false })
   useEffect(() => {
     let live = true
-    preload(chain).then((src) => live && setState({ key, src, failed: src === null }))
+    preload(chain, {
+      onPreview: (src: string) => { if (live) setState({ key, src, failed: false }) },
+    }).then((src) => {
+      if (live) setState((current) => ({ key, src: src ?? (current.key === key ? current.src : null), failed: src === null && !(current.key === key && current.src) }))
+    })
     return () => {
       live = false
     }

@@ -16,7 +16,7 @@ import { refreshBag } from 'pages/BagPage/bagStore'
 import { refreshShards } from 'pages/BagPage/shardStore'
 import { getSupabase } from 'app/supabase/client'
 import { slotOf } from '../MapPage/spawn.mjs'
-import { warmArt } from './sprites.mjs'
+import { loadBattleInputs } from './startup.mjs'
 import GameSheet from './ui/GameSheet'
 import { BattleStyle } from './styles'
 
@@ -43,13 +43,12 @@ export default function BattlePage() {
     const urlAuto = autoOverridesFromUrl(location.search)
     // the server spends the ticket and hands out the opponent and the seed: a reload finds it used
     void getSupabase().then(async (supabase) => {
-      const [pick, autoCfg] = await Promise.all([
-        claimTicket(supabase, ticket),
-        loadAutoConfig({ supabase }).catch(() => readCachedAutoConfig()),
-      ])
-      return { pick, autoCfg }
-    }).then(async ({ pick, autoCfg }: any) => {
-      const team = await loadPlayerTeam()
+      return loadBattleInputs({
+        claim: () => claimTicket(supabase, ticket),
+        config: () => loadAutoConfig({ supabase }).catch(() => readCachedAutoConfig()),
+        team: loadPlayerTeam,
+      })
+    }).then(async ({ pick, autoCfg, team }: any) => {
       const seed = Number(pick.seed) >>> 0
       if (!live) return
       if (!team.length) {
@@ -82,9 +81,6 @@ export default function BattlePage() {
           : null
         const open1 = form1?.activeUids?.length ? { active: form1.activeUids, positions: form1.positions } : null
         const opening = open0 || open1 ? [open0, open1] : null
-        // fetch both teams' pictures on the loading screen (at most 3 s) so the board opens with them
-        await warmArt(built.sides.flatMap((side: any) => side.team.map((c: any) => c.species)))
-        if (!live) return
         setLoaded({ ...built, ...(opening ? { opening } : {}), autoConfig: autoCfg, pick, seed })
       }
     }).catch((e) => {

@@ -12,6 +12,13 @@ const ImageRouter = {
         .header('Cache-Control', out.cache)
         .send(out.body)
     })
+    app.get('/api/image/mobile/:file', async (req, reply) => {
+      const out = await serveImage(req.url.split('?')[0])
+      return reply.code(out.status)
+        .header('Content-Type', out.type)
+        .header('Cache-Control', out.cache)
+        .send(out.body)
+    })
     app.get('/api/image/:file', async (req, reply) => {
       const out = await serveImage(req.url.split('?')[0])
       reply

@@ -71,7 +71,7 @@ export function useIndividualList(enabled: boolean, speciesId: number | null) {
   const account = useAccount()
   const mode = modeFor(account.status)
   const userId = account.user?.id
-  const ownerKey = `${enabled}:${mode}:${userId ?? ''}:${speciesId ?? 'all'}`
+  const ownerKey = `${enabled}:${mode}:${userId ?? ''}:${speciesId ?? 'all'}:${account.sessionRevision}`
   const [loadedOwner, setLoadedOwner] = useState('')
   const [state, setState] = useState<{
     items: Individual[] | null

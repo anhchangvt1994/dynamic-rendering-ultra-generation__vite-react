@@ -9,6 +9,7 @@ import { rigFileType } from './rigFiles'
  * files come from getPokemonArtPath() (utils/PathHandler), made on a dev
  * machine by `yarn build:pokemon-art` (tools/image-build) and uploaded.
  *   <dir>/<key>/anim.webp                           the upscaled animation
+ *   <dir>/<key>/anim-mobile.webp                    /api/image/mobile/<key>.webp
  *   <dir>/<key>/{rig.json,sheet-N.webp,flow.webp,flow-lo.webp,eye.png,region.png}   the room's rig
  * A file that is not there is a 404 (the client falls back to the original).
  */
@@ -44,8 +45,9 @@ const read = (key: string, file: string) =>
   fs.promises.readFile(path.join(ART_DIR, key, file)).catch(() => null)
 
 export const serveImage = async (url: string) => {
-  const key = readKey(url)
-  const body = key && (await read(key, 'anim.webp'))
+  const mobile = url.match(/^\/api\/image\/mobile\/([a-z0-9-]+)\.webp$/)?.[1]
+  const key = mobile && KEY.test(mobile) ? mobile : readKey(url)
+  const body = key && (await read(key, mobile ? 'anim-mobile.webp' : 'anim.webp'))
   return body ? reply(200, 'image/webp', body) : none()
 }
 

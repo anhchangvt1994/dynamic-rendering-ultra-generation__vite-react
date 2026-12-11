@@ -1,12 +1,13 @@
 import { occupants } from './fieldView.mjs'
-import { memo, useMemo, type CSSProperties, type ReactNode } from 'react'
+import { lazy, Suspense, memo, useMemo, type CSSProperties, type ReactNode } from 'react'
 import { cellChain } from '../sprites.mjs'
 import Fitted from './Fitted'
 import { lookOf } from './battleLook.mjs'
 import { displayTrackOf, phoneRowOf, phoneTrackOf, slotOf } from './fieldView.mjs'
 import CellBars, { cellSummary } from './CellBars'
 import { fieldEffects } from './fieldView.mjs'
-import FxStage from './FxStage'
+// GPU effects must not hold up the route, team requests, or DOM battle board.
+const FxStage = lazy(() => import('./FxStage'))
 
 const Mon = memo(function Mon({ uid, species, side, name, down, stepMotion, look }: { uid: string; species: number; side: 0 | 1; name: string; down: boolean; stepMotion?: { dx: number; dy: number; active: boolean }; look: ReturnType<typeof lookOf> }) {
   // a new turn hands over an equal look as a new object: only a new look is new
@@ -128,7 +129,7 @@ export default function Field({ state, display, cells, selected, targeted, order
   return (
     <div className="bt-field-wrap">
       <div className="bt-field" data-surface={surface} role="group" aria-label="Hai sân đấu 3 hàng, 3 cột, mỗi đội một bên của lưới">
-        {fx && <FxStage {...fx} />}
+        {fx && <Suspense fallback={null}><FxStage {...fx} /></Suspense>}
         {out}
         <div className="bt-net" aria-hidden="true"><Ball /></div>
         <FieldFx state={state} />

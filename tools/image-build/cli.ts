@@ -2,6 +2,7 @@
  * yarn build:pokemon-art: builds, on this machine, everything the server
  * serves for the Pokémon pictures, into pokemon-art/<key>/ (POKEMON_ART_DIR):
  *   anim.webp   the upscaled animation (/api/image/<key>.webp)
+ *   anim-mobile.webp, anim-mobile.json   CPU mobile derivative and independent stamp
  *   rig.json, sheet-N.webp, flow.webp, flow-lo.webp, eye.png, region.png   the room's rig (/api/image/rig/<key>/…)
  *   build.json  the versions it was built with (what makes a key up to date)
  * Upload that folder to the server; the server only reads it.
@@ -26,6 +27,7 @@ import sharp from 'sharp'
 import { PIPELINE_VERSION, upscaleAnimation } from './pipeline'
 import { RIG_VERSION, buildRig } from './rig/build'
 import { pickSource } from './sources'
+import { ensureMobileAnimation } from './mobile'
 
 const ROOT = path.resolve(__dirname, '../../')
 
@@ -191,7 +193,10 @@ async function animTask(
   const known = readStamp(dir)
   if (!force && !flag('force') && current(known)) {
     // a species built from its still may have got its animation since
-    if (known?.kind === 'animated') return 'skipped'
+    if (known?.kind === 'animated') {
+      await ensureMobileAnimation(dir)
+      return 'skipped'
+    }
     const found = await fetchSource(key).then(
       () => true,
       (err) => {
@@ -262,8 +267,13 @@ async function rigTask(
       )
   await fs.promises.mkdir(dir, { recursive: true })
   await fs.promises.rm(path.join(dir, 'build.json'), { force: true })
-  if (anim) await put(dir, 'anim.webp', anim)
-  else await fs.promises.rm(path.join(dir, 'anim.webp'), { force: true })
+  if (anim) {
+    await put(dir, 'anim.webp', anim)
+    await ensureMobileAnimation(dir)
+  } else {
+    for (const file of ['anim.webp', 'anim-mobile.webp', 'anim-mobile.json'])
+      await fs.promises.rm(path.join(dir, file), { force: true })
+  }
   await fs.promises.rm(path.join(dir, 'sheet.webp'), { force: true })
   for (let i = 0; i < 4; i++)
     if (i < built.sheets.length) await put(dir, `sheet-${i}.webp`, built.sheets[i])
@@ -333,10 +343,15 @@ async function main() {
     const need = [...RIG_OUTPUT, ...(kind === 'still' ? [] : ['anim.webp'])]
     return need.filter((f) => !fs.existsSync(path.join(dir, f)))
   }
-  const ids = flag('failed') ? all.filter((id) => missing(id).length) : all
+  const missingMobile = (id: number | string) => {
+    const dir = path.join(OUT, String(id))
+    return readStamp(dir)?.kind === 'animated' &&
+      ['anim-mobile.webp', 'anim-mobile.json'].some(f => !fs.existsSync(path.join(dir, f)))
+  }
+  const ids = flag('failed') ? all.filter((id) => missing(id).length || missingMobile(id)) : all
   // a stamped folder short of a file: build.json alone must not skip it
   const redo = new Set(
-    ids.filter((id) => readStamp(path.join(OUT, String(id)))).map(String)
+    ids.filter((id) => missing(id).length && readStamp(path.join(OUT, String(id)))).map(String)
   )
   if (flag('failed')) {
     console.log(

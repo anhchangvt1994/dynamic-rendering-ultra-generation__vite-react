@@ -22,8 +22,9 @@ export const avatarChain = (speciesId) =>
 /** Still pictures only, best first: the official artwork, its mirror host, then the 96px sprite. */
 export const staticChain = (speciesId) => unique([getPokemonImage(speciesId), getPokemonAltImage(speciesId), getPokemonSprite(speciesId)])
 
-/** Field-cell pictures: our /api/image first, then the still ones. */
-export const cellChain = (speciesId) => unique([`/api/image/${speciesId}.webp`, ...staticChain(speciesId)])
+/** Compact animation for small battle fields; old uploads retain the desktop fallback. */
+export const cellChain = (speciesId, { mobile = typeof DeviceInfo !== 'undefined' && (DeviceInfo?.isMobile === true || DeviceInfo?.isMobile === 'true') } = {}) =>
+  unique([mobile && `/api/image/mobile/${speciesId}.webp`, `/api/image/${speciesId}.webp`, ...staticChain(speciesId)])
 
 const browserLoader = (url) =>
   new Promise((resolve) => {
@@ -38,8 +39,20 @@ const OWN = '/api/image/'
 const OWN_TIMEOUT_MS = 12000
 const OTHER_TIMEOUT_MS = 4000
 
-/** The first url in `urls` that loads (null if none): each gets `timeoutMs` (our own /api/image gets longer unless `timeoutMs` is given), and a failing loader just moves on. */
-export async function preload(urls, { loader = browserLoader, timeoutMs } = {}) {
+/**
+ * The first preferred url that loads; optionally shows a small preview while waiting.
+ * @param {string[]} urls
+ * @param {{loader?: (url: string) => Promise<unknown>, timeoutMs?: number, onPreview?: (url: string) => void}} options
+ */
+export async function preload(urls, { loader = browserLoader, timeoutMs, onPreview } = {}) {
+  // The last fallback is the tiny sprite. Show it without waiting for a large animation,
+  // then upgrade in preferred order. Do not let a late preview overwrite the final image.
+  let finished = false
+  if (onPreview && urls.length > 1) {
+    Promise.resolve().then(() => loader(urls.at(-1))).then((ok) => {
+      if (ok && !finished) onPreview(urls.at(-1))
+    }).catch(() => {})
+  }
   for (const url of urls) {
     let timer
     const limit = timeoutMs ?? (url.startsWith(OWN) ? OWN_TIMEOUT_MS : OTHER_TIMEOUT_MS)
@@ -48,8 +61,9 @@ export async function preload(urls, { loader = browserLoader, timeoutMs } = {}) 
       new Promise((resolve) => { timer = setTimeout(() => resolve(false), limit) }),
     ])
     clearTimeout(timer)
-    if (ok) return url
+    if (ok) { finished = true; return url }
   }
+  finished = true
   return null
 }
 

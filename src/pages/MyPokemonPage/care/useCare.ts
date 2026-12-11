@@ -55,7 +55,7 @@ export function useCare(individual: Individual | null) {
   const account = useAccount()
   const mode = modeFor(account.status)
   const userId = account.user?.id ?? ''
-  const key = `${mode}:${userId}:${individual?.id ?? ''}`
+  const key = `${mode}:${userId}:${individual?.id ?? ''}:${account.sessionRevision}`
   const [loaded, setLoaded] = useState<{
     key: string
     state: CareState | null
