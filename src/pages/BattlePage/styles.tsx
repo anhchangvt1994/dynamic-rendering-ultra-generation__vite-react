@@ -5807,7 +5807,7 @@ export const BattleStyle = styled.div.attrs({ className: 'bt-root' })`
   }
   .bt-auto-btn[data-on='true'] {
     background: #22c55e;
-    color: #fff;
+    color: #14251b;
   }
   .bt-auto-btn[data-speed='true'] {
     background: #fde047;

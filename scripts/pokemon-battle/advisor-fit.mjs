@@ -108,6 +108,27 @@ export function fitLogistic(X, y, { l2 = 1e-3, iters = 60 } = {}) {
   return { intercept: beta[0], weights: beta.slice(1), mean: mu, scale: sd }
 }
 
+export function validatePopulation(train, test) {
+  const collect = (rows) => {
+    const teams = new Map()
+    for (const row of rows) {
+      if (!Number.isInteger(row.teamSeed) || typeof row.gymId !== 'string' || !row.gymId) throw Error('missing team/opponent identity')
+      if (!Array.isArray(row.features) || row.features.length !== 8 || !row.features.every(Number.isFinite) || ![0, 1].includes(row.win)) throw Error('invalid feature vector or outcome')
+      const opponents = teams.get(row.teamSeed) ?? new Set()
+      if (opponents.has(row.gymId)) throw Error('duplicate team/opponent observation')
+      opponents.add(row.gymId)
+      teams.set(row.teamSeed, opponents)
+    }
+    return teams
+  }
+  const trained = collect(train)
+  const heldout = collect(test)
+  if (!trained.size) throw Error('empty training population')
+  for (const id of heldout.keys()) if (trained.has(id)) throw Error('train/test team overlap')
+  if (heldout.size < 24) throw Error('need at least 24 independent test teams')
+  for (const opponents of heldout.values()) if (opponents.size < 52) throw Error('need at least 52 distinct opponents per test team')
+}
+
 const readJsonl = (file) =>
   readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
 
@@ -115,6 +136,7 @@ async function main() {
   const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d }
   const train = readJsonl(arg('train'))
   const test = readJsonl(arg('test'))
+  validatePopulation(train, test)
   const out = arg('out', 'src/pages/BattlePage/advisor/model.json')
   const { FEATURES } = await import('../../src/pages/BattlePage/advisor/features.mjs')
   const { expandFeatures, expandedNames } = await import('../../src/pages/BattlePage/advisor/basis.mjs')

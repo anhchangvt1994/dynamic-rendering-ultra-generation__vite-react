@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { MOVES } from '../data/battle-data.mjs'
 import { duel, scripted } from '../engine/testkit.mjs'
 import { allActive } from '../engine/state.mjs'
@@ -18,7 +19,7 @@ const play = (s, cmds = scripted(s)) => {
 const stay = (uid, use) => ({ uid, move: 'stay', use })
 
 test('every event type the engine emits is either handled or deliberately ignored', () => {
-  const dir = new URL('../engine', import.meta.url).pathname
+  const dir = fileURLToPath(new URL('../engine', import.meta.url))
   const seen = new Set()
   for (const f of fs.readdirSync(dir)) {
     if (!f.endsWith('.mjs') || f.endsWith('.test.mjs') || f === 'testkit.mjs') continue

@@ -1,6 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import * as fitter from './advisor-fit.mjs'
 import { auc, brierGain, calibrationGap, fitLogistic, passesGate, percentileRange, predictRow } from './advisor-fit.mjs'
+
+const population = (start, teams = 24, opponents = 52) => Array.from({ length: teams }, (_, t) =>
+  Array.from({ length: opponents }, (_, g) => ({ teamSeed: start + t, gymId: `gym-${g}`, features: Array(8).fill(0), win: g % 2 }))).flat()
+
+test('release population rejects overlapping teams and insufficient independent coverage', () => {
+  assert.equal(typeof fitter.validatePopulation, 'function')
+  const train = population(0), independent = population(100)
+  assert.doesNotThrow(() => fitter.validatePopulation(train, independent))
+  assert.throws(() => fitter.validatePopulation(train, train), /overlap/)
+  assert.throws(() => fitter.validatePopulation(train, population(100, 23)), /24/)
+  assert.throws(() => fitter.validatePopulation(train, population(100, 24, 51)), /52/)
+  assert.throws(() => fitter.validatePopulation(train, independent.map(r => ({ ...r, gymId: 'same' }))), /52|duplicate/)
+  assert.throws(() => fitter.validatePopulation(train, [{ ...independent[0], teamSeed: undefined }]), /identity/)
+})
 
 // deterministic pseudo-random numbers so the tests never flake
 const lcg = (seed) => () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)

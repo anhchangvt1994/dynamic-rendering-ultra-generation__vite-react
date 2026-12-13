@@ -17,6 +17,10 @@ export function readCachedAutoConfig(storage = safeStorage()) {
   }
 }
 
+export function writeAutoCache(config, storage = safeStorage()) {
+  return writeCache(storage, sanitizeAutoConfig(config))
+}
+
 function writeCache(storage, cfg) {
   try {
     if (typeof storage?.setItem !== 'function') return false

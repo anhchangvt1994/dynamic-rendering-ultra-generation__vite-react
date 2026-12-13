@@ -12,7 +12,8 @@ const Chip = styled.button`
   display: block;
   width: 100%;
   margin-top: 4px;
-  padding: 3px 4px;
+  min-height: 44px;
+  padding: 8px 4px;
   border: 1px dashed rgba(255, 212, 92, 0.55);
   border-radius: 999px;
   background: transparent;
@@ -49,6 +50,8 @@ const Sheet = styled.div`
   border-radius: 18px;
   background: #1b1f3a;
   color: #fff;
+  min-width: 0;
+  overflow-wrap: anywhere;
   h2 {
     margin: 0;
     font-size: 16px;
@@ -72,7 +75,7 @@ const Sheet = styled.div`
   }
   button {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px 8px;
     width: 100%;
     padding: 9px 11px;
@@ -131,6 +134,7 @@ function HeldItemPicker({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
+        e.stopPropagation()
         close.current()
       }
       if (e.key !== 'Tab') return
@@ -146,9 +150,9 @@ function HeldItemPicker({
         first.focus()
       }
     }
-    window.addEventListener('keydown', onKey)
+    document.addEventListener('keydown', onKey, true)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      document.removeEventListener('keydown', onKey, true)
     }
   }, [])
 

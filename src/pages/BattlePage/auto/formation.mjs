@@ -28,7 +28,7 @@ function matchupEdge(mon, foes) {
  */
 export function selectOpeningFormation(team, foes = [], mode = '2v2', config = null, { startCol = 1 } = {}) {
   const living = (team ?? []).filter((c) => c && !c.fainted)
-  const count = mode === '1v1' ? 1 : Math.min(2, living.length)
+  const count = Math.min(mode === '1v1' ? 1 : 2, living.length)
   if (!count) return { activeUids: [], positions: {} }
 
   const withRoles = living.map((c, idx) => ({

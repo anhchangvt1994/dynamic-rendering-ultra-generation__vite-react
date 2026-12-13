@@ -210,9 +210,9 @@ export default function InfoCard({ picked, owned, nameOf, npcs, artOf, onClose, 
             <button type="button" className="mp-auto-pill" data-on={autoOn} aria-pressed={autoOn} onClick={() => { const next = !autoOn; setAutoOn(next); remember({ enabled: next }) }}>
               {autoOn ? '● Auto' : '○ Auto'}
             </button>
-            <div className="mp-auto-spd">
+            <div className="mp-auto-spd" role="group" aria-label="Tốc độ phát">
               {AUTO_SPEEDS.map((sp) => (
-                <button key={sp} type="button" className="mp-auto-pill" data-on={speed === sp} onClick={() => { setSpeed(sp as 1 | 2 | 4); remember({ speed: sp }) }}>×{sp}</button>
+                <button key={sp} type="button" className="mp-auto-pill" data-on={speed === sp} aria-pressed={speed === sp} aria-label={`Tốc độ phát ×${sp}`} onClick={() => { setSpeed(sp as 1 | 2 | 4); remember({ speed: sp }) }}>×{sp}</button>
               ))}
             </div>
             <button type="button" className="mp-auto-pill" onClick={() => { setAutoMsg(null); setAutoErr(null); setAutoOpen(true) }}>⚙ Vai trò</button>
@@ -231,7 +231,7 @@ export default function InfoCard({ picked, owned, nameOf, npcs, artOf, onClose, 
       {autoOpen && (
         <Suspense fallback={null}>
           <AutoSetupModal
-            config={autoConfig}
+            config={{ ...autoConfig, enabled: autoOn, speed }}
             team={autoTeam}
             saving={autoSaving}
             statusMsg={autoMsg}

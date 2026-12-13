@@ -372,7 +372,7 @@ export const MapStyle = styled.div`
   }
   .mp-auto-pill[data-on='true'] {
     background: #22c55e;
-    color: #fff;
+    color: #14251b;
   }
   .mp-auto-note {
     flex: 1 0 100%;

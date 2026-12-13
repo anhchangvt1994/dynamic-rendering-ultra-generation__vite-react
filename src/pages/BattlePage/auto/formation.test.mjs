@@ -3,6 +3,11 @@ import assert from 'node:assert/strict'
 import { sanitizeAutoConfig } from './schema.mjs'
 import { selectOpeningFormation, planReplacementPlacement } from './formation.mjs'
 
+test('an empty or fully fainted 1v1 roster has no opening formation', () => {
+  assert.deepEqual(selectOpeningFormation([], [], '1v1'), { activeUids: [], positions: {} })
+  assert.deepEqual(selectOpeningFormation([{ uid: 'a', fainted: true }], [], '1v1'), { activeUids: [], positions: {} })
+})
+
 const mon = (uid, species, types, stats, moves) => ({
   uid, species, types, stats, moves: moves.map((id) => ({ id, energyCost: 10 })),
 })

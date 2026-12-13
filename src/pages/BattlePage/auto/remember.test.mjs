@@ -130,6 +130,30 @@ test('a dialog selected during hydration remains authoritative', async () => {
   assert.deepEqual((await saved).config, dialog)
 })
 
+test('explicit taps enter local cache before hydration or a pending remote save', async () => {
+  const { createAutoRemember } = await import('./remember.mjs')
+  let hydrate, release
+  const storage = memoryStorage()
+  const sent = []
+  const remember = createAutoRemember({ storage, getClient: async () => ({ rpc: async (_, args) => {
+    sent.push(args.p_config)
+    if (sent.length === 1) await new Promise((r) => { release = r })
+    return { error: null }
+  } }) }, {})
+  remember.hydrate(new Promise((r) => { hydrate = r }))
+  const first = remember.set({ enabled: true })
+  assert.equal(JSON.parse(storage.getItem(AUTO_STORAGE_KEY)).enabled, true)
+  hydrate({ v: 1, enabled: false, speed: 1, rolesByPokemon: roles })
+  await new Promise((r) => setImmediate(r))
+  const second = remember.set({ speed: 4 })
+  assert.equal(JSON.parse(storage.getItem(AUTO_STORAGE_KEY)).speed, 4)
+  release()
+  await first
+  assert.equal(JSON.parse(storage.getItem(AUTO_STORAGE_KEY)).speed, 4, 'older queued save must not replace the latest local choice')
+  await second
+  assert.deepEqual(JSON.parse(storage.getItem(AUTO_STORAGE_KEY)).rolesByPokemon, roles)
+})
+
 test('blocked storage is not reported as local persistence', async () => {
   const res = await rememberAutoPrefs({ storage: { setItem() { throw Error('blocked') } } }, {}, { enabled: true })
   assert.equal(res.savedLocal, false)

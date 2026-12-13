@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { duel, playOut, scripted } from './testkit.mjs'
 import { stepMut } from './turn.mjs'
 import { step } from './index.mjs'
@@ -35,7 +36,7 @@ test('every event is plain JSON', () => {
   for (const e of playOut(build(9))) assert.deepEqual(JSON.parse(JSON.stringify(e)), e)
 })
 test('the engine never reads randomness or the clock directly', () => {
-  const dir = path.dirname(new URL(import.meta.url).pathname)
+  const dir = path.dirname(fileURLToPath(import.meta.url))
   for (const f of fs.readdirSync(dir)) {
     if (!f.endsWith('.mjs') || f.endsWith('.test.mjs') || f === 'testkit.mjs') continue
     const src = fs.readFileSync(path.join(dir, f), 'utf8')

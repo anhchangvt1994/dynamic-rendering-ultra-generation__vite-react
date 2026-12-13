@@ -1,5 +1,5 @@
 import { AUTO_SPEEDS, sanitizeAutoConfig } from './schema.mjs'
-import { saveAutoConfig } from './store.mjs'
+import { saveAutoConfig, writeAutoCache } from './store.mjs'
 
 /** The saved config with only Auto on/off and/or speed replaced; roles and everything else stay. */
 export function mergeAutoPrefs(config, { enabled, speed } = {}) {
@@ -41,7 +41,9 @@ export function createAutoRemember({ getClient, storage }, initial) {
       base = transform(base)
       let supabase = null
       try { supabase = await getClient() } catch { /* try local persistence */ }
-      return saveAutoConfig({ supabase, ...(storage !== undefined ? { storage } : {}) }, base)
+      // Remote snapshots stay ordered; only current state may write the local cache.
+      const result = await saveAutoConfig({ supabase, storage: null }, base)
+      return { ...result, savedLocal: writeAutoCache(current, storage) }
     })
     chain = run.catch(() => {})
     return run
@@ -56,6 +58,7 @@ export function createAutoRemember({ getClient, storage }, initial) {
           for (const key of touched) merged[key] = current[key]
           current = merged
         }
+        writeAutoCache(current, storage)
         return current
       }).catch(() => current)
       return hydration
@@ -65,6 +68,7 @@ export function createAutoRemember({ getClient, storage }, initial) {
       touched.clear()
       current = sanitizeAutoConfig(next)
       const snapshot = current
+      writeAutoCache(current, storage)
       return enqueue(() => snapshot)
     },
     config: () => current,
@@ -85,6 +89,7 @@ export function createAutoRemember({ getClient, storage }, initial) {
     set(prefs) {
       for (const key of ['enabled', 'speed']) if (prefs?.[key] !== undefined) touched.add(key)
       current = mergeAutoPrefs(current, prefs)
+      writeAutoCache(current, storage)
       const patch = { ...prefs }
       return enqueue((saved) => mergeAutoPrefs(saved, patch))
     },

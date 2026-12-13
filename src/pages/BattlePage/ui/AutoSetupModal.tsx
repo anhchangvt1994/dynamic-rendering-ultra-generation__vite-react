@@ -138,7 +138,11 @@ export default function AutoSetupModal({
     const prev = document.activeElement as HTMLElement | null
     el?.querySelector<HTMLElement>('.am-x')?.focus()
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') return onCloseRef.current()
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        return onCloseRef.current()
+      }
       if (e.key === 'Tab' && el) {
         const focusables = [...el.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled)')]
         if (!focusables.length) return

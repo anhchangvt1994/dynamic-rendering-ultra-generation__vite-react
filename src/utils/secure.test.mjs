@@ -60,9 +60,18 @@ test('tabLock: a failed holder releases the lock', async () => {
   assert.equal(await lock('k', async () => 1), 1)
 })
 
-test('webLock: without navigator.locks (insecure context) it still serializes in this tab', async () => {
-  assert.equal(globalThis.navigator?.locks, undefined)
+test('webLock: without navigator.locks (insecure context) it still serializes in this tab', async (t) => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} })
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'navigator', descriptor)
+    else delete globalThis.navigator
+  })
   const lock = webLock()
-  assert.equal(typeof lock, 'function')
-  assert.equal(await lock('k', async () => 7), 7)
+  const log = []
+  await Promise.all([
+    lock('fallback', async () => { log.push('first-start'); await new Promise(r => setImmediate(r)); log.push('first-end') }),
+    lock('fallback', async () => { log.push('second') }),
+  ])
+  assert.deepEqual(log, ['first-start', 'first-end', 'second'])
 })

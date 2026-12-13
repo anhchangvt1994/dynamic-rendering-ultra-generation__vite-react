@@ -13,7 +13,7 @@ function run(args, input) {
   const result = spawnSync('docker', ['exec', '-i', container, ...args], {
     input, encoding: 'utf8', timeout: 120000, maxBuffer: 32 * 1024 * 1024,
   })
-  if (result.status !== 0) throw new Error((result.stderr + result.stdout).slice(-2500))
+  if (result.status !== 0) throw new Error(result.stderr.slice(-2500) || result.stdout.slice(-2500))
   return result.stdout
 }
 const sql = (input) => run(['psql', '-U', 'postgres', '-d', database, '-v', 'ON_ERROR_STOP=1', '-At'], input)
@@ -35,8 +35,23 @@ try {
   run(['createdb', '-U', 'postgres', database])
   const schema = run(['pg_dump', '-U', 'postgres', '-d', 'postgres', '--schema-only', '--no-owner', '--no-privileges'])
   sql(schema)
-  sql(fs.readFileSync(new URL('supabase/migrations/20261213000000_held_items.sql', root), 'utf8'))
-  sql(fs.readFileSync(new URL('supabase/migrations/20261213000100_held_item_confirmed_donor.sql', root), 'utf8'))
+  const migration = fs.readFileSync(new URL('supabase/migrations/20261213000000_held_items.sql', root), 'utf8')
+  const hasItems = sql("select coalesce(to_regclass('public.held_items')::text,'');").trim()
+  if (!hasItems) {
+    sql(migration)
+    sql(fs.readFileSync(new URL('supabase/migrations/20261213000100_held_item_confirmed_donor.sql', root), 'utf8'))
+  } else {
+    // A schema-only copy includes migrated functions/tables but intentionally no catalogue rows.
+    const catalogue = migration.match(/insert into public\.held_items[^;]+;/g)
+    if (!catalogue?.length) throw new Error('Held-item catalogue seed not found')
+    sql(catalogue.join('\n'))
+    // pg_dump omits ACLs to avoid extension-owner permissions; restore this feature's explicit ACL contract.
+    sql(`grant usage on schema public to authenticated;
+      grant select on public.held_items,public.held_bag to authenticated;
+      revoke execute on function public.battle_held_rules(),public.battle_give_held(uuid,text,text,numeric) from public,anon,authenticated;
+      revoke execute on function public.pokemon_hold_item(uuid,text,uuid) from public,anon;
+      grant execute on function public.pokemon_hold_item(uuid,text,uuid) to authenticated;`)
+  }
   sql(fs.readFileSync(new URL('supabase/tests/database/held_items.test.sql', root), 'utf8'))
   console.log('PASS: rollback SQL behavior, permissions, reward replay and drop distribution')
   const owner = '10000000-0000-0000-0000-000000000001'
