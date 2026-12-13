@@ -1,4 +1,5 @@
 import IndividualArt from 'pages/BagPage/individuals/IndividualArt'
+import { HeldItemChip } from './HeldItemPicker'
 import type { Individual } from 'pages/BagPage/individuals/client'
 import {
   useEffect,
@@ -616,6 +617,13 @@ export default function TeamManager({
                 >
                   <b aria-hidden="true">{i + 1}</b>
                 </span>
+              )}
+              {id && (
+                <HeldItemChip
+                  individual={byId.get(id)}
+                  individuals={individuals}
+                  labelOf={(p) => label(p.id)}
+                />
               )}
             </li>
           )

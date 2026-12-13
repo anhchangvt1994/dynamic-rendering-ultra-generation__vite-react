@@ -11,7 +11,8 @@ import { battleUrl, safeZone } from 'pages/BattlePage/route.mjs'
 import { badgeLabel } from 'pages/BattlePage/rewards.mjs'
 import { getDefeated, getRematchCounts, issueTicket, subscribeDefeated, subscribeRematchCounts } from 'pages/BattlePage/progress.mjs'
 import { AUTO_SPEEDS } from 'pages/BattlePage/auto/schema.mjs'
-import { loadAutoConfig, readCachedAutoConfig, saveAutoConfig } from 'pages/BattlePage/auto/store.mjs'
+import { loadAutoConfig, readCachedAutoConfig } from 'pages/BattlePage/auto/store.mjs'
+import { createAutoRemember } from 'pages/BattlePage/auto/remember.mjs'
 import type { AutoTeamMember } from 'pages/BattlePage/ui/AutoSetupModal'
 import { FREE, lockOf } from '../data/unlock.mjs'
 import { getSupabase } from 'app/supabase/client'
@@ -89,9 +90,22 @@ export default function InfoCard({ picked, owned, nameOf, npcs, artOf, onClose, 
   const [autoMsg, setAutoMsg] = useState<string | null>(null)
   const [autoErr, setAutoErr] = useState<string | null>(null)
   const userTouchedAuto = useRef(false)
+  // tapping Auto or a speed is the player's default from then on: no dialog to find, nothing to save by hand
+  const rememberRef = useRef<ReturnType<typeof createAutoRemember> | null>(null)
+  if (!rememberRef.current) rememberRef.current = createAutoRemember({ getClient: getSupabase }, readCachedAutoConfig())
+  const remember = (prefs: { enabled?: boolean; speed?: number }) => {
+    userTouchedAuto.current = true
+    setAutoMsg(null); setAutoErr(null)
+    const label = prefs.speed !== undefined ? 'Tốc độ' : 'Bật/tắt Auto'
+    void rememberRef.current!.set(prefs).then((res) => {
+      if (res.savedRemote) setAutoMsg(`${label}: đã nhớ cho các trận sau.`)
+      else setAutoErr(res.savedLocal ? `${label}: chỉ nhớ trên máy này.` : `${label}: chưa lưu được. Thử lại.`)
+    }).catch(() => setAutoErr(`${label}: chưa lưu được. Thử lại.`))
+  }
   useEffect(() => {
     let live = true
-    void getSupabase().then((supabase) => loadAutoConfig({ supabase })).then((cfg) => {
+    const loaded = getSupabase().then((supabase) => loadAutoConfig({ supabase }))
+    void rememberRef.current!.hydrate(loaded).then((cfg) => {
       if (!live) return
       setAutoConfig(cfg)
       if (!userTouchedAuto.current) { setAutoOn(cfg.enabled); setSpeed(cfg.speed as 1 | 2 | 4) }
@@ -110,15 +124,14 @@ export default function InfoCard({ picked, owned, nameOf, npcs, artOf, onClose, 
   const saveAutoDefault = async (next: any) => {
     setAutoSaving(true); setAutoMsg(null); setAutoErr(null)
     try {
-      const supabase = await getSupabase()
-      const res = await saveAutoConfig({ supabase }, next)
+      const res = await rememberRef.current!.save(next)
       setAutoConfig(res.config)
       setAutoOn(res.config.enabled)
       setSpeed(res.config.speed as 1 | 2 | 4)
       if (res.savedRemote) setAutoMsg('Đã lưu mặc định tài khoản.')
-      else setAutoErr(res.error ?? 'Đã lưu tạm trên máy (chưa đồng bộ máy chủ).')
+      else setAutoErr(res.savedLocal ? 'Đã lưu tạm trên máy (chưa đồng bộ tài khoản).' : 'Không lưu được lựa chọn. Thử lại.')
     } catch {
-      setAutoErr('Đã lưu tạm trên máy.')
+      setAutoErr('Không lưu được lựa chọn. Thử lại.')
     } finally {
       setAutoSaving(false)
     }
@@ -194,15 +207,16 @@ export default function InfoCard({ picked, owned, nameOf, npcs, artOf, onClose, 
         {!isBeaten && free && !lock && <i className="mp-free">Mở sẵn</i>}
         {canBattle && !lock && (
           <div className="mp-auto-row" role="group" aria-label="Cài đặt nhanh chế độ tự đánh">
-            <button type="button" className="mp-auto-pill" data-on={autoOn} aria-pressed={autoOn} onClick={() => { userTouchedAuto.current = true; setAutoOn((v) => !v) }}>
+            <button type="button" className="mp-auto-pill" data-on={autoOn} aria-pressed={autoOn} onClick={() => { const next = !autoOn; setAutoOn(next); remember({ enabled: next }) }}>
               {autoOn ? '● Auto' : '○ Auto'}
             </button>
             <div className="mp-auto-spd">
               {AUTO_SPEEDS.map((sp) => (
-                <button key={sp} type="button" className="mp-auto-pill" data-on={speed === sp} onClick={() => { userTouchedAuto.current = true; setSpeed(sp as 1 | 2 | 4) }}>×{sp}</button>
+                <button key={sp} type="button" className="mp-auto-pill" data-on={speed === sp} onClick={() => { setSpeed(sp as 1 | 2 | 4); remember({ speed: sp }) }}>×{sp}</button>
               ))}
             </div>
-            <button type="button" className="mp-auto-pill" onClick={() => { setAutoMsg(null); setAutoErr(null); setAutoOpen(true) }}>⚙ Kịch bản</button>
+            <button type="button" className="mp-auto-pill" onClick={() => { setAutoMsg(null); setAutoErr(null); setAutoOpen(true) }}>⚙ Vai trò</button>
+            <small className="mp-auto-note" role={autoErr ? 'alert' : 'status'} data-err={Boolean(autoErr)}>{autoErr ?? autoMsg ?? 'Lựa chọn Auto & tốc độ được nhớ cho mọi trận sau.'}</small>
           </div>
         )}
         {canBattle && (

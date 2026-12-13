@@ -19,7 +19,8 @@ import { pathTo } from './fieldView.mjs'
 import { cellPreviews } from './cellPreview.mjs'
 import { cellAfterPath } from '../engine/grid.mjs'
 import { AUTO_SPEEDS } from '../auto/schema.mjs'
-import { loadAutoConfig, readCachedAutoConfig, saveAutoConfig } from '../auto/store.mjs'
+import { loadAutoConfig, readCachedAutoConfig } from '../auto/store.mjs'
+import { createAutoRemember } from '../auto/remember.mjs'
 import AutoSetupModal from './AutoSetupModal'
 import CellDetail from './CellDetail'
 import MovePad from './MovePad'
@@ -270,7 +271,8 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
   useEffect(() => {
     if (account.status !== 'signed-in') return
     let live = true
-    void getSupabase().then((supabase) => loadAutoConfig({ supabase })).then((cfg) => {
+    const loaded = getSupabase().then((supabase) => loadAutoConfig({ supabase }))
+    void rememberRef.current!.hydrate(loaded).then((cfg) => {
       if (!live) return
       setAutoConfig(cfg)
       if (!userTouchedAuto.current) setAutoOn(cfg.enabled)
@@ -347,20 +349,30 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
   const saveAutoDefault = async (next: any) => {
     setAutoSaving(true); setAutoMsg(null); setAutoErr(null)
     try {
-      const supabase = await getSupabase()
-      const res = await saveAutoConfig({ supabase }, next)
+      const res = await rememberRef.current!.save(next)
       setAutoConfig(res.config)
       if (res.savedRemote) setAutoMsg('Đã lưu mặc định tài khoản.')
-      else setAutoErr(res.error ?? 'Đã lưu tạm trên máy.')
+      else setAutoErr(res.savedLocal ? 'Đã lưu tạm trên máy (chưa đồng bộ tài khoản).' : 'Không lưu được lựa chọn. Thử lại.')
     } catch {
-      setAutoErr('Đã lưu tạm trên máy.')
+      setAutoErr('Không lưu được lựa chọn. Thử lại.')
     } finally {
       setAutoSaving(false)
     }
   }
+  // tapping Auto or the speed also becomes the account default for every later battle (pausing for a manual move does not)
+  const rememberRef = useRef<ReturnType<typeof createAutoRemember> | null>(null)
+  if (!rememberRef.current) rememberRef.current = createAutoRemember({ getClient: getSupabase }, autoConfig)
+  const remember = (prefs: { enabled?: boolean; speed?: number }) => {
+    const label = prefs.speed !== undefined ? 'Tốc độ' : 'Bật/tắt Auto'
+    void rememberRef.current!.set(prefs).then((res) => {
+      setAutoNotice(res.savedRemote ? `${label}: đã nhớ cho các trận sau` : res.savedLocal ? `${label}: chỉ nhớ trên máy này` : `${label}: chưa lưu được, chỉ áp dụng trận này`)
+    }).catch(() => setAutoNotice(`${label}: chưa lưu được, chỉ áp dụng trận này`))
+  }
   const cycleSpeed = () => {
     userTouchedSpeed.current = true
-    setSpeed((cur) => AUTO_SPEEDS[(AUTO_SPEEDS.indexOf(cur) + 1) % AUTO_SPEEDS.length] as Speed)
+    const next = AUTO_SPEEDS[(AUTO_SPEEDS.indexOf(speed) + 1) % AUTO_SPEEDS.length] as Speed
+    setSpeed(next)
+    remember({ speed: next })
   }
   const positions = useMemo(() => positionsOf(display), [display])
   const locate = useCallback((p: any) => {
@@ -427,7 +439,7 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
         }
       }} previews={previews} picked={pickedKey} stacked={stacked} fx={{ beats: b.beats, clock: b.clock, reduced, playing: b.phase === 'playing', arena, locate: locateFx, positions, persistent, timeScale: speed }} nameOf={nameOf} corner={<>
         <div className="bt-auto-bar" role="group" aria-label="Điều khiển tự đánh và tốc độ">
-          <button type="button" className="bt-auto-btn" data-on={autoOn} aria-pressed={autoOn} onClick={() => { userTouchedAuto.current = true; setAutoOn((v) => !v); setPopup(false) }}>{autoOn ? '⏸ Auto' : '▶ Auto'}</button>
+          <button type="button" className="bt-auto-btn" data-on={autoOn} aria-pressed={autoOn} onClick={() => { userTouchedAuto.current = true; const next = !autoOn; setAutoOn(next); setPopup(false); remember({ enabled: next }) }}>{autoOn ? '⏸ Auto' : '▶ Auto'}</button>
           <button type="button" className="bt-auto-btn" data-speed={speed > 1} aria-label={`Tốc độ phát ×${speed}`} onClick={cycleSpeed}>×{speed}</button>
           <button type="button" className="bt-auto-btn" aria-label="Cài đặt kịch bản Auto" onClick={() => { setAutoMsg(null); setAutoErr(null); setAutoModalOpen(true) }}>⚙</button>
         </div>

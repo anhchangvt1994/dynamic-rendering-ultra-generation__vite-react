@@ -70,3 +70,10 @@ test('distinct species learnsets are fetched once per species, attached to comba
   assert.equal(retried.learnsets.get(25).length, 1)
 })
 
+
+test('a held item reaches the combatant; an id the engine does not know is dropped, not fatal', () => {
+  const people = new Map([['a', { speciesId: 25, heldItem: 'lifeorb' }], ['b', { speciesId: 6, heldItem: 'removed-item' }], ['c', { speciesId: 9 }]])
+  const builds = new Map([['a', build(30)], ['b', build(30)], ['c', build(30)]])
+  const out = membersToCombatants(['a', 'b', 'c'], people, builds)
+  assert.deepEqual(out.map((c) => c.item), ['lifeorb', null, null])
+})

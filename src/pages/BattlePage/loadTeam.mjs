@@ -1,4 +1,5 @@
 import { combatantFromBuild } from './engine/teamAdapter.mjs'
+import { ITEMS } from './engine/items.mjs'
 import { fetchDistinctLearnsets } from './learnsetLoader.mjs'
 
 /**
@@ -15,7 +16,9 @@ export function membersToCombatants(members, people, builds, speciesName = (id) 
     const label = who.nickname ?? speciesName(who.speciesId)
     if (!build) throw new Error(`Không tải được build của ${label}.`)
     const battleLearnset = learnsets?.get(who.speciesId) ?? build.battleLearnset ?? null
-    out.push(combatantFromBuild({ ...build, nickname: who.nickname ?? null, appearance: who.appearance ?? null, battleLearnset }, who.speciesId, { uid: id, side: 0, label }))
+    // an item the engine no longer implements is ignored rather than breaking the battle
+    const item = ITEMS[who.heldItem] ? who.heldItem : null
+    out.push(combatantFromBuild({ ...build, nickname: who.nickname ?? null, appearance: who.appearance ?? null, battleLearnset }, who.speciesId, { uid: id, side: 0, label, item }))
   }
   return out
 }
@@ -49,7 +52,7 @@ export async function loadPlayerTeam() {
   const ids = (team?.members ?? []).filter(Boolean)
   if (!ids.length) return []
   const individuals = await fetchIndividuals('server', null)
-  const people = new Map(individuals.map((i) => [i.id, { speciesId: i.speciesId, nickname: i.nickname, appearance: i.appearance ?? null }]))
+  const people = new Map(individuals.map((i) => [i.id, { speciesId: i.speciesId, nickname: i.nickname, appearance: i.appearance ?? null, heldItem: i.heldItem ?? null }]))
   const { default: catalog } = await import('pages/QuizPage/shards/catalog.json')
   const { pokemonLabel } = await import('components/pokemon-page/format.mjs')
   const names = new Map(catalog.species.map((sp) => [sp.id, pokemonLabel(sp.name)]))

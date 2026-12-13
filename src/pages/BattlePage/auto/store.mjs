@@ -18,7 +18,11 @@ export function readCachedAutoConfig(storage = safeStorage()) {
 }
 
 function writeCache(storage, cfg) {
-  try { storage?.setItem?.(AUTO_STORAGE_KEY, JSON.stringify(cfg)) } catch { /* ignore private/blocked storage */ }
+  try {
+    if (typeof storage?.setItem !== 'function') return false
+    storage.setItem(AUTO_STORAGE_KEY, JSON.stringify(cfg))
+    return true
+  } catch { return false }
 }
 
 /** Load account Auto Battle config from Supabase RPC, caching locally; falls back to cache/defaults on failure. */
@@ -39,13 +43,13 @@ export async function loadAutoConfig({ supabase = null, storage = safeStorage() 
 /** Sanitize and persist Auto Battle config locally immediately, then to Supabase RPC when signed in. */
 export async function saveAutoConfig({ supabase = null, storage = safeStorage() } = {}, config) {
   const clean = sanitizeAutoConfig(config)
-  writeCache(storage, clean)
-  if (!supabase) return { config: clean, savedRemote: false }
+  const savedLocal = writeCache(storage, clean)
+  if (!supabase) return { config: clean, savedLocal, savedRemote: false }
   try {
     const { error } = await supabase.rpc('battle_auto_set', { p_config: clean })
-    if (error) return { config: clean, savedRemote: false, error: error.message || 'Không lưu được lên máy chủ.' }
-    return { config: clean, savedRemote: true }
+    if (error) return { config: clean, savedLocal, savedRemote: false, error: error.message || 'Không lưu được lên máy chủ.' }
+    return { config: clean, savedLocal, savedRemote: true }
   } catch (e) {
-    return { config: clean, savedRemote: false, error: e?.message || 'Không lưu được lên máy chủ.' }
+    return { config: clean, savedLocal, savedRemote: false, error: e?.message || 'Không lưu được lên máy chủ.' }
   }
 }

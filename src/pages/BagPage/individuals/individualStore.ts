@@ -25,6 +25,7 @@ const fromRow = (row: any): Individual => ({
   appearance: row.appearance,
   potential: row.potential,
   createdAt: row.created_at,
+  heldItem: row.held_item ?? null,
 })
 
 const PAGE = 1000
@@ -41,7 +42,7 @@ export async function fetchIndividuals(
       let query = supabase
         .from('pokemon_individuals')
         .select(
-          'id,pokemon_id,nickname,personality,appearance,potential,created_at'
+          'id,pokemon_id,nickname,personality,appearance,potential,created_at,held_item'
         )
         .order('created_at', { ascending: false })
         .order('id', { ascending: false })

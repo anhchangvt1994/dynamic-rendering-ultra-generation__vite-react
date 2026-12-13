@@ -8,6 +8,7 @@ import type { CSSProperties } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import { Backpack, MissingGlyph, PocketGlyph, SortGlyph } from './BagArt'
 import BagBones from './BagBones'
+import HeldShelf from './HeldShelf'
 import ShardShelf from './ShardShelf'
 import {
   POCKETS,
@@ -483,6 +484,8 @@ export default function BagPage() {
           </div>
         )}
       </section>
+
+      {mode === 'server' && <HeldShelf />}
 
       <p className="bag-note">
         {mode === 'server'

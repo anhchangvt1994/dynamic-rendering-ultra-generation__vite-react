@@ -374,6 +374,16 @@ export const MapStyle = styled.div`
     background: #22c55e;
     color: #fff;
   }
+  .mp-auto-note {
+    flex: 1 0 100%;
+    min-height: 1.3em;
+    font-size: 11px;
+    font-weight: 700;
+    color: #1f6a4d;
+  }
+  .mp-auto-note[data-err='true'] {
+    color: #b42318;
+  }
   .mp-battle:disabled:not([aria-busy='true']) {
     cursor: not-allowed;
     filter: grayscale(0.8);

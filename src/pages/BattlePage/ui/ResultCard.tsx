@@ -2,6 +2,7 @@ import { memo } from 'react'
 import { itemById, itemSprite, TIERS } from 'pages/QuizPage/items.mjs'
 import { GYMS } from '../../MapPage/data/gyms.mjs'
 import { badgeLabel, titleOf } from '../rewards.mjs'
+import { heldRewardLines } from './heldRewardLine.mjs'
 import { avatarChain } from '../sprites.mjs'
 import { resultView } from './resultView.mjs'
 
@@ -11,6 +12,7 @@ type Rewards = {
   state: 'waiting' | 'ready' | 'failed'
   data?: {
     items?: Record<string, number>
+    held?: Record<string, number>
     shards?: { pokemon: number; count: number } | null
     badge?: string | null
     titles?: string[]
@@ -64,6 +66,7 @@ function Loot({ rewards, nameOf }: { rewards: Rewards; nameOf: (id: number) => s
     <div className="bt-loot" aria-label="Phần thưởng">
       {gym && <p className="bt-loot-badge"><b>🏅 {badgeLabel(gym)}</b><span>{gym.kind === 'gym' || gym.kind === 'kahuna' ? 'Đã thêm vào hộp huy hiệu' : 'Đã ghi vào hộp huy hiệu'}</span></p>}
       {(d.titles ?? []).map((t) => <p key={t} className="bt-loot-title"><b>Danh hiệu mới: {titleOf(t).label}</b><span>{titleOf(t).hint}</span></p>)}
+      {heldRewardLines(d.held).map((line) => <p key={line} className="bt-loot-title"><b>🎒 {line}</b><span>Gán cho Pokémon trong màn hình đội hình.</span></p>)}
       {total > 0 && <h3>{total} vật phẩm vào túi đồ</h3>}
       <ul className="bt-loot-items">
         {items.map(({ item, n }) => (

@@ -61,3 +61,18 @@ test('TeamManager on /dang-nhap configures tactical roles and live 3x3 opening f
   assert.match(ed, /Gợi ý/)
   assert.match(tc, /saveAutoConfig/)
 })
+
+test('tapping Auto or a speed (map card and battle bar) is remembered as the default; pausing for a manual move is not', () => {
+  const card = read('../../MapPage/ui/InfoCard.tsx')
+  const gs = read('./GameSheet.tsx')
+  for (const src of [card, gs]) {
+    assert.match(src, /createAutoRemember/)
+    assert.match(src, /remember\(\{ enabled: next \}\)/)
+  }
+  assert.match(card, /remember\(\{ speed: sp \}\)/)
+  assert.match(gs, /remember\(\{ speed: next \}\)/)
+  assert.match(card, /được nhớ cho mọi trận/)
+  const openFor = gs.slice(gs.indexOf('const openFor'), gs.indexOf('const confirm'))
+  assert.ok(!openFor.includes('remember('), 'a temporary pause must not rewrite the default')
+  assert.match(gs, /onApplyBattle=\{\(next\) => \{(?:(?!remember\().)*\}\}/s)
+})

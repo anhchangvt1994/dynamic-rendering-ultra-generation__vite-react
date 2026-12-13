@@ -32,6 +32,8 @@ export type Individual = Traits & {
   speciesId: number
   nickname: string | null
   createdAt: string
+  /** The held item it carries into battle (account only; absent for local play). */
+  heldItem?: string | null
 }
 
 const deps = async (mode: QuizMode) => ({
