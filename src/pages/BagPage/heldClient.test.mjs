@@ -11,6 +11,14 @@ test('holdItem calls pokemon_hold_item and normalises the answer', async () => {
   assert.deepEqual(out, { item: 'lifeorb', returned: null, movedFrom: 'b' })
 })
 
+test('holdItem binds a confirmed transfer to the named donor', async () => {
+  const supabase = rpcOk({ item: 'lifeorb', movedFrom: 'donor-b' })
+  await holdItem(supabase, 'target', 'lifeorb', 'donor-b')
+  assert.deepEqual(supabase.calls[0], ['pokemon_hold_item', {
+    p_individual: 'target', p_item: 'lifeorb', p_from: 'donor-b',
+  }])
+})
+
 test('holdItem with null takes the item off and tolerates missing keys', async () => {
   const supabase = rpcOk({ individual: 'a', item: null, returned: 'lifeorb' })
   assert.deepEqual(await holdItem(supabase, 'a', null), { item: null, returned: 'lifeorb', movedFrom: null })

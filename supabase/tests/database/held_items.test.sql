@@ -104,6 +104,24 @@ begin
   if v_t4 <> 0 then raise exception 'tier 4 has weight 0 but dropped % times', v_t4; end if;
   if v_t1 not between 230 and 370 then raise exception 'tier 1 drops % of 500, expected about 300', v_t1; end if;
   if v_t2 not between 90 and 210 then raise exception 'tier 2 drops % of 500, expected about 150', v_t2; end if;
+  -- Named donor: two equipped copies and an empty bag must not choose the other holder.
+  insert into public.pokemon_individuals(id,user_id,pokemon_id,personality,appearance,potential)
+    values(v_foreign, v_uid, 9, 3, v_look, '{"stars":3}') on conflict(id) do update set user_id=v_uid;
+  update public.pokemon_individuals set held_item='lifeorb' where id in(v_a,v_b);
+  delete from public.held_bag where user_id=v_uid and item_id='lifeorb';
+  v_res := public.pokemon_hold_item(v_foreign,'lifeorb',v_b);
+  if v_res->>'movedFrom' is distinct from v_b::text then raise exception 'wrong confirmed donor'; end if;
+  if (select held_item from public.pokemon_individuals where id=v_a) is distinct from 'lifeorb' then raise exception 'unconfirmed donor lost item'; end if;
+  begin
+    perform public.pokemon_hold_item(v_a,'leftovers',v_b);
+    raise exception 'stale donor must fail';
+  exception when others then
+    get stacked diagnostics v_msg = message_text;
+    if v_msg <> 'no_item' then raise exception 'wrong stale donor error: %',v_msg; end if;
+  end;
+  -- Restore foreign ownership for the RLS case below.
+  update public.pokemon_individuals set user_id=v_other where id=v_foreign;
+
   -- Quarter-scale rematches: champion chance .9 * .25 = .225, not .9.
   perform setseed(0.314159);
   for v_i in 1..2000 loop

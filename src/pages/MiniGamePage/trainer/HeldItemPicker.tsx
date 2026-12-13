@@ -152,11 +152,11 @@ function HeldItemPicker({
     }
   }, [])
 
-  const give = async (itemId: string | null) => {
+  const give = async (itemId: string | null, fromId: string | null = null) => {
     setBusy(true)
     setError(null)
     try {
-      await holdItem(await getSupabase(), individual.id, itemId)
+      await holdItem(await getSupabase(), individual.id, itemId, fromId)
       refreshHeld()
       refreshIndividuals()
       onClose()
@@ -192,7 +192,7 @@ function HeldItemPicker({
                   data-confirm={confirming === o.id || undefined}
                   onClick={() => {
                     if (o.usedBy && confirming !== o.id) return setConfirming(o.id)
-                    give(o.id)
+                    give(o.id, o.usedBy?.id ?? null)
                   }}
                 >
                   <b>{o.name}</b>
