@@ -14,6 +14,7 @@ import { bondOf, slotsFor } from '../minigame.mjs'
 import { useSpeciesNames } from '../useSpeciesNames'
 import { teamCandidates } from './teamView.mjs'
 import TeamRolesEditor, { type RoleMap } from './TeamRolesEditor'
+import TeamInsights, { type InsightMember } from './TeamInsights'
 import {
   NAME_MAX,
   TEAMS_MAX,
@@ -27,6 +28,7 @@ import {
   removeTeam,
   renameTeam,
   reorderMember,
+  setRoster,
   toggleMember,
 } from './teams.mjs'
 
@@ -137,6 +139,8 @@ export default function TeamManager({
   const [moving, setMoving] = useState<string | null>(null)
   const [roles, setRoles] = useState<RoleMap>(() => initialRoles ?? {})
   const rolesTouched = useRef(false)
+  // the exact slots a team had before an insight suggestion changed it, so Hoàn tác restores holes and positions
+  const insightUndo = useRef<{ slot: number; members: (string | null)[]; applied: (string | null)[] } | null>(null)
   useEffect(() => {
     if (!rolesTouched.current && initialRoles) setRoles(initialRoles)
   }, [initialRoles])
@@ -220,6 +224,26 @@ export default function TeamManager({
       }),
     [individuals, levels, cares, trainer.level]
   )
+  // what the insight panel analyses: the team being edited, and eligible Pokémon outside it whose build is loaded
+  const insightData = useMemo(() => {
+    const owned = new Map(individuals.map((i) => [i.id, i]))
+    const toMember = (id: string): InsightMember => ({
+      uid: id,
+      species: owned.get(id)?.speciesId ?? 0,
+      level: levels[id],
+      stats: buildMeta[id]?.stats,
+      moves: buildMeta[id]?.moves,
+      item: owned.get(id)?.heldItem ?? null,
+    })
+    const team = teams.find((t) => t.slot === edit) ?? teams[0]
+    const ids = (team?.members ?? []).filter((id): id is string => Boolean(id && owned.get(id)))
+    const candidates = rows
+      .filter((r) => r.ok && !ids.includes(r.individual.id) && (buildMeta[r.individual.id]?.moves?.length ?? 0) > 0)
+      .sort((a, b) => (levels[b.individual.id] ?? 0) - (levels[a.individual.id] ?? 0))
+      .slice(0, 40)
+      .map((r) => toMember(r.individual.id))
+    return { members: ids.map(toMember), candidates }
+  }, [teams, edit, individuals, levels, buildMeta, rows])
   // drag & drop (mouse, pen, and touch after a short hold): a slot reorders or moves to a tab,
   // a roster card drops on a slot or a tab to join that team
   const [ghost, setGhost] = useState<{
@@ -649,6 +673,35 @@ export default function TeamManager({
         onChange={(next) => {
           rolesTouched.current = true
           setRoles(next)
+        }}
+      />
+
+      <TeamInsights
+        members={insightData.members}
+        candidates={insightData.candidates}
+        slots={slots}
+        roles={roles}
+        scope={current.slot}
+        nameOfUid={label}
+        onRoles={(next) => {
+          rolesTouched.current = true
+          setRoles(next)
+        }}
+        onTeam={(ids, undo) => {
+          const saved = insightUndo.current
+          // exact restore only while the team is still as the suggestion left it; otherwise fall through to a plain roster change
+          if (undo && saved && saved.slot === current.slot && JSON.stringify(saved.applied) === JSON.stringify(current.members)) {
+            setTeams((ts) => ts.map((t) => (t.slot === saved.slot ? { ...t, members: saved.members } : t)))
+            insightUndo.current = null
+            return
+          }
+          const next = setRoster(teams, current.slot, ids, slots)
+          if (next === teams) return setError(`${current.name} đã đủ ${slots} Pokémon.`)
+          if (!undo) {
+            insightUndo.current = { slot: current.slot, members: current.members, applied: next.find((t) => t.slot === current.slot)?.members ?? [] }
+          }
+          setError(null)
+          setTeams(next)
         }}
       />
 

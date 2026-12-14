@@ -23,6 +23,9 @@ declare
   v_ticket uuid := gen_random_uuid();
   v_first jsonb;
   v_stock jsonb;
+  v_before integer;
+  v_after integer;
+  v_paid boolean := false;
 begin
   insert into auth.users (id, email) values (v_uid, 'held-' || v_uid || '@example.com'), (v_other, 'held-' || v_other || '@example.com');
   perform set_config('request.jwt.claim.sub', v_uid::text, true);
@@ -156,6 +159,31 @@ begin
   if public.battle_finish(v_ticket, 'player', 5) is distinct from v_first then raise exception 'replayed reward differs'; end if;
   if (select coalesce(jsonb_object_agg(item_id,count),'{}'::jsonb) from public.held_bag where user_id=v_uid) is distinct from v_stock then raise exception 'replay changed held stock'; end if;
   if (select count(*) from public.battle_rewards where ticket=v_ticket) <> 1 then raise exception 'replay duplicated reward row'; end if;
+
+  -- Real reward roll through battle_finish, not a forced battle_give_held call.
+  -- Distinct synthetic NPC identities avoid rematch scaling; all fixture changes roll back.
+  perform setseed(0.271828);
+  for v_i in 1..300 loop
+    select coalesce(sum(count),0) into v_before from public.held_bag where user_id=v_uid;
+    v_ticket := gen_random_uuid();
+    insert into public.battle_tickets(id,user_id,kind,target,region,zone,slot,seed,status,claimed_at,team)
+      values(v_ticket,v_uid,'npc','held-roll-'||v_i,'kanto','route',0,v_i,'playing',now()-interval '10 minutes',array[v_a,v_b]);
+    v_first := public.battle_finish(v_ticket,'player',5);
+    select coalesce(sum(count),0) into v_after from public.held_bag where user_id=v_uid;
+    if v_first->'rewards'->'held' <> '{}'::jsonb then
+      if v_after <> v_before+1 then raise exception 'winning held reward not credited exactly once'; end if;
+      select key into v_item from jsonb_each(v_first->'rewards'->'held') limit 1;
+      if (v_first->'rewards'->'held'->>v_item)::integer <> 1 then raise exception 'wrong held payout quantity'; end if;
+      select coalesce(jsonb_object_agg(item_id,count),'{}'::jsonb) into v_stock from public.held_bag where user_id=v_uid;
+      if public.battle_finish(v_ticket,'player',5) is distinct from v_first then raise exception 'held-drop replay differs'; end if;
+      if (select coalesce(jsonb_object_agg(item_id,count),'{}'::jsonb) from public.held_bag where user_id=v_uid) is distinct from v_stock then raise exception 'held-drop replay duplicated stock'; end if;
+      v_paid := true;
+      exit;
+    elsif v_after <> v_before then
+      raise exception 'bag changed without declared held reward';
+    end if;
+  end loop;
+  if not v_paid then raise exception 'seeded reward fixture never exercised a held payout'; end if;
 end $$;
 
 rollback;

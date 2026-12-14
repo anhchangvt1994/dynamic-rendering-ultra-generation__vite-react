@@ -1019,6 +1019,8 @@ export const SheetStyle = styled.div`
   /* team manager: ten colour-coded squads */
   .tm {
     display: grid;
+    /* a single column that may shrink: its widest section (roles, insights) used to stretch it past a 320px screen */
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
   .tm-deck {

@@ -64,6 +64,27 @@ export const putAt = (teams, slot, id, index, limit) =>
     return { ...t, members: trim(m) }
   })
 
+/**
+ * Set exactly which Pokémon a team has. Members not listed leave their slot empty; new ones take those vacated slots first
+ * (so a swap keeps its position), then the first hole, then the end. Unchanged when it would not fit the limit.
+ */
+export function setRoster(teams, slot, ids, limit) {
+  const team = teams.find((t) => t.slot === slot)
+  if (!team) return teams
+  const vacated = []
+  team.members.forEach((m, i) => { if (m != null && !ids.includes(m)) vacated.push(i) })
+  let members = team.members.map((m) => (m != null && ids.includes(m) ? m : null))
+  for (const id of ids) {
+    if (team.members.includes(id)) continue
+    const at = vacated.shift()
+    if (at !== undefined) { members[at] = id; continue }
+    const next = place(members, id, limit)
+    if (!next) return teams
+    members = next
+  }
+  return edit(teams, slot, (t) => ({ ...t, members: trim(members) }))
+}
+
 export const renameTeam = (teams, slot, name) =>
   edit(teams, slot, (t) => ({ ...t, name: cleanName(name, slot) }))
 

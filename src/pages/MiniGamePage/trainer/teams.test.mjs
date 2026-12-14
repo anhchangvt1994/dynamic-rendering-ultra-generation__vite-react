@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   TEAMS_MAX, NAME_MAX, cleanName, normalizeTeams, addTeam, removeTeam,
-  toggleMember, renameTeam, membership, activeOf, putAt,
+  toggleMember, renameTeam, membership, activeOf, putAt, setRoster,
 } from './teams.mjs'
 
 const t = (slot, members = [], name = `Đội ${slot}`) => ({ slot, name, members })
@@ -87,4 +87,22 @@ test('putAt drops a Pokémon on the exact slot, not the first hole', () => {
   assert.deepEqual(putAt(ts, 1, 'b', 2, 4)[0].members, ['a', null, 'b'])
   assert.deepEqual(putAt(ts, 1, 'a', 2, 4), ts)
   assert.deepEqual(putAt(ts, 1, 'b', 4, 4), ts)
+})
+
+test('setRoster replaces a member in place, keeping the other positions and holes', () => {
+  const teams = [t(1, ['a', null, 'b'])]
+  assert.deepEqual(setRoster(teams, 1, ['a', 'c'], 6)[0].members, ['a', null, 'c'])
+})
+test('setRoster puts a new member in the first hole, else after the last one, and respects the limit', () => {
+  assert.deepEqual(setRoster([t(1, ['a', null, 'b'])], 1, ['a', 'b', 'c'], 6)[0].members, ['a', 'c', 'b'])
+  assert.deepEqual(setRoster([t(1, ['a', 'b'])], 1, ['a', 'b', 'c'], 6)[0].members, ['a', 'b', 'c'])
+  const full = [t(1, ['a', 'b'])]
+  assert.equal(setRoster(full, 1, ['a', 'b', 'c'], 2), full)
+})
+test('setRoster drops members that are not listed and leaves other teams and unknown slots alone', () => {
+  const teams = [t(1, ['a', 'b']), t(2, ['z'])]
+  const out = setRoster(teams, 1, ['b'], 6)
+  assert.deepEqual(out[0].members, [null, 'b'])
+  assert.equal(out[1], teams[1])
+  assert.equal(setRoster(teams, 9, ['a'], 6), teams)
 })

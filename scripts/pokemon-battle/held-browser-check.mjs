@@ -49,3 +49,62 @@ export async function checkHeldDialog() {
   if (document.activeElement !== trigger) throw Error('Focus did not return to the item trigger')
   return { ...openCheck, nestedEscape: true, focusReturned: true }
 }
+
+/** Opt-in mutation check for ONLY the documented seeded local account.
+ * On /dang-nhap run action='equip', reload, then action='verify', then action='unequip'.
+ * Requires one saved team member, initially unequipped, and a stocked Leftovers copy.
+ * No item grant, ticket/result manipulation, or team edits are performed.
+ */
+export async function checkHeldEquipFlow(action) {
+  if (!['equip', 'verify', 'unequip'].includes(action)) throw Error('Unknown test action')
+  await checkHeldBrowser()
+  const { getSupabase } = await import('/src/app/supabase/client.ts')
+  const client = await getSupabase()
+  const { data: { user } } = await client.auth.getUser()
+  if (user?.email !== 'abc@gmail.com') throw Error('Seeded local test account required')
+  const { loadPlayerTeam } = await import('/src/pages/BattlePage/loadTeam.mjs')
+  const team = await loadPlayerTeam()
+  const member = team[0]
+  if (!member) throw Error('Save a test team before running')
+  const { fetchHeldBag } = await import('/src/pages/BagPage/heldClient.mjs')
+  const stock = await fetchHeldBag(client)
+  if (action === 'verify') {
+    if (member.item !== 'leftovers') throw Error('Equipped item did not survive reload')
+    return { pass: true, action, item: member.item }
+  }
+  if (action === 'equip' && (member.item || !(stock.leftovers > 0))) throw Error('Need an unequipped first team member and stocked Leftovers')
+  if (action === 'unequip' && member.item !== 'leftovers') throw Error('First team member must hold Leftovers')
+  const until = async (predicate) => {
+    const deadline = Date.now() + 8000
+    while (!await predicate()) {
+      if (Date.now() > deadline) throw Error('Timed out in held-item click flow')
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+  }
+  if (!document.querySelector('[role="dialog"][aria-label="Đội hình"]')) {
+    const manager = document.querySelector('button[aria-label="Quản lý đội hình"]')
+    if (!manager) throw Error('Run on /dang-nhap')
+    manager.click()
+  }
+  await until(() => document.querySelector('button[aria-label^="Item của"]'))
+  document.querySelector('button[aria-label^="Item của"]').click()
+  await until(() => document.querySelector('[role="dialog"][aria-label^="Item cho "]'))
+  let button
+  await until(() => {
+    const dialog = document.querySelector('[role="dialog"][aria-label^="Item cho "]')
+    button = [...(dialog?.querySelectorAll('button') ?? [])].find(b => !b.disabled &&
+      (action === 'equip' ? b.querySelector('b')?.textContent === 'Leftovers' : b.textContent.startsWith('Tháo Leftovers')))
+    return !!button
+  })
+  button.click()
+  await until(async () => {
+    const { data, error } = await client.from('pokemon_individuals').select('held_item').eq('id', member.uid).single()
+    if (error) throw error
+    return data.held_item === (action === 'equip' ? 'leftovers' : null)
+  })
+  await until(() => !document.querySelector('[role="dialog"][aria-label^="Item cho "]'))
+  const after = await fetchHeldBag(client)
+  const expected = (stock.leftovers ?? 0) + (action === 'equip' ? -1 : 1)
+  if ((after.leftovers ?? 0) !== expected) throw Error('Stock conservation failed')
+  return { pass: true, action, stockBefore: stock.leftovers ?? 0, stockAfter: after.leftovers ?? 0 }
+}
