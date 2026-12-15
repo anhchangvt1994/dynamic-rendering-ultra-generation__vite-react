@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { DISCLAIMER, cellLabel, cellSymbol, findingText, suggestionText, typeLabel } from './copy.mjs'
+import { DISCLAIMER, cellLabel, cellSymbol, findingText, moveText, suggestionText, typeLabel } from './copy.mjs'
 import { TYPES } from './analyze.mjs'
 
 const names = { a: 'Pikachu', b: 'Charizard' }
@@ -50,6 +50,18 @@ test('every suggestion kind and reason renders a title, a reason and a preview',
   assert.match(suggestionText(SUGGESTIONS[0], nameOfUid, nameOfItem).title, /Charizard.*Charcoal/)
   assert.match(suggestionText(SUGGESTIONS[4], nameOfUid, nameOfItem).title, /Pikachu.*Charizard/)
   assert.match(suggestionText(SUGGESTIONS[5], nameOfUid, nameOfItem).title, /Thêm Charizard/)
+})
+
+test('move advice names the move, the types it covers, the level it opens at and the custom-moveset warning', () => {
+  const advice = { kind: 'move', params: { uid: 'a', move: 'ice-beam', type: 'ice', level: 25, covers: ['grass', 'ground'] } }
+  const t = moveText(advice, nameOfUid)
+  assert.match(t.title, /Pikachu.*Ice Beam/)
+  assert.match(t.reason, /Băng/)
+  assert.match(t.reason, /Cỏ/)
+  assert.match(t.reason, /Đất/)
+  assert.match(t.reason, /cấp 25/)
+  assert.match(t.warning, /bộ chiêu tự chọn/)
+  for (const key of ['title', 'reason', 'warning']) assert.ok(clean(t[key]) && !/%/.test(t[key]), key)
 })
 
 test('the panel never presents itself as a win-rate prediction', () => {

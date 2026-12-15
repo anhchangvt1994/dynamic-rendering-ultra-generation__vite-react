@@ -35,6 +35,16 @@ test('pokemon_hold_item serialises per user, locks the row, checks ownership, it
   for (const part of ['pg_advisory_xact_lock', 'for update', 'not_owner', 'no_item', 'unknown_item', 'movedFrom', 'security definer']) assert.ok(fn.includes(part), part)
 })
 
+test('the rollback restores the previous battle_finish exactly and drops every held object, nothing else', () => {
+  const down = readFileSync(new URL('../../../supabase/rollbacks/20261213_held_items_down.sql', import.meta.url), 'utf8')
+  assert.ok(down.includes(fnBody(previous, 'battle_finish')), 'previous battle_finish body must be restored verbatim')
+  for (const dropped of ['function if exists public.pokemon_hold_item(uuid, text, uuid)', 'function if exists public.pokemon_hold_item(uuid, text)', 'function if exists public.battle_give_held(uuid, text, text, numeric)', 'function if exists public.battle_held_rules()', 'table if exists public.held_bag', 'table if exists public.held_items']) assert.ok(down.includes(`drop ${dropped}`), dropped)
+  assert.match(down, /alter table public\.pokemon_individuals drop column if exists held_item/)
+  assert.deepEqual([...down.matchAll(/^drop table if exists (\S+);/gm)].map((m) => m[1]), ['public.held_bag', 'public.held_items'])
+  assert.match(down, /^begin;$/m)
+  assert.match(down, /^commit;$/m)
+})
+
 test('held tables have RLS and no direct write grants; the drop function is internal', () => {
   assert.match(sql, /alter table public\.held_bag enable row level security/)
   assert.match(sql, /revoke all on public\.held_items, public\.held_bag from anon, authenticated/)

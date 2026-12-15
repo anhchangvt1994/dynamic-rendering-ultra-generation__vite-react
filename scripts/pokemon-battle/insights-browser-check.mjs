@@ -35,6 +35,10 @@ export async function checkTeamInsights() {
   }
   // only the panel itself: the team deck row above it has its own pre-existing few-pixel spill at 320px
   if (panel.scrollWidth > panel.clientWidth + 1) throw Error('Horizontal overflow inside the insights panel')
+  // move advice is advisory: a link out, never an Áp dụng (setting a move cannot be undone)
+  for (const card of panel.querySelectorAll('.ti-card')) {
+    if (card.querySelector('a') && [...card.querySelectorAll('button')].some((b) => b.textContent === 'Áp dụng')) throw Error('Move advice must not have Áp dụng')
+  }
   const right = panel.getBoundingClientRect().right
   if (right > innerWidth + 1) throw Error(`Panel extends past the viewport (${Math.round(right)} > ${innerWidth})`)
 

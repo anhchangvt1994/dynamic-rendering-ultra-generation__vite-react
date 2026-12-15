@@ -7,7 +7,10 @@ import { refreshHeld, useHeldStore } from 'pages/BagPage/heldStore'
 import { HELD_TEXT } from 'pages/BattlePage/heldItems.mjs'
 import { TYPES, analyze } from 'pages/BattlePage/insights/analyze.mjs'
 import { suggest } from 'pages/BattlePage/insights/suggest.mjs'
-import { DISCLAIMER, cellLabel, cellSymbol, findingText, suggestionText, typeLabel } from 'pages/BattlePage/insights/copy.mjs'
+import { moveAdvice } from 'pages/BattlePage/insights/moves.mjs'
+import { loadLearnset, type Learnset } from 'pages/MyPokemonPage/build/useLearnset'
+import { myPokemonPath } from 'pages/MyPokemonPage/paths.mjs'
+import { DISCLAIMER, cellLabel, cellSymbol, findingText, moveText, suggestionText, typeLabel } from 'pages/BattlePage/insights/copy.mjs'
 import type { RoleMap } from './TeamRolesEditor'
 
 export type InsightMember = { uid: string; species: number; level?: number; stats?: number[]; moves?: string[]; item?: string | null }
@@ -25,6 +28,7 @@ type Analysis = {
   findings: Finding[]
 }
 type Suggestion = { id: string; kind: string; params: object; apply: Action; undo: Action }
+type MoveAdvice = { id: string; kind: 'move'; gain: number; params: { uid: string; move: string; type: string; level: number; covers: string[] } }
 
 const Style = styled.section`
   display: grid;
@@ -172,6 +176,11 @@ const Style = styled.section`
     background: #ffe27a;
     color: #2a1e00;
   }
+  a.ti-btn {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+  }
   .ti-error {
     margin: 0;
     font-size: 12px;
@@ -236,12 +245,30 @@ export default function TeamInsights({
     setError(null)
   }, [scope])
 
+  const [learnsets, setLearnsets] = useState<Record<string, Learnset | null>>({})
   const config = useMemo(() => ({ rolesByPokemon: roles }), [roles])
+  // learnsets are public reference data, read only while the panel is open (one request per species, cached)
+  const memberKey = members.map((m) => `${m.uid}:${m.species}`).join(',')
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    Promise.all(members.map((m) => loadLearnset(m.species).then((d) => [m.uid, d] as const, () => [m.uid, null] as const))).then((pairs) => {
+      if (live) setLearnsets(Object.fromEntries(pairs))
+    })
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, memberKey])
   // nothing is computed while the panel is collapsed
   const analysis = useMemo(() => (open ? (analyze(members, config) as Analysis) : null), [open, members, config])
   const suggestions = useMemo(
     () => (open ? (suggest(members, { config, stock: held ?? {}, candidates, slots }) as unknown as Suggestion[]) : []),
     [open, members, config, held, candidates, slots]
+  )
+  const advice = useMemo(
+    () => (open && analysis ? (moveAdvice(members, analysis, learnsets) as MoveAdvice[]) : []),
+    [open, analysis, members, learnsets]
   )
   const itemName = (id: string) => (HELD_TEXT as Record<string, { name: string }>)[id]?.name ?? id
 
@@ -334,6 +361,28 @@ export default function TeamInsights({
                 )
               })}
             </ul>
+          )}
+          {advice.length > 0 && (
+            <>
+              <h4>Chiêu có thể học (tham khảo)</h4>
+              <ul className="ti-suggestions">
+                {advice.map((a) => {
+                  const text = moveText(a, nameOfUid)
+                  return (
+                    <li key={a.id} className="ti-card">
+                      <strong>{text.title}</strong>
+                      <p>{text.reason}</p>
+                      <p>{text.warning}</p>
+                      <div className="ti-actions">
+                        <a className="ti-btn" href={myPokemonPath(a.params.uid)} target="_blank" rel="noopener noreferrer">
+                          Mở trang Pokémon (tab mới)
+                        </a>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
           )}
           {last && (
             <div className="ti-actions" role="status">

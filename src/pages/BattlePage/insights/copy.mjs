@@ -39,6 +39,20 @@ export function findingText(finding, nameOfUid = (uid) => uid) {
   }
 }
 
+const moveLabel = (id = '') => id.split('-').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')
+
+/** Advisory move idea (no apply): title, why, and the warning about the first custom move. */
+export function moveText(advice, nameOfUid = (uid) => uid, nameOfMove = moveLabel) {
+  const p = advice.params ?? {}
+  const who = nameOfUid(p.uid)
+  const move = nameOfMove(p.move)
+  return {
+    title: `${who} có thể học ${move}`,
+    reason: `Chiêu hệ ${typeLabel(p.type)} đã mở từ cấp ${p.level}, đánh hiệu quả hệ ${typeList(p.covers)}, nơi chiêu hiện tại của đội bị kháng.`,
+    warning: `Lần đổi chiêu đầu tiên sẽ chuyển ${who} sang bộ chiêu tự chọn, không tự cập nhật theo cấp nữa.`,
+  }
+}
+
 export function suggestionText(s, nameOfUid = (uid) => uid, nameOfItem = (id) => id) {
   const p = s.params ?? {}
   if (s.kind === 'item') {
