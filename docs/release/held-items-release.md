@@ -62,6 +62,12 @@ Only after explicit destructive-operation approval:
 5. Reconcile migration history using the deployment tool's supported, reviewed repair procedure. **The down SQL does not change `supabase_migrations.schema_migrations`.** A normal migration-up command may otherwise skip the two versions after rollback. Do not delete ledger rows blindly or rerun files over a partially migrated schema.
 6. To return to the held-item release, choose an approved forward repair or reapplication sequence consistent with the ledger. Restore player stock/worn data from the protected backup under maintenance, checking foreign keys and copy totals. If battles/equips occurred after that backup, a full restore would discard those writes; reconciliation requires a separate recovery plan. Do not replay historical reward tickets as an inventory restore.
 
+## Ranking migration compatibility (2026-12-16)
+
+`20261216000000_battle_rankings.sql` is a separate additive migration. Its claim trigger reads an optional held item through row JSON so removing the held column does not block Gym/E4/Champion claims. `node scripts/pokemon-battle/rankings-db-check.mjs` verifies ranking snapshot/ACL/dedup behavior, held down SQL, a successful gym claim without held items, held reapplication, and both suites together on an isolated database.
+
+The ranking frontend fails gracefully with a retry message until the new RPC is deployed. Existing terminal tickets are not backfilled. Results are client-reported and snapshots reflect server claim-time state, not a server replay or an atomic match to the client startup load. No identifying names/emails or individual IDs are published. Do not describe this as a verified competitive leaderboard. Capture triggers call `pokemon_build` during claims, so exercise normal Gym/E4/Champion startup in staging with reference seeds present before production release.
+
 ## Local rollback evidence
 
 On 2026-12-15, schema-only fixture database `held_verify_1797352672672` passed:

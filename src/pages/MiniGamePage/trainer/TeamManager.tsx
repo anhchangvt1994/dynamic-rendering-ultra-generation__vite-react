@@ -15,6 +15,7 @@ import { useSpeciesNames } from '../useSpeciesNames'
 import { teamCandidates } from './teamView.mjs'
 import TeamRolesEditor, { type RoleMap } from './TeamRolesEditor'
 import TeamInsights, { type InsightMember } from './TeamInsights'
+import BattleRankings from './BattleRankings'
 import {
   NAME_MAX,
   TEAMS_MAX,
@@ -702,6 +703,23 @@ export default function TeamManager({
           }
           setError(null)
           setTeams(next)
+        }}
+      />
+
+      <BattleRankings
+        key={current.slot}
+        owned={rows.map((r) => ({
+          uid: r.individual.id,
+          species: r.individual.speciesId,
+          level: levels[r.individual.id],
+          eligible: levels[r.individual.id] !== undefined && (r.ok || current.members.includes(r.individual.id)),
+        }))}
+        slots={slots}
+        nameOfSpecies={nameOf}
+        onCopy={(ids) => {
+          insightUndo.current = null
+          setError(null)
+          setTeams((ts) => ts.map((t) => t.slot === current.slot ? { ...t, members: ids } : t))
         }}
       />
 

@@ -6,6 +6,24 @@ Updated: 2026-12-16. This file tracks business-rule, QC and design reviews reque
 
 Held-item implementation and Auto defaults are implemented. Advisor scaffolding is experimental: the frozen linear model failed the independent calibration gate (9.26 percentage points vs maximum 8). No release probability model, prediction UI or background calibration is enabled. Do not lower the gate or silently label a qualitative score as a win probability.
 
+## 2026-12-16 — Rankings and safe roster copy
+
+- Added additive `20261216000000_battle_rankings.sql`: private server-side claim-time species/level/moves/item snapshot; authenticated bounded per-opponent read; only won gym-kind tickets; one best entry per owner by turns, no legacy backfill. Labels explicitly say client-reported, not server-verified; concurrent client startup means the reference roster is NOT guaranteed identical to the engine's actual load. Public response omits owner/individual IDs, emails and nicknames; generic trainer label.
+- Added safe owned-roster matcher (6 tests RED missing module→GREEN), ranking client (2 RED→GREEN), and TeamManager ranking browser/preview/explicit draft replacement. Duplicate species use distinct eligible individuals; no automatic moves, roles or item changes; existing save remains explicit. No owned/eligible matches means disabled confirm.
+- Actual browser at320px: real missing-RPC error and retry verified because new migration is intentionally NOT applied to source local DB. Then a browser-only intercepted/labeled sample response exercised real card/preview/1-of-2 match/overflow/copy-to-unsaved-draft/notice. Panel256px, no internal overflow, controls>=44px; screenshot viewed. Interceptor restored, navigated away without saving. This is NOT a real ranked win or production API test.
+- Fresh independent Opus review found one important bug: item rollback removed the capture trigger's held_item column, blocking gym claims. New SQL regression reproduced column-missing RED; changed capture to optional row-JSON field GREEN. No reviewer minors. Reusable `node scripts/pokemon-battle/rankings-db-check.mjs` passed in `rank_verify_1797357426403`: snapshot/loss/replay/best dedup/ACL, item down, gym claim without items, item reapply, ranking and held SQL suites. Source DB and migration ledger unchanged.
+- Fresh full source2028/2028 PASS; TypeScript PASS; graph updated (SQL-parser warning remains), diff check PASS. Design and plan are repository-local ignored docs; no external publication. Current ranking and async changes uncommitted/unpushed.
+- Remaining external gates: production deployment approval and backup, actual migrated full-app ranking flow, physical phone/native zoom and naturally rolled held-drop UI. Probability model remains blocked by calibration and background calibration remains unimplemented; no new training or fake percentages. Rankings are not competitive verification.
+
+## 2026-12-16 — Pending equip completion after team switch
+
+- Committed/pushed the preceding move-advice and recovery-guide work as `22808a3` on the requested branch.
+- Reproduced two async ownership defects using the real transpiled TeamInsights component handlers with a lightweight hook driver: a deferred equip success after A→B resurrected A's undo on B; deferred rejection displayed A's error on B. Both failed before the fix; same-team success control passed.
+- Fixed with a scope/unmount action epoch: old apply/undo completions cannot publish old undo/error state. Server equip is not cancelled; stock/individual refresh still runs, and the busy lock stays until that operation settles. Added A→B→A coverage so comparing only the scope value would not suffice.
+- Full `node --test src`: 2016/2016 PASS; TypeScript and diff checks PASS; graph updated (existing missing SQL parser warning). The hook driver is not a DOM or real React scheduling test, and does not replace phone/browser acceptance. Deferred learnset loading across species changes remains unverified at React/browser level.
+- Extended the hook-driver suite to 8 cases: pending undo success/rejection after team switch; late old-species learnset resolving after the new species with the same individual UID (using real analyze/moveAdvice/copy); current-species advice positive control. All PASS against existing code (additional characterization, not new RED→GREEN fixes). Fresh full source suite 2020/2020 PASS; TypeScript, diff check and graph update PASS (same SQL parser warning). Real browser scheduling/DOM and physical-phone checks still pending.
+- This follow-up fix is not yet committed/pushed. No production operation or dev-server restart.
+
 ## 2026-12-16 — Move-advice verification follow-up
 
 - Tightened existing tests: require exactly two results for three eligible members; explicitly include tutor exclusion and a zero-power Ice move that would otherwise cover missing types. Previously those assertions did not fully exercise their test names.

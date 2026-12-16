@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import styled from 'styled-components'
 import { getSupabase } from 'app/supabase/client'
 import { refreshIndividuals } from 'pages/BagPage/individuals/individualStore'
@@ -239,6 +239,12 @@ export default function TeamInsights({
   const [error, setError] = useState<string | null>(null)
   const [last, setLast] = useState<{ title: string; undo: Action } | null>(null)
   const bodyId = useId()
+  const actionEpoch = useRef(0)
+  useEffect(() => {
+    // Invalidate pending UI completions on a team switch or unmount, even A → B → A.
+    actionEpoch.current += 1
+    return () => { actionEpoch.current += 1 }
+  }, [scope])
   useEffect(() => {
     setLast(null)
     setPreviewing(null)
@@ -287,28 +293,31 @@ export default function TeamInsights({
     }
   }
   const run = async (title: string, apply: Action, undo: Action) => {
+    const epoch = actionEpoch.current
     setBusy(true)
     setError(null)
     try {
       await perform(apply)
+      if (epoch !== actionEpoch.current) return
       setLast({ title, undo })
       setPreviewing(null)
     } catch (e) {
-      setError((e as Error).message)
+      if (epoch === actionEpoch.current) setError((e as Error).message)
     } finally {
       setBusy(false)
     }
   }
   const undoLast = async () => {
     if (!last) return
+    const epoch = actionEpoch.current
     setBusy(true)
     setError(null)
     try {
       if (last.undo.type === 'team') onTeam(last.undo.members, true)
       else await perform(last.undo)
-      setLast(null)
+      if (epoch === actionEpoch.current) setLast(null)
     } catch (e) {
-      setError((e as Error).message)
+      if (epoch === actionEpoch.current) setError((e as Error).message)
     } finally {
       setBusy(false)
     }
