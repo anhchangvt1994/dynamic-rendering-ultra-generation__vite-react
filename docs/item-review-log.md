@@ -6,6 +6,45 @@ Updated: 2026-12-16. This file tracks business-rule, QC and design reviews reque
 
 Held-item implementation and Auto defaults are implemented. Advisor scaffolding is experimental: the frozen linear model failed the independent calibration gate (9.26 percentage points vs maximum 8). No release probability model, prediction UI or background calibration is enabled. Do not lower the gate or silently label a qualitative score as a win probability.
 
+## 2026-12-16 — Rankings: local integration run (migration applied to the local dev database)
+
+Authorized by the user ("đồng ý"). Backup first: `C:\Users\admin\pokedex-local-backups\pre_rankings_20261216_223053.dump` (1186 KB, `pg_restore -l` lists 82 table-data entries), outside the repository. Applied `20261216000000_battle_rankings.sql` in one transaction to the local `postgres` database, recorded the version in `supabase_migrations.schema_migrations`, reloaded the REST schema. Before: 1 account, 6 Pokémon, 9 tickets, no ranking objects. ACL after: anon cannot run the ranking RPC, authenticated can, authenticated cannot read snapshots. Production untouched.
+
+Audit script fix found while running it: it counted the 3 tickets claimed BEFORE the migration as failures. Now it takes `--since` (or the first stored snapshot) and was checked against a pass case, a "nothing played" fail and an "old tickets" fail.
+
+Real engine-played battles through the app's own `issueTicket`/battle URL (test account, one Mewtwo Lv70, 4 moves, one attacking move):
+
+| Scenario | Result |
+|---|---|
+| Snapshot captured at claim (Brock, auto) | PASS: ticket lost in 2 turns, snapshot of 1 Pokémon (species 150, Lv70, no item) |
+| B: change the item after claim | PASS: claimed Brock ticket, then Leftovers equipped through the app RPC; the stored snapshot still says no item while the Pokémon wears Leftovers |
+| C: a loss is not ranked | PASS: 3 lost/abandoned Gym tickets, `battle_rankings` lists none; audit PASS |
+| H: panel against the migrated API | PASS: no load error, empty-state message, browser check PASS at 320 px |
+| I: tickets claimed before the migration | PASS: no snapshot, none invented (audit separates them) |
+| A, D, E, F, G (a won Gym, best-result replacement, replay, copy by a second account, saving the copy) | **NOT RUN: no Gym victory could be played.** |
+
+Why no victory: the only account has one eligible Pokémon. The manual Brock battle showed Mewtwo dealing 13–16% per hit against an Iron Boulder Lv73 that deals up to 61%; Auto lost Brock in 2 turns and Hoenn Norman (a type-disadvantaged Gym open from the start) in 7. Building a larger team is blocked by the care/affection gate, and forging care data or marking a ticket won was ruled out. The Brock ticket opened manually stays `playing` (abandoned, never ranked).
+
+### Follow-up run with labeled FIXTURE wins (user chose option 1)
+
+Two synthetic players (`fixture-rank-a/b@example.invalid`, one with two Gym wins of 9 and 4 turns, one with a win of 6 turns) claimed Gym tickets through the real `battle_claim` as `authenticated`, so snapshots were captured by the real trigger; only the final status/turns of those tickets were set to won by SQL. This is NOT an engine victory. The real account viewed them through the real UI and RPC; afterwards the fixtures were deleted (users, tickets, snapshots, Pokémon, profiles: 0 left; users back to 1).
+
+| Scenario | Result |
+|---|---|
+| D: best result per player | PASS: the player with 9 and 4 turns appears once, with 4; order 4 then 6 |
+| F: preview from another player's entry | PASS: entry with a species the account lacks and one blocked by the level gate (Pika "Cần Lv 22"): "Ghép được 0/2", confirm disabled; entry with Mewtwo + Pikachu: "1/2", overflow reported because the account has 1 slot. Eligibility matched the real gate in the roster |
+| G: copy then save | PASS for what is observable: confirm → the draft and saved team stay Mewtwo, held item and moves untouched, audit PASS. NOT demonstrated: a copy that CHANGES the team, because the only eligible Pokémon is already in it and a removed Pokémon above the gate cannot be re-added |
+| E: replaying a finished ticket through the app | NOT RUN (SQL isolated test covers replay) |
+
+Defects found by running it:
+- Misleading copy (fixed): the notices said "đội nháp… Lưu; Hủy để bỏ thay đổi", but the team manager has no cancel and AUTOSAVES the edited teams when the sheet closes by any route (TeamManager.tsx:272 comment, `snap` unmount effect). Closing after removing the only Pokémon saved an EMPTY team. New wording says the change is kept on Lưu or close; button/notice use "đội đang chỉnh". Runbook scenario G and the browser-check comment corrected.
+- My own test emptied the account's saved team (Mewtwo cannot be re-added in the UI: Lv70 is above the gate). Restored by SQL to the recorded value (`...abc005`), verified, and the Leftovers I equipped for scenario B were unequipped through the app (stock back to 1).
+- Not changed, worth a product look: after removing a saved member above the level gate it cannot be re-added, and closing the sheet saves that removal with no confirmation.
+
+Fresh: full source 2028/2028, tsc, diff check PASS; graph updated. New uncommitted: audit and browser-check scripts, wording fix, this log.
+
+Because of this, the win → ranked → second account → copy → save path has only SQL coverage in the isolated database plus a browser run with a labeled intercepted response; it has NOT run end to end through the app.
+
 ## 2026-12-16 — Rankings and safe roster copy
 
 - Added additive `20261216000000_battle_rankings.sql`: private server-side claim-time species/level/moves/item snapshot; authenticated bounded per-opponent read; only won gym-kind tickets; one best entry per owner by turns, no legacy backfill. Labels explicitly say client-reported, not server-verified; concurrent client startup means the reference roster is NOT guaranteed identical to the engine's actual load. Public response omits owner/individual IDs, emails and nicknames; generic trainer label.

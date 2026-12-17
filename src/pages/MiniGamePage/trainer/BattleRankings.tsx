@@ -59,11 +59,11 @@ export default function BattleRankings({ owned, slots, nameOfSpecies, onCopy }: 
           <ul>{entry.roster.map((m, i) => <li key={i}>{nameOfSpecies(m.species)} · Lv.{m.level ?? '?'} · Item: {m.item ?? 'không'} · Chiêu: {(m.moves ?? []).filter(Boolean).join(', ') || 'không rõ'}</li>)}</ul>
           <button type="button" aria-expanded={preview === entry.id} onClick={() => setPreview(preview === entry.id ? null : entry.id)}>Xem trước bản sao tương thích</button>
           {preview === entry.id && <>
-            <p>Ghép được {match.ids.length}/{entry.roster.length} Pokémon đang sở hữu và đủ điều kiện. Chỉ thay đội nháp hiện tại; cần bấm Lưu trong quản lý đội.</p>
+            <p>Ghép được {match.ids.length}/{entry.roster.length} Pokémon đang sở hữu và đủ điều kiện. Chỉ thay đội đang chỉnh. Thay đổi được giữ khi bạn bấm Lưu hoặc đóng bảng đội hình; muốn quay lại, tự chỉnh đội trước khi đóng.</p>
             {match.missing.length > 0 && <p className="br-warning">Thiếu hoặc chưa đủ điều kiện: {match.missing.map((m) => nameOfSpecies(m.species)).join(', ')}.</p>}
             {match.overflow.length > 0 && <p className="br-warning">Vượt số ô đã mở: {match.overflow.map((m) => nameOfSpecies(m.species)).join(', ')}.</p>}
             <p className="br-warning">Không tự đổi chiêu, vai trò hay chuyển item. Đây không phải bản sao sức mạnh hoặc bảo đảm thắng.</p>
-            <button type="button" disabled={!match.ids.length} onClick={() => { onCopy(match.ids); setPreview(null); setNotice('Đã thay đội nháp. Kiểm tra lại rồi Lưu; Hủy để bỏ thay đổi.') }}>Xác nhận thay đội nháp ({match.ids.length} Pokémon)</button>
+            <button type="button" disabled={!match.ids.length} onClick={() => { onCopy(match.ids); setPreview(null); setNotice('Đã thay đội đang chỉnh. Đóng bảng đội hình hoặc bấm Lưu đều giữ thay đổi này.') }}>Xác nhận thay đội đang chỉnh ({match.ids.length} Pokémon)</button>
           </>}
         </article></li>
       })}</ol>
