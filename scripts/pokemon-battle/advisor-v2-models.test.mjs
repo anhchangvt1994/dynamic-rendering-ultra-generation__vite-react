@@ -56,3 +56,22 @@ test('expanding seeds: one row per (pair, seed) with the pair identity kept', ()
   assert.deepEqual(rows.map((r) => r.seedIndex), [0, 1, 2])
   assert.ok(rows.every((r) => r.team === 5 && r.gymId === 'g'))
 })
+
+test('isotonic: rows with the same score are pooled, so the result does not depend on row order', () => {
+  const f1 = fitIsotonic([0.5, 0.5], [0, 1])
+  const f2 = fitIsotonic([0.5, 0.5], [1, 0])
+  assert.equal(f1(0.5), 0.5)
+  assert.equal(f2(0.5), 0.5)
+  const a = fitIsotonic([0.2, 0.5, 0.5, 0.5, 0.8], [0, 1, 0, 0, 1])
+  const b = fitIsotonic([0.2, 0.5, 0.5, 0.5, 0.8], [0, 0, 0, 1, 1])
+  for (const x of [0.2, 0.5, 0.8]) assert.equal(a(x), b(x))
+})
+
+test('gym effects: an extreme base prediction still lands on the optimum instead of oscillating', () => {
+  // base says 0.0001 but the gym is won half the time: the best offset is large and positive, never negative
+  const effects = fitGymEffects([{ gymId: 'g', pred: 0.0001, wins: 63, n: 126 }], { ridge: 1 })
+  assert.ok(effects.g > 4 && effects.g < 12, `offset ${effects.g}`)
+  // it is a stationary point of the penalised likelihood
+  const p = 1 / (1 + Math.exp(-(Math.log(0.0001 / 0.9999) + effects.g)))
+  assert.ok(Math.abs(63 - 126 * p - 1 * effects.g) < 1e-3, 'gradient is not zero')
+})

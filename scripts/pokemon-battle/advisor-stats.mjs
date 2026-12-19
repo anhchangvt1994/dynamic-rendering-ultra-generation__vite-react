@@ -63,3 +63,13 @@ export function bootstrapByTeam(rows, metric, { reps = 500, rand = Math.random }
   values.sort((a, b) => a - b)
   return [quantile(values, 0.025), quantile(values, 0.975)]
 }
+
+/**
+ * 95% interval of mean Brier(a) - mean Brier(b) over the SAME outcomes (rows aligned by index), resampling whole teams.
+ * Above zero means b is the better predictor.
+ */
+export function pairedBrierDifference(rowsA, rowsB, { reps = 1000, rand = Math.random } = {}) {
+  if (rowsA.length !== rowsB.length) throw new Error('paired rows must be the same outcomes')
+  const merged = rowsA.map((r, i) => ({ team: r.team, d: (r.pred - r.y) ** 2 - (rowsB[i].pred - rowsB[i].y) ** 2 }))
+  return bootstrapByTeam(merged, (s) => s.reduce((a, r) => a + r.d, 0) / s.length, { reps, rand })
+}

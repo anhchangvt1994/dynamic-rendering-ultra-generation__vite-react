@@ -23,6 +23,20 @@ import { buildRealTeam, randomSpec } from './random-team.mjs'
 
 export const battleSeed = (k) => k * 7919 + 11
 
+/**
+ * A well spread 32-bit seed per (team, opponent, index). battleSeed(k) is an arithmetic list, and consecutive small seeds give
+ * correlated early random draws: the win rate of seed index 1, 2, 3 was 42%, 35%, 32% on the same pairs. Production seeds are
+ * not such a list, so schema-3 data uses these instead.
+ */
+export function mixedSeed(teamSeed, gymId, k) {
+  let h = 0x811c9dc5
+  for (const ch of `${teamSeed}|${gymId}|${k}`) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193)
+  h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b)
+  h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35)
+  h ^= h >>> 16
+  return h >>> 0
+}
+
 export function selectGyms(subset) {
   if (!['even', 'odd', 'all'].includes(subset)) throw new Error(`unknown subset: ${subset}`)
   return GYMS.filter((_, i) => subset === 'all' || (subset === 'even') === (i % 2 === 0))
@@ -31,7 +45,7 @@ export function selectGyms(subset) {
 /** Odd team seeds carry held items (as in advisor-dataset.mjs); even ones do not. */
 export const isHeldTeam = (teamSeed) => teamSeed % 2 === 1
 
-export function pairRow({ teamSeed, gym, seeds }) {
+export function pairRow({ teamSeed, gym, seeds, mixed = false }) {
   const spec = randomSpec(teamSeed)
   const held = isHeldTeam(teamSeed)
   const playerTeam = buildRealTeam({ ids: spec.ids, level: spec.level, jitter: spec.jit, heldSeed: held ? teamSeed : null })
@@ -42,18 +56,25 @@ export function pairRow({ teamSeed, gym, seeds }) {
     seed,
     mapContext: { gyms: GYMS, npcs: [], zoneKind: 'grass', regionId: gym.region },
   })
-  const enc = buildEncounter(input(battleSeed(1)))
-  if (enc.blocked) return null
-  const features = matchupFeatures(enc.sides[0].team, enc.sides[1].team, {})
+  const seedOf = (k) => (mixed ? mixedSeed(teamSeed, gym.id, k) : battleSeed(k))
+  const featuresOf = (seed) => {
+    const enc = buildEncounter(input(seed))
+    return enc.blocked ? null : matchupFeatures(enc.sides[0].team, enc.sides[1].team, {})
+  }
+  const features = featuresOf(seedOf(1))
+  if (!features) return null
   const wins = []
   const turns = []
+  const featuresBySeed = []
   for (let k = 1; k <= seeds; k++) {
-    const sim = playEncounter(input(battleSeed(k)))
+    const sim = playEncounter(input(seedOf(k)))
     if (sim.blocked) return null
     wins.push(sim.winner === 0 ? 1 : 0)
     turns.push(sim.turns)
+    if (mixed) featuresBySeed.push(k === 1 ? features : featuresOf(seedOf(k)))
   }
-  return { teamSeed, held, level: spec.level, size: spec.ids.length, gymId: gym.id, kind: gym.kind, features, wins, turns }
+  const row = { teamSeed, held, level: spec.level, size: spec.ids.length, gymId: gym.id, kind: gym.kind, features, wins, turns }
+  return mixed ? { ...row, schema: 3, featuresBySeed } : row
 }
 
 function parseTeams(text) {
@@ -67,6 +88,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const outDir = resolve(arg('out-dir'))
   const subset = arg('subset', 'all')
   const seeds = Number(arg('seeds', 3))
+  const mixed = process.argv.includes('--mixed-seeds')
   if (!arg('out-dir')) throw new Error('--out-dir is required')
   mkdirSync(outDir, { recursive: true })
   const one = arg('one-team')
@@ -74,7 +96,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const teamSeed = Number(one)
     const rows = []
     for (const gym of selectGyms(subset)) {
-      const row = pairRow({ teamSeed, gym, seeds })
+      const row = pairRow({ teamSeed, gym, seeds, mixed })
       if (row) rows.push(row)
     }
     const file = join(outDir, `team-${teamSeed}.jsonl`)
@@ -92,7 +114,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         while (active < workers && todo.length) {
           const team = todo.shift()
           active++
-          const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--one-team', String(team), '--subset', subset, '--seeds', String(seeds), '--out-dir', outDir], { stdio: ['ignore', 'inherit', 'inherit'] })
+          const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--one-team', String(team), '--subset', subset, '--seeds', String(seeds), '--out-dir', outDir, ...(mixed ? ['--mixed-seeds'] : [])], { stdio: ['ignore', 'inherit', 'inherit'] })
           child.on('exit', (code) => { active--; if (code) { failed++; console.error(`team ${team} failed (${code})`) } next() })
         }
       }

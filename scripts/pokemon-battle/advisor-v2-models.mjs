@@ -19,10 +19,18 @@ export function groupedFolds(rows, k) {
 
 /** Isotonic (pool-adjacent-violators) calibration map: a non-decreasing step function from score to rate. */
 export function fitIsotonic(scores, y) {
-  const order = scores.map((s, i) => [s, y[i]]).sort((a, b) => a[0] - b[0])
+  // rows with exactly the same score are one observation of that score: pool them first so row order cannot matter
+  const pooled = new Map()
+  scores.forEach((s, i) => {
+    const cell = pooled.get(s) ?? { sum: 0, n: 0 }
+    cell.sum += y[i]
+    cell.n += 1
+    pooled.set(s, cell)
+  })
+  const order = [...pooled].sort((a, b) => a[0] - b[0])
   const blocks = []
-  for (const [score, label] of order) {
-    blocks.push({ lo: score, sum: label, n: 1 })
+  for (const [score, cell] of order) {
+    blocks.push({ lo: score, sum: cell.sum, n: cell.n })
     while (blocks.length > 1) {
       const b = blocks[blocks.length - 1]
       const a = blocks[blocks.length - 2]
@@ -94,8 +102,12 @@ export function fitGymEffects(rows, { ridge = 5 } = {}) {
   for (const r of rows) byGym.set(r.gymId, [...(byGym.get(r.gymId) ?? []), r])
   const out = {}
   for (const [gym, list] of byGym) {
+    const softplus = (t) => (t > 0 ? t + Math.log1p(Math.exp(-t)) : Math.log1p(Math.exp(t)))
+    // penalised log-likelihood of an offset; Newton steps are halved until it really improves (a full step can oscillate on extreme predictions)
+    const objective = (d) => list.reduce((s, r) => s + r.wins * (logit(r.pred) + d) - r.n * softplus(logit(r.pred) + d), -0.5 * ridge * d * d)
     let delta = 0
-    for (let it = 0; it < 40; it++) {
+    let current = objective(delta)
+    for (let it = 0; it < 200; it++) {
       let g = -ridge * delta
       let h = ridge
       for (const r of list) {
@@ -104,8 +116,17 @@ export function fitGymEffects(rows, { ridge = 5 } = {}) {
         h += r.n * Math.max(p * (1 - p), 1e-9)
       }
       const step = g / h
-      delta += step
-      if (Math.abs(step) < 1e-9) break
+      let scale = 1
+      let next = objective(delta + step)
+      while (!(next > current) && scale > 1e-9) {
+        scale /= 2
+        next = objective(delta + scale * step)
+      }
+      if (!(next > current)) break
+      delta += scale * step
+      const gain = next - current
+      current = next
+      if (gain < 1e-12) break
     }
     out[gym] = delta
   }

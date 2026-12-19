@@ -71,16 +71,30 @@ export function playEncounter({
       note(stepMut(s, cmds))
       continue
     }
-    const c0 = policy === 'auto' ? decideAutoCommands(s, cfg, { lastSwitched, weights, ...limits }).commands
-      : policy === 'search' ? chooseCommands(s, 0, { ...lvl, ...budget, evals: lvl.evals * searchX, seed: 5 * 977 + turn })
-      : commandsForSide(s, 0)
-    const c1 = chooseCommands(s, 1, { ...lvl, ...budget, seed: seed * 977 + turn })
-    for (const c of c0) if (c.switch) {
-      stat.switches++
-      const slot = s.sides[0].active.indexOf(c.uid)
-      if (slot >= 0) lastSwitched[slot] = s.turn + 1
+    const decide = () => {
+      const c0 = policy === 'auto' ? decideAutoCommands(s, cfg, { lastSwitched, weights, ...limits }).commands
+        : policy === 'search' ? chooseCommands(s, 0, { ...lvl, ...budget, evals: lvl.evals * searchX, seed: 5 * 977 + turn })
+          : commandsForSide(s, 0)
+      return { c0, c1: chooseCommands(s, 1, { ...lvl, ...budget, seed: seed * 977 + turn }) }
     }
-    note(stepMut(s, [...c0, ...c1]))
+    const opening = !s.started
+    let { c0, c1 } = decide()
+    const switched = () => c0.filter((c) => c.switch).map((c) => ({ slot: s.sides[0].active.indexOf(c.uid), at: s.turn + 1 }))
+    let marks = switched()
+    let events
+    try {
+      events = stepMut(s, [...c0, ...c1])
+    } catch (e) {
+      // The opening effects (weather, abilities) land inside the first step, after these commands were chosen, and may make a
+      // planned path illegal. The step has now started the battle without playing the turn: plan again on the opened state.
+      if (!opening || e?.code !== 'bad_command') throw e
+      ;({ c0, c1 } = decide())
+      marks = switched()
+      events = stepMut(s, [...c0, ...c1])
+    }
+    for (const c of c0) if (c.switch) stat.switches++
+    for (const m of marks) if (m.slot >= 0) lastSwitched[m.slot] = m.at
+    note(events)
   }
   const share = (i) => s.sides[i].team.reduce((t, m) => t + m.hp / m.maxHp, 0) / s.sides[i].team.length
   return {
