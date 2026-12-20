@@ -10,7 +10,32 @@ import { createBattle } from '../engine/state.mjs'
 import { stepMut } from '../engine/turn.mjs'
 import { START_COL } from '../engine/constants.mjs'
 
+/** The per-battle statistics the offline tools report, filled from the engine's events. `mine` is the player's uid set. */
+export function createStatTracker(mine) {
+  const stat = { moves: {}, miss: {}, switches: 0, faintsMine: [], faintsFoe: [], dmgDealt: 0, dmgTaken: 0, immune: 0, protectUses: 0, turns: 0 }
+  const note = (events) => {
+    for (const e of events) {
+      if (e.t === 'move' && mine.has(e.uid)) {
+        stat.moves[e.move] = (stat.moves[e.move] ?? 0) + 1
+        if (/protect|detect|shield|bunker|obstruct|silk|bulwark|endure/.test(e.move)) stat.protectUses++
+      }
+      if (e.t === 'damage') {
+        if (mine.has(e.uid)) stat.dmgTaken += e.amount ?? 0
+        else stat.dmgDealt += e.amount ?? 0
+      }
+      if (e.t === 'miss' && mine.has(e.uid)) stat.miss[e.reason] = (stat.miss[e.reason] ?? 0) + 1
+      if (e.t === 'immune' && !mine.has(e.uid)) stat.immune++
+      if (e.t === 'faint') (mine.has(e.uid) ? stat.faintsMine : stat.faintsFoe).push([e.uid, stat.turns])
+    }
+  }
+  return { stat, note }
+}
+
 /**
+ * LEGACY POLICY — not what the game plays. The opponent here uses the depth search (`chooseCommands`) and the battle is
+ * built without roles, opponent formation, emergency moves or the arena weather. Kept so existing tools and their data stay
+ * reproducible; use `playSessionEncounter` (sessionSimulate.mjs) to model the real game.
+ *
  * One whole battle of a team against a map opponent, played exactly as the game builds it (buildEncounter + aiLevel):
  * Auto (or another policy) for the player, the opponent's search for the foe, thinking, replacement and the 150-turn cap.
  * Shared by the offline tools (gym-gauntlet, advisor dataset) and the in-app background calibration, so they cannot drift.
@@ -42,23 +67,7 @@ export function playEncounter({
   const lvl = aiLevel(enc.ai)
   const budget = deterministic ? { budgetMs: 1e9 } : {}
   const lastSwitched = {}
-  const stat = { moves: {}, miss: {}, switches: 0, faintsMine: [], faintsFoe: [], dmgDealt: 0, dmgTaken: 0, immune: 0, protectUses: 0, turns: 0 }
-  const mine = new Set(s.sides[0].team.map((c) => c.uid))
-  const note = (events) => {
-    for (const e of events) {
-      if (e.t === 'move' && mine.has(e.uid)) {
-        stat.moves[e.move] = (stat.moves[e.move] ?? 0) + 1
-        if (/protect|detect|shield|bunker|obstruct|silk|bulwark|endure/.test(e.move)) stat.protectUses++
-      }
-      if (e.t === 'damage') {
-        if (mine.has(e.uid)) stat.dmgTaken += e.amount ?? 0
-        else stat.dmgDealt += e.amount ?? 0
-      }
-      if (e.t === 'miss' && mine.has(e.uid)) stat.miss[e.reason] = (stat.miss[e.reason] ?? 0) + 1
-      if (e.t === 'immune' && !mine.has(e.uid)) stat.immune++
-      if (e.t === 'faint') (mine.has(e.uid) ? stat.faintsMine : stat.faintsFoe).push([e.uid, stat.turns])
-    }
-  }
+  const { stat, note } = createStatTracker(new Set(s.sides[0].team.map((c) => c.uid)))
   for (let turn = 0; turn < 150 && !s.over; turn++) {
     stat.turns = turn
     if (s.phase === 'replace') {

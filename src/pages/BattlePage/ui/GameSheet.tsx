@@ -9,7 +9,7 @@ import { legalCommands } from '../engine/turn.mjs'
 import { decideAutoReplacement } from '../engine/auto.mjs'
 import { stepCost } from '../engine/mobility.mjs'
 import { useBattle } from '../session/useBattle'
-import { planEmergencyAuto } from '../session/emergencyAuto.mjs'
+import { applyPlayerEmergency, switchMarks } from '../session/livePolicy.mjs'
 import { emergencyOptions } from '../engine/emergencyMove.mjs'
 import { displayModelOf, snapshotOf } from '../session/playback.mjs'
 import { ARENAS } from '../arena/arenas.mjs'
@@ -312,9 +312,7 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
       void (async () => {
         if (cancelled) return
         const overrides = new Map(Object.entries(b.learnsets).map(([k, v]) => [Number(k), v]))
-        for (const swap of planEmergencyAuto(b.session.state, overrides)) {
-          try { b.replaceMove(swap.uid, swap.slot, swap.moveId) } catch { /* deferred/invalid */ }
-        }
+        applyPlayerEmergency(b.session.state, overrides, b.replaceMove)
         if (cancelled) return
         const turnAtDispatch = b.session.turn
         const activeIdsAtDispatch = [...(b.session.state.sides[0]?.active ?? [])]
@@ -322,13 +320,8 @@ export default function GameSheet({ encounter, seed, initialAuto = {}, onResult 
         if (cancelled || !res?.commands || b.thinking) return
         setSkipping(false)
         void b.choose(res.commands)
-        for (const cmd of res.commands) {
-          if ('switch' in cmd && cmd.switch) {
-            const activeSlot = activeIdsAtDispatch.indexOf(cmd.uid)
-            // stepMut increments state.turn by 1 during this turn, so next turn sees state.turn === turnAtDispatch + 1
-            if (activeSlot >= 0) lastSwitchedRef.current[activeSlot] = turnAtDispatch + 1
-          }
-        }
+        // stepMut increments state.turn by 1 during this turn, so next turn sees state.turn === turnAtDispatch + 1
+        Object.assign(lastSwitchedRef.current, switchMarks(res.commands, activeIdsAtDispatch, turnAtDispatch))
       })()
     }, delay)
     return () => {

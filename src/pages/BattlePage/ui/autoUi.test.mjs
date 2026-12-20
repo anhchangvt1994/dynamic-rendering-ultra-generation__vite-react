@@ -76,3 +76,21 @@ test('tapping Auto or a speed (map card and battle bar) is remembered as the def
   assert.ok(!openFor.includes('remember('), 'a temporary pause must not rewrite the default')
   assert.match(gs, /onApplyBattle=\{\(next\) => \{(?:(?!remember\().)*\}\}/s)
 })
+
+test('the battle screen and the offline simulator share one battle policy (livePolicy.mjs), so they cannot drift', () => {
+  const page = read('../index.tsx')
+  const ub = read('../session/useBattle.ts')
+  const gs = read('./GameSheet.tsx')
+  const sim = read('../advisor/sessionSimulate.mjs')
+  assert.match(page, /import \{[^}]*\bbuildOpening\b[^}]*\} from '\.\/session\/livePolicy\.mjs'/)
+  assert.match(ub, /import \{[^}]*\benemyChooseOpts\b[^}]*\} from '\.\/livePolicy\.mjs'/)
+  assert.match(gs, /import \{[^}]*\bapplyPlayerEmergency\b[^}]*\bswitchMarks\b[^}]*\} from '\.\.\/session\/livePolicy\.mjs'/)
+  for (const name of ['applyPlayerEmergency', 'buildOpening', 'enemyChooseOpts', 'switchMarks']) assert.match(sim, new RegExp(`\\b${name}\\b`))
+  assert.match(sim, /from '\.\.\/session\/livePolicy\.mjs'/)
+  assert.match(sim, /import \{ createSession \} from '\.\.\/session\/session\.mjs'/)
+  assert.match(sim, /import \{ handle \} from '\.\.\/session\/aiProtocol\.mjs'/)
+  // the logic that moved must not be written out a second time in the screen files
+  assert.doesNotMatch(page, /selectOpeningFormation/)
+  assert.doesNotMatch(gs, /planEmergencyAuto/)
+  assert.doesNotMatch(ub, /tactical:\s*true/)
+})

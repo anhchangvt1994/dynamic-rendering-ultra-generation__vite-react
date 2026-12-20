@@ -5,6 +5,7 @@ import { aiLevel, scaleLevel } from '../ai/levels.mjs'
 import { decideAutoCommands } from '../engine/auto.mjs'
 import { createAiClient } from './aiClient.mjs'
 import { createSession } from './session.mjs'
+import { enemyChooseOpts } from './livePolicy.mjs'
 import { applyBeatToSnapshot, snapshotOf } from './playback.mjs'
 import { appendLog, emergencyMoveEntry, logEntries } from '../ui/logModel.mjs'
 import { fetchBattleLearnset } from '../learnsetLoader.mjs'
@@ -123,13 +124,13 @@ export function useBattle(setup: any, seed: number, speciesName: (id: number) =>
     if (pending.current?.key !== key) {
       pending.current = {
         key,
-        answer: ai.current!.choose(clone(session.state), 1, {
-          ...scaleLevel(level, timeScaleRef.current),
-          tactical: true,
+        answer: ai.current!.choose(clone(session.state), 1, enemyChooseOpts({
+          level: scaleLevel(level, timeScaleRef.current),
           lastSwitched: session.enemyLastSwitched(),
-          config: { rolesByPokemon: session.state.tacticalRoles },
-          seed: seed + turn,
-        }),
+          tacticalRoles: session.state.tacticalRoles,
+          seed,
+          turn,
+        })),
       }
     }
     return pending.current.answer
