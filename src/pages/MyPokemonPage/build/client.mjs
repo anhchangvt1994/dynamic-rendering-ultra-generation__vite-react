@@ -1,3 +1,5 @@
+import { projectLearnset } from './learnset.mjs'
+
 // An individual's build lives on the server only (pokemon_build and friends);
 // the browser sends an operation id and a choice, never a computed value.
 export const BUILD_ERRORS = {
@@ -120,18 +122,8 @@ export async function fetchLearnset({ mode, supabase }, species) {
     supabase.from('pokemon_machines').select('item_id, move'),
   ])
   if (learn.error || machines.error) throw fail('network')
-  const itemOf = Object.fromEntries(
-    machines.data.map((row) => [row.move, row.item_id])
-  )
-  const learnset = learn.data
-    .map((row) => ({
-      move: row.move,
-      method: row.method,
-      level: row.level,
-      item: row.method === 'machine' ? itemOf[row.move] : undefined,
-    }))
-    // a machine move with no TM in the catalogue can't be set yet
-    .filter((row) => row.method !== 'machine' || row.item)
+  // A machine move with no TM in the catalogue can't be set yet.
+  const learnset = projectLearnset(learn.data, machines.data)
   const names = [...new Set(learn.data.map((row) => row.move))]
   const { data, error } = await supabase
     .from('pokemon_moves_ref')

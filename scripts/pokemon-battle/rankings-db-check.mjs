@@ -28,7 +28,16 @@ try {
       revoke execute on function public.pokemon_hold_item(uuid,text,uuid) from public,anon;
       grant execute on function public.pokemon_hold_item(uuid,text,uuid) to authenticated;`)
   }
-  sql(read('supabase/migrations/20261216000000_battle_rankings.sql'))
+  // The source local schema may already contain rankings; never reapply CREATE TABLE.
+  if (!sql("select coalesce(to_regclass('public.battle_rank_snapshots')::text,'')").trim()) {
+    sql(read('supabase/migrations/20261216000000_battle_rankings.sql'))
+  } else {
+    // pg_dump --no-privileges omits ACLs; reapply only this migration's explicit grants.
+    sql(`revoke all on public.battle_rank_snapshots from public,anon,authenticated;
+      revoke all on function public.battle_rank_capture() from public,anon,authenticated;
+      revoke all on function public.battle_rankings(text,integer) from public,anon;
+      grant execute on function public.battle_rankings(text,integer) to authenticated;`)
+  }
   sql(read('supabase/tests/database/battle_rankings.test.sql'))
   console.log('PASS: ranking snapshot, lifecycle, best-result deduplication and ACL tests')
   sql(read('supabase/rollbacks/20261213_held_items_down.sql'))
