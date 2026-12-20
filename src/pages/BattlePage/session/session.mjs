@@ -1,5 +1,6 @@
 import { bestReplacement } from '../ai/policy.mjs'
 import { START_COL } from '../engine/constants.mjs'
+import { startBattle } from '../engine/entry.mjs'
 import { rolesForMember } from '../auto/roles.mjs'
 import { decideAutoReplacement } from '../engine/auto.mjs'
 import { learnsetRowsFor } from '../data/canonicalLearnsets.mjs'
@@ -27,6 +28,10 @@ export function createSession(setup, seed = 1) {
     startCol: START_COL,
     opening: cloned.opening ?? null,
   })
+  // Decisions must see entry weather/boosts/volatile state. Keep opening events for playback.
+  let openingEvents = []
+  state.started = true
+  startBattle(state, openingEvents)
   const enemyConfig = { rolesByPokemon: cloned.enemyRoles ?? {} }
   state.tacticalRoles = Object.fromEntries(state.sides.flatMap((s) => s.team).map((c) => [c.uid, rolesForMember(c.side === 0 ? cloned.autoConfig : enemyConfig, c.uid, c)]))
   let revision = 0
@@ -94,7 +99,9 @@ export function createSession(setup, seed = 1) {
       if (turn !== state.turn) return { stale: true, events: [] }
       if (state.phase !== 'command') throw bad(`not accepting turn commands in phase ${state.phase}`)
       const switchedSlots = aiCommands.filter((c) => c.switch !== undefined).map((c) => state.sides[1].active.indexOf(c.uid)).filter((s) => s >= 0)
-      const events = aiReplaces(stepMut(state, [...playerCommands, ...aiCommands]))
+      const turnEvents = stepMut(state, [...playerCommands, ...aiCommands])
+      const events = aiReplaces([...openingEvents, ...turnEvents])
+      openingEvents = []
       for (const s of switchedSlots) enemyLastSwitched[s] = state.turn
       enemySwap()
       revision++

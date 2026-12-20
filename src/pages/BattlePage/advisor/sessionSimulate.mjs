@@ -15,8 +15,7 @@ import { createStatTracker } from './simulate.mjs'
  * Known differences from a person playing on a device, kept visible rather than hidden:
  * - the player is Auto, not a manual player;
  * - the Worker's deadline fallback (a slow device gets a weaker answer) is not modelled: every answer is the full one;
- * - like the game, a battle whose first step invalidates a path chosen before the opening effects landed throws
- *   `bad_command` (the same defect exists in the game and is fixed separately, not here);
+ * - opening effects are initialized by createSession before either side chooses its first commands;
  * - the player's emergency swaps use `build.battleLearnset` of each member only (the game also loads learnsets from the server).
  *
  * `playerTeam` is cloned, never mutated. `observe(session)` (optional) is called once, right after the session is created.

@@ -7,7 +7,7 @@ import { planEmergencyAuto } from './emergencyAuto.mjs'
  * Bump BATTLE_POLICY_VERSION whenever a change here (or in the session/AI it drives) can change how a battle is played,
  * so generated data can say which policy produced it.
  */
-export const BATTLE_POLICY_VERSION = 1
+export const BATTLE_POLICY_VERSION = 2
 
 const asOpening = (form) => (form?.activeUids?.length ? { active: form.activeUids, positions: form.positions } : null)
 

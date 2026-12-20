@@ -39,6 +39,24 @@ begin
   if has_function_privilege('anon','public.battle_rankings(text,integer)','EXECUTE') then raise exception 'anon ranking access'; end if;
   if has_function_privilege('authenticated','public.battle_rank_capture()','EXECUTE') then raise exception 'internal capture executable'; end if;
   if not has_function_privilege('authenticated','public.battle_rankings(text,integer)','EXECUTE') then raise exception 'read RPC denied'; end if;
+  -- A distinct viewer sees the public roster, never the owner's identities or snapshot table.
+  -- These are synthetic SQL lifecycle fixtures, not engine-earned victories.
+  declare
+    viewer uuid := gen_random_uuid(); viewed jsonb;
+  begin
+    insert into auth.users(id) values(viewer);
+    perform set_config('request.jwt.claim.sub', viewer::text, true);
+    viewed := public.battle_rankings('brock',20);
+    if jsonb_array_length(viewed) <> 1 or viewed->0->'roster' <> result->0->'roster' then
+      raise exception 'second account cannot read published roster %', viewed;
+    end if;
+    if viewed::text like '%'||u::text||'%' or viewed::text like '%'||p::text||'%' then
+      raise exception 'second account received private owner identity';
+    end if;
+    if exists(select 1 from public.pokemon_individuals where user_id=viewer) then
+      raise exception 'reading rankings created owned Pokemon';
+    end if;
+  end;
   perform set_config('request.jwt.claim.sub','',true);
   begin
     perform public.battle_rankings('brock',20);

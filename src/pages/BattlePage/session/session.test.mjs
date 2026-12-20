@@ -11,6 +11,44 @@ import { handle } from './aiProtocol.mjs'
 const mine = (n, level = 30) => Array.from({ length: n }, (_, i) => makeCombatant({ uid: `p${i + 1}`, side: 0, species: 25, level, types: ['electric'], stats: { hp: 90, atk: 70, def: 60, spa: 80, spd: 60, spe: 90 }, moves: [{ id: 'thunderbolt', energyCost: 7 }, { id: 'quick-attack', energyCost: 5 }, { id: 'tackle', energyCost: 5 }] }))
 const setup = (team, pick = { kind: 'pokemon', id: '19' }, seed = 3) => buildEncounter({ pick, playerTeam: team, playerLevel: 30, seed, mapContext: { gyms: GYMS, npcs: [], zoneKind: 'grass', regionId: 'kanto' } })
 
+test('opening entry effects are visible before first commands and are emitted only once', () => {
+  const built = setup(mine(1))
+  built.sides[1].team[0].ability = 'intimidate'
+  for (const side of built.sides) for (const member of side.team) member.hp = member.maxHp = member.stats.hp = 10000
+  // Intimidate acts after the player's entry (which resets its boosts).
+  built.sides[1].team[0].stats.spe = 1
+  const s = createSession(built, 3)
+  assert.equal(s.state.started, true)
+  assert.equal(s.state.sides[0].team[0].boosts.atk, -1)
+  assert.throws(() => s.submit(0, [], []), /bad_command/)
+  const first = s.submit(0, commandsForSide(s.state, 0), commandsForSide(s.state, 1))
+  assert.equal(first.events.filter(e => e.t === 'switchIn').length, 2)
+  assert.equal(s.turn, 1)
+  const beforeStale = structuredClone(s.state)
+  assert.equal(s.submit(0, [], []).stale, true)
+  assert.deepEqual(s.state, beforeStale)
+  assert.equal(s.result(), null, 'high-HP fixture must reach the second turn')
+  assert.equal(s.phase, 'command')
+  const second = s.submit(s.turn, commandsForSide(s.state, 0), commandsForSide(s.state, 1))
+  assert.equal(second.events.filter(e => e.t === 'switchIn').length, 0, 'opening is not replayed on the next turn')
+})
+
+test('first-turn paths are chosen after entry weather changes mobility, without a bad_command retry', () => {
+  const built = setup(mine(1))
+  built.sides[0].team[0].stats.spe = 90
+  built.sides[1].team[0].stats.spe = 60
+  built.sides[1].team[0].ability = 'swiftswim'
+  // Player sets rain on entry: the opponent becomes faster before either side plans.
+  built.sides[0].team[0].ability = 'drizzle'
+  const s = createSession(built, 3)
+  assert.equal(s.state.field.weather, 'rain')
+  assert.ok(s.legal('p1').paths.every(path => path.length <= 1), 'rain-boosted foe makes the player too slow for a two-cell path')
+  const player = commandsForSide(s.state, 0)
+  const enemy = commandsForSide(s.state, 1)
+  assert.doesNotThrow(() => s.submit(0, player, enemy))
+  assert.equal(s.turn, 1)
+})
+
 test('a whole battle can be played through the session', () => {
   // S1: a faster Pokémon now strikes before the foe can sidestep, so a level-30 team ends it in one turn; a weak team plays several
   const s = createSession(setup(mine(2, 5)), 3)
