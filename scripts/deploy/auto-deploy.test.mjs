@@ -16,6 +16,21 @@ import {
 } from '../../config/utils/AutoDeploy.mjs'
 
 const project = fileURLToPath(new URL('../../', import.meta.url))
+// Windows needs special privilege for directory symlinks; a junction is the unprivileged equivalent.
+const linkDirectory = (target, file) =>
+  fs.symlinkSync(target, file, process.platform === 'win32' ? 'junction' : 'dir')
+const canCreateSymlinks = () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'symlink-probe-'))
+  try {
+    fs.symlinkSync('target', path.join(base, 'link'))
+    return true
+  } catch (error) {
+    if (error.code === 'EPERM') return false
+    throw error
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+}
 
 test('PM2 diagnostics explain excluded apps without exposing environment secrets', (t) => {
   const f = fixture(t)
@@ -79,19 +94,27 @@ test('PM2 health verification rejects callback success without a live replacemen
 })
 
 test('PM2 health verification waits for the same new online PID to settle', async () => {
+  // Real timers: Windows can wake a 2 ms timer only every ~15 ms, so measure the
+  // settling window itself instead of assuming how many polls fit inside it.
   let reads = 0
+  let changedAt
   await waitForHealthyReplacement(
     async () => {
       reads++
+      if (reads === 2) changedAt = Date.now()
       return [
-        { pm_id: 7, pid: reads < 3 ? 124 : 125, pm2_env: { status: 'online' } },
+        { pm_id: 7, pid: reads < 2 ? 124 : 125, pm2_env: { status: 'online' } },
       ]
     },
     7,
     123,
-    { timeoutMs: 1000, stableMs: 10, pollMs: 2 }
+    { timeoutMs: 2000, stableMs: 80, pollMs: 10 }
   )
-  assert.ok(reads >= 5)
+  assert.ok(reads >= 3)
+  assert.ok(
+    Date.now() - changedAt >= 79,
+    'a replaced PID must restart the whole settling window'
+  )
 })
 const write = (file, text) => {
   fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -498,10 +521,11 @@ for (const failure of ['install', 'build', 'reload', 'state'])
       path.join(f.root, 'config/tools/node_modules/local/index.js'),
       'old-workspace-version'
     )
-    fs.symlinkSync(
-      '../removed',
-      path.join(f.root, 'node_modules/relative-link')
-    )
+    // Preserving a relative link needs a real symlink. Without that privilege (ordinary Windows) the
+    // dependency contents are still exercised, and relative-link preservation must be run on Linux.
+    const relativeLink = canCreateSymlinks()
+    if (relativeLink)
+      fs.symlinkSync('../removed', path.join(f.root, 'node_modules/relative-link'))
     let attempts = 0
     const assertRestored = () => {
       assert.equal(
@@ -518,10 +542,11 @@ for (const failure of ['install', 'build', 'reload', 'state'])
         ),
         'removed-old-version'
       )
-      assert.equal(
-        fs.readlinkSync(path.join(f.root, 'node_modules/relative-link')),
-        '../removed'
-      )
+      if (relativeLink)
+        assert.equal(
+          fs.readlinkSync(path.join(f.root, 'node_modules/relative-link')),
+          '../removed'
+        )
       assert.equal(
         fs.readFileSync(
           path.join(f.root, 'config/tools/node_modules/local/index.js'),
@@ -620,10 +645,13 @@ test('linked dependency directories are rejected before install without touching
   const target = path.join(f.root, 'linked-dependencies')
   write(path.join(target, 'package/index.js'), 'keep-external-dependency')
   fs.rmSync(path.join(f.root, 'node_modules'), { recursive: true })
-  fs.symlinkSync(target, path.join(f.root, 'node_modules'))
+  linkDirectory(target, path.join(f.root, 'node_modules'))
   await assert.rejects(deploy(f.options), /linked dependency directory/)
   assert.deepEqual(f.calls, [])
-  assert.equal(fs.readlinkSync(path.join(f.root, 'node_modules')), target)
+  assert.equal(
+    path.resolve(fs.readlinkSync(path.join(f.root, 'node_modules'))),
+    path.resolve(target)
+  )
   assert.equal(
     fs.readFileSync(path.join(target, 'package/index.js'), 'utf8'),
     'keep-external-dependency'
@@ -676,9 +704,7 @@ test('pokemonArtFolder resolves from the deployed PM2 app environment', (t) => {
   assert.equal(pokemonArtFolder(root, app), path.resolve(answer))
 })
 
-test('server default art folder is the checkout, never a temp folder', () => {
-  const env = { ...process.env, ENV: 'production' }
-  delete env.POKEMON_ART_DIR
+const askedArtFolder = (env) => {
   const asked = spawnSync(
     process.execPath,
     [
@@ -690,8 +716,32 @@ test('server default art folder is the checkout, never a temp folder', () => {
     { cwd: project, env, encoding: 'utf8' }
   )
   assert.equal(asked.status, 0, asked.stderr)
-  const folder = path.resolve(asked.stdout.trim().split('\n').pop())
-  assert.equal(folder, path.join(path.resolve(project), 'pokemon-art'))
+  return path.resolve(asked.stdout.trim().split('\n').pop())
+}
+
+test('server default art folder is the checkout, never a temp folder', () => {
+  // server/.env.production is loaded with override, so it can legitimately replace
+  // a process variable. Development mode does not load that file and exercises the default.
+  const env = { ...process.env, ENV: 'development', MODE: 'development' }
+  delete env.POKEMON_ART_DIR
+  assert.equal(
+    askedArtFolder(env),
+    path.join(path.resolve(project), 'pokemon-art')
+  )
+})
+
+test('production uses the tracked explicit art folder when one is configured', () => {
+  const file = path.join(project, 'server/.env.production')
+  const configured = fs
+    .readFileSync(file, 'utf8')
+    .split(/\r?\n/)
+    .map((line) => line.match(/^\s*POKEMON_ART_DIR\s*=\s*(.+?)\s*$/)?.[1])
+    .find(Boolean)
+    ?.replace(/^(['"])(.*)\1$/, '$2')
+  if (!configured) return
+  const env = { ...process.env, ENV: 'production', MODE: 'production' }
+  delete env.POKEMON_ART_DIR
+  assert.equal(askedArtFolder(env), path.resolve(configured))
 })
 
 test('adoptPokemonArt leaves inbox untouched while an upload lock exists', (t) => {

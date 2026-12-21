@@ -22,12 +22,27 @@ for (const browserEnabled of [true, false])
     { timeout: 15000 },
     async (t) => {
       const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uws-readiness-'))
-      t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+      let child
+      t.after(async () => {
+        // The server's working directory is locked on Windows until it exits.
+        if (child && child.exitCode === null && child.signalCode === null) {
+          const exited = once(child, 'exit')
+          child.kill('SIGKILL')
+          await exited
+        }
+        // Remove only the link to the shared dependencies, never anything it points at.
+        try {
+          const link = path.join(root, 'node_modules')
+          if (fs.lstatSync(link).isSymbolicLink())
+            process.platform === 'win32' ? fs.rmdirSync(link) : fs.unlinkSync(link)
+        } catch {}
+        fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+      })
       write(root, 'package.json', '{"type":"commonjs"}')
       fs.symlinkSync(
         path.join(project, 'node_modules'),
         path.join(root, 'node_modules'),
-        'dir'
+        process.platform === 'win32' ? 'junction' : 'dir'
       )
       const source = fs.readFileSync(
         path.join(project, 'server/src/index.uws.worker.ts'),
@@ -101,11 +116,13 @@ for (const browserEnabled of [true, false])
       await once(probe, 'listening')
       const port = probe.address().port
       await new Promise((resolve) => probe.close(resolve))
-      const child = fork(
+      child = fork(
         path.join(root, 'server/dist/index.uws.worker.js'),
         [],
         {
           cwd: root,
+          // The node:test runner's own process flags are not valid Worker flags; start the server like PM2 does.
+          execArgv: [],
           env: { ...process.env, PORT: String(port) },
           stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
         }
@@ -116,13 +133,6 @@ for (const browserEnabled of [true, false])
       })
       child.stderr.on('data', (chunk) => {
         logs += chunk
-      })
-      t.after(async () => {
-        if (child.exitCode === null) {
-          const exited = once(child, 'exit')
-          child.kill('SIGKILL')
-          await exited
-        }
       })
       await new Promise((resolve, reject) => {
         const timeout = setTimeout(
