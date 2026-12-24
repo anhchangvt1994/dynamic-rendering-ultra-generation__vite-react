@@ -60,6 +60,15 @@ test('a simultaneous player replacement near the cap spends no command turns; tu
   assert.equal(out.stat.turns, out.turns)
 })
 
+test('an explicit simulation horizon preserves unresolved outcomes rather than forcing a result', () => {
+  const out = playSessionEncounter(input({ maxTurns: 1, observe: session => {
+    for (const side of session.state.sides) for (const c of side.team) { c.hp = 100000; c.maxHp = 100000 }
+  } }))
+  assert.equal(out.turns, 1)
+  assert.equal(out.winner, 'timeout')
+  assert.throws(() => playSessionEncounter(input({ maxTurns: 0 })), /maxTurns/)
+})
+
 test('the same input always gives the same battle, with a valid winner and a turn count under the cap', () => {
   const a = playSessionEncounter(input())
   const b = playSessionEncounter(input())

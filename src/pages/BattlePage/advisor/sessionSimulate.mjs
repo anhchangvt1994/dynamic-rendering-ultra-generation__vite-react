@@ -30,7 +30,9 @@ export function playSessionEncounter({
   mapContext,
   cfg = defaultAutoConfig(),
   observe = null,
+  maxTurns = 150,
 }) {
+  if (!Number.isSafeInteger(maxTurns) || maxTurns < 1 || maxTurns > 1000) throw new RangeError('maxTurns must be an integer in [1,1000]')
   const built = buildEncounter({ pick, playerTeam: structuredClone(playerTeam), playerLevel, seed, mapContext })
   if (built.blocked) return { blocked: built.blocked }
   const opening = buildOpening({ built, autoCfg: cfg, autoStart: true })
@@ -43,7 +45,7 @@ export function playSessionEncounter({
 
   // Replacements do not advance the engine turn and must not spend the command-turn allowance.
   // Unlike the legacy simulator, `turns` is the count of completed engine turns, not a phase-loop index.
-  while (session.turn < 150 && !state.over) {
+  while (session.turn < maxTurns && !state.over) {
     stat.turns = session.turn
     if (state.phase === 'replace') {
       const picks = decideAutoReplacement(state, session.pending(), cfg)
