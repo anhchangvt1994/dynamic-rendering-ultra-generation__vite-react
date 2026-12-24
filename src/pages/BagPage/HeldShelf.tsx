@@ -60,7 +60,7 @@ export default function HeldShelf() {
           </li>
         ))}
       </ul>
-      <p>Gán cho Pokémon ở màn hình đội hình (nút "＋ Item" dưới mỗi ô).</p>
+      <p>Gán cho Pokémon ở màn hình đội hình (nút &quot;＋ Item&quot; dưới mỗi ô).</p>
     </Shelf>
   )
 }
