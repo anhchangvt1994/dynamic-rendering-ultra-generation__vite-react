@@ -106,7 +106,9 @@ export const getUrl = (res: HttpResponse, req: HttpRequest) => {
 
   return (
     (PROCESS_ENV.ENABLE_URL_TESTING ? req.getQuery('urlTesting') : '') ||
-    req.getQuery('url') ||
+    // Only a remote crawler is told what to render; anyone else could make the
+    // server fetch an internal address and read it back
+    (ServerConfig.isRemoteCrawler ? req.getQuery('url') : '') ||
     PROCESS_ENV.BASE_URL + pathname
   ).trim()
 } // getUrl
