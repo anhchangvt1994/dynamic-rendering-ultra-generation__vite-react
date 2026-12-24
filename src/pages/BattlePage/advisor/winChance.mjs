@@ -1,0 +1,106 @@
+import { GYMS } from '../../MapPage/data/gyms.mjs'
+import { playSessionEncounter } from './sessionSimulate.mjs'
+
+/**
+ * Pre-battle "Auto wins within 150 turns" estimate for a Gym, exactly the estimator validated by
+ * docs/superpowers/specs/2026-12-21-win-probability-final-protocol.md (v3: AUC .897, calibration gap .047, Brier gain .381):
+ * the mean of 32 whole-battle simulations with the default Auto config, fresh opponent roster and battle seed per draw,
+ * draws and timeouts counted as non-wins. Validated population: teams without held items, Gym encounters.
+ */
+export const WIN_CHANCE = Object.freeze({ draws: 32, maxTurns: 150, deadlineMs: 30000, workers: 2 })
+const OUTCOMES = [0, 1, 'draw', 'timeout']
+
+// FNV-1a: a stable per (team, gym, draw, domain) seed without node:crypto, so the same question gets the same answer.
+function seedOf(parts) {
+  let h = 0x811c9dc5
+  for (const ch of JSON.stringify(parts)) {
+    h ^= ch.charCodeAt(0)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h >>> 0
+}
+
+/** null when the estimate applies, otherwise why not: 'empty' | 'held-item'. */
+export function winChanceEligibility(team) {
+  if (!Array.isArray(team) || !team.length) return 'empty'
+  if (team.some((c) => c?.item)) return 'held-item'
+  return null
+}
+
+export function winChanceJobs({ gymId, team, draws = WIN_CHANCE.draws }) {
+  const gym = GYMS.find((g) => g.id === gymId)
+  if (!gym) throw Error(`Unknown gym ${gymId}`)
+  const playerLevel = Math.round(team.reduce((s, c) => s + c.level, 0) / team.length)
+  const identity = team.map((c) => [c.uid, c.species, c.level])
+  return Array.from({ length: draws }, (_, i) => ({
+    pick: { kind: 'gym', id: gym.id, rosterSeed: seedOf(['win-chance-v1', gym.id, identity, i, 'roster']) },
+    seed: seedOf(['win-chance-v1', gym.id, identity, i, 'battle']),
+    playerTeam: structuredClone(team),
+    playerLevel,
+    mapContext: { gyms: GYMS, npcs: [], zoneKind: 'grass', regionId: gym.region },
+    maxTurns: WIN_CHANCE.maxTurns,
+  }))
+}
+
+/** What the Worker runs: one winner per job. */
+export function runWinChanceJobs(jobs) {
+  return jobs.map((job) => {
+    const out = playSessionEncounter(job)
+    if (out.blocked) throw Error(out.blocked)
+    return out.winner
+  })
+}
+
+export function summarizeWinChance(outcomes) {
+  if (!Array.isArray(outcomes) || !outcomes.length || outcomes.some((x) => !OUTCOMES.includes(x))) throw Error('Invalid simulation outcome')
+  const wins = outcomes.filter((x) => x === 0).length
+  const probability = wins / outcomes.length
+  return { samples: outcomes.length, wins, timeouts: outcomes.filter((x) => x === 'timeout').length, probability, percent: Math.round(probability * 100) }
+}
+
+const failure = (code, message) => Object.assign(Error(message), { code })
+
+/**
+ * Splits the draws over `workers` Workers; resolves with the summary, or rejects with code
+ * 'deadline' | 'worker' | 'aborted'. Every Worker is terminated either way; there is no partial estimate.
+ */
+export function estimateWinChance({ jobs, createWorker, workers = WIN_CHANCE.workers, deadlineMs = WIN_CHANCE.deadlineMs, signal = null }) {
+  return new Promise((resolve, reject) => {
+    const count = Math.max(1, Math.min(workers, jobs.length))
+    const size = Math.ceil(jobs.length / count)
+    const chunks = Array.from({ length: count }, (_, k) => jobs.slice(k * size, (k + 1) * size)).filter((c) => c.length)
+    const pool = []
+    const results = new Array(chunks.length)
+    let left = chunks.length
+    let done = false
+    const finish = (err, value) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      signal?.removeEventListener?.('abort', onAbort)
+      for (const w of pool) { try { w.terminate() } catch { /* already gone */ } }
+      if (err) reject(err)
+      else resolve(value)
+    }
+    const onAbort = () => finish(failure('aborted', 'Estimate cancelled'))
+    const timer = setTimeout(() => finish(failure('deadline', 'Estimate exceeded its time budget')), deadlineMs)
+    if (signal?.aborted) return onAbort()
+    signal?.addEventListener?.('abort', onAbort)
+    chunks.forEach((chunk, k) => {
+      if (done) return
+      let w
+      try { w = createWorker() } catch (e) { return finish(failure('worker', e?.message ?? 'Worker unavailable')) }
+      pool.push(w)
+      w.onerror = (e) => finish(failure('worker', e?.message ?? 'Worker failed'))
+      w.onmessage = (e) => {
+        const outcomes = e?.data?.outcomes
+        if (e?.data?.error || !Array.isArray(outcomes) || outcomes.length !== chunk.length) return finish(failure('worker', e?.data?.error ?? 'Worker answer is incomplete'))
+        results[k] = outcomes
+        if (--left === 0) {
+          try { finish(null, summarizeWinChance(results.flat())) } catch (err) { finish(failure('worker', err.message)) }
+        }
+      }
+      w.postMessage({ jobs: chunk })
+    })
+  })
+}

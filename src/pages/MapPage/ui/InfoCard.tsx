@@ -16,6 +16,7 @@ import { createAutoRemember } from 'pages/BattlePage/auto/remember.mjs'
 import type { AutoTeamMember } from 'pages/BattlePage/ui/AutoSetupModal'
 import { FREE, lockOf } from '../data/unlock.mjs'
 import { getSupabase } from 'app/supabase/client'
+import WinChance from './WinChance'
 
 // Battle data (every move and species, ~700 kB) loads only when the auto-battle
 // setup opens, not with the map.
@@ -219,6 +220,7 @@ export default function InfoCard({ picked, owned, nameOf, npcs, artOf, onClose, 
             <small className="mp-auto-note" role={autoErr ? 'alert' : 'status'} data-err={Boolean(autoErr)}>{autoErr ?? autoMsg ?? 'Lựa chọn Auto & tốc độ được nhớ cho mọi trận sau.'}</small>
           </div>
         )}
+        {picked.kind === 'gym' && canBattle && !lock && <WinChance gymId={picked.id} />}
         {canBattle && (
           <button type="button" className="mp-battle" onClick={challenge} disabled={busy || !!lock} aria-busy={busy} aria-label={lock ? `${d.title} chưa mở khoá` : `${isBeaten ? 'Tái đấu' : 'Thách đấu'} với ${d.title}`}>
             {lock ? 'Chưa mở khoá' : busy ? 'Đang chuẩn bị…' : !isBeaten ? 'Thách đấu' : rematchesLeft > 0 ? 'Tái đấu (25% thưởng)' : 'Luyện tập'}

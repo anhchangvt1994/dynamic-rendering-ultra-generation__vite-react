@@ -384,6 +384,13 @@ export const MapStyle = styled.div`
   .mp-auto-note[data-err='true'] {
     color: #b42318;
   }
+  .mp-card-text .mp-win-chance {
+    flex: 1 0 100%;
+    font-size: 14px;
+    line-height: 1.3;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+  }
   .mp-battle:disabled:not([aria-busy='true']) {
     cursor: not-allowed;
     filter: grayscale(0.8);
