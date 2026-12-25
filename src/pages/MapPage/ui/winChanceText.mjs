@@ -13,7 +13,7 @@ export function winChanceText(state) {
     case 'done':
       return {
         headline: `Auto thắng khoảng ${state.summary.percent}% (trong 150 lượt)`,
-        note: `Ước tính từ ${state.summary.samples} trận mô phỏng với đội hình hiện tại và Auto mặc định; đội hình đối thủ mỗi trận có thể khác. Độ chính xác chưa được kiểm định với IV/EV và chiêu thức riêng của đội bạn.`,
+        note: `Ước tính từ ${state.summary.samples} trận mô phỏng với đội hình hiện tại và Auto mặc định (sai số lấy mẫu: ${state.summary.low}% đến ${state.summary.high}%); đội hình đối thủ mỗi trận có thể khác. Độ chính xác chưa được kiểm định với IV/EV và chiêu thức riêng của đội bạn.`,
         error: false,
       }
     case 'unavailable':

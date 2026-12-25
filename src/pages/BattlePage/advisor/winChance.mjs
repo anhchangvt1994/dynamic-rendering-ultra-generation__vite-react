@@ -8,7 +8,7 @@ import { playSessionEncounter } from './sessionSimulate.mjs'
  * draws and timeouts counted as non-wins. The evaluated teams were synthetic: 4-6 members at level 27-46, no held items,
  * IV 31, full attack and speed EVs, level-up moves. Size, level and items are enforced below; the card's text covers the rest.
  */
-export const WIN_CHANCE = Object.freeze({ draws: 32, maxTurns: 150, deadlineMs: 30000, workers: 2 })
+export const WIN_CHANCE = Object.freeze({ draws: 32, maxTurns: 150, deadlineMs: 30000 })
 const EVALUATED = { minSize: 4, maxSize: 6, minLevel: 27, maxLevel: 46 }
 const OUTCOMES = [0, 1, 'draw', 'timeout']
 
@@ -59,8 +59,19 @@ export function summarizeWinChance(outcomes) {
   if (!Array.isArray(outcomes) || !outcomes.length || outcomes.some((x) => !OUTCOMES.includes(x))) throw Error('Invalid simulation outcome')
   const wins = outcomes.filter((x) => x === 0).length
   const probability = wins / outcomes.length
-  return { samples: outcomes.length, wins, timeouts: outcomes.filter((x) => x === 'timeout').length, probability, percent: Math.round(probability * 100) }
+  const n = outcomes.length
+  // 95% Wilson interval of the win rate over the n draws: the sampling noise of this estimate, not its calibration error.
+  const z = 1.96
+  const centre = (probability + (z * z) / (2 * n)) / (1 + (z * z) / n)
+  const spread = (z * Math.sqrt((probability * (1 - probability)) / n + (z * z) / (4 * n * n))) / (1 + (z * z) / n)
+  const percent = Math.round(probability * 100)
+  const low = Math.min(percent, Math.max(0, Math.round((centre - spread) * 100)))
+  const high = Math.max(percent, Math.min(100, Math.round((centre + spread) * 100)))
+  return { samples: n, wins, timeouts: outcomes.filter((x) => x === 'timeout').length, probability, percent, low, high }
 }
+
+/** Workers for this device: leave one core for the page, never fewer than 2 (the measured topology) or more than 4. */
+export const workerCount = (cores) => Math.min(4, Math.max(2, (Number.isFinite(cores) ? cores : 2) - 1))
 
 const failure = (code, message) => Object.assign(Error(message), { code })
 
@@ -68,7 +79,7 @@ const failure = (code, message) => Object.assign(Error(message), { code })
  * Splits the draws over `workers` Workers; resolves with the summary, or rejects with code
  * 'deadline' | 'worker' | 'aborted'. Every Worker is terminated either way; there is no partial estimate.
  */
-export function estimateWinChance({ jobs, createWorker, workers = WIN_CHANCE.workers, deadlineMs = WIN_CHANCE.deadlineMs, signal = null }) {
+export function estimateWinChance({ jobs, createWorker, workers = workerCount(), deadlineMs = WIN_CHANCE.deadlineMs, signal = null }) {
   return new Promise((resolve, reject) => {
     const count = Math.max(1, Math.min(workers, jobs.length))
     const size = Math.ceil(jobs.length / count)

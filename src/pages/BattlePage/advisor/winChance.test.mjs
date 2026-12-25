@@ -4,7 +4,7 @@ import { GYMS } from '../../MapPage/data/gyms.mjs'
 import { MOVES } from '../data/battle-data.mjs'
 import { makeCombatant } from '../engine/state.mjs'
 import { playSessionEncounter } from './sessionSimulate.mjs'
-import { WIN_CHANCE, winChanceJobs, winChanceEligibility, summarizeWinChance, runWinChanceJobs, estimateWinChance } from './winChance.mjs'
+import { WIN_CHANCE, winChanceJobs, winChanceEligibility, summarizeWinChance, runWinChanceJobs, estimateWinChance, workerCount } from './winChance.mjs'
 
 const member = (uid, species, types, moves, level = 40) =>
   makeCombatant({ uid, side: 0, species, level, types, stats: { hp: 120, atk: 90, def: 80, spa: 90, spd: 80, spe: 85 }, moves: moves.map((id) => MOVES[id]) })
@@ -50,7 +50,7 @@ test('only teams like the evaluated ones are estimated: 4-6 Pokémon at level 27
 
 test('the target is a win within the cap: draws and timeouts are non-wins', () => {
   const s = summarizeWinChance([0, 0, 1, 'draw', 'timeout', 0, 1, 1])
-  assert.deepEqual(s, { samples: 8, wins: 3, timeouts: 1, probability: 3 / 8, percent: 38 })
+  assert.deepEqual({ ...s, low: undefined, high: undefined }, { samples: 8, wins: 3, timeouts: 1, probability: 3 / 8, percent: 38, low: undefined, high: undefined })
   assert.throws(() => summarizeWinChance([]), /outcome/i)
   assert.throws(() => summarizeWinChance([0, 2]), /outcome/i)
 })
@@ -80,7 +80,7 @@ test('the client splits draws across workers and summarizes every outcome', asyn
   assert.equal(made.length, 2)
   assert.deepEqual(made.map((w) => w.posted[0].jobs.length), [16, 16])
   assert.ok(made.every((w) => w.terminated))
-  assert.deepEqual(s, { samples: 32, wins: 8, timeouts: 0, probability: 0.25, percent: 25 })
+  assert.deepEqual({ ...s, low: undefined, high: undefined }, { samples: 32, wins: 8, timeouts: 0, probability: 0.25, percent: 25, low: undefined, high: undefined })
 })
 
 test('the client enforces the deadline and stops the workers instead of showing a partial estimate', async () => {
@@ -127,4 +127,37 @@ test('an aborted estimate stops its workers', async () => {
   ctl.abort()
   await assert.rejects(p, (e) => e.code === 'aborted')
   assert.ok(made.every((w) => w.terminated))
+})
+
+test('the sampling range is a 95% Wilson interval that always contains the estimate and stays within 0-100', () => {
+  const half = summarizeWinChance([...Array(16).fill(0), ...Array(16).fill(1)])
+  assert.equal(half.percent, 50)
+  assert.equal(half.low, 34, 'Wilson 16/32: 0.5 - 0.164')
+  assert.equal(half.high, 66)
+  const none = summarizeWinChance(Array(32).fill(1))
+  assert.equal(none.low, 0)
+  assert.ok(none.high > 0 && none.high < 15, 'zero wins of 32 is still not certain: ' + none.high)
+  const all = summarizeWinChance(Array(32).fill(0))
+  assert.equal(all.high, 100)
+  assert.ok(all.low > 85 && all.low < 100)
+  for (let w = 0; w <= 32; w++) {
+    const r = summarizeWinChance([...Array(w).fill(0), ...Array(32 - w).fill(1)])
+    assert.ok(r.low <= r.percent && r.percent <= r.high, w + ' wins')
+  }
+})
+
+test('more workers never change the answer, only the time', async () => {
+  const jobs = Array.from({ length: 32 }, (_, i) => ({ i }))
+  const run = (workers) => estimateWinChance({ jobs, workers, createWorker: () => fakeWorker((self, msg) => queueMicrotask(() => self.onmessage({ data: { outcomes: msg.jobs.map((j) => (j.i % 3 === 0 ? 0 : 1)) } }))) })
+  const [a, b, c, d] = await Promise.all([1, 2, 3, 4].map(run))
+  assert.deepEqual([b, c, d], [a, a, a])
+})
+
+test('worker count follows the device but stays between 2 and 4', () => {
+  assert.equal(workerCount(undefined), 2)
+  assert.equal(workerCount(1), 2)
+  assert.equal(workerCount(2), 2)
+  assert.equal(workerCount(4), 3)
+  assert.equal(workerCount(8), 4)
+  assert.equal(workerCount(32), 4)
 })

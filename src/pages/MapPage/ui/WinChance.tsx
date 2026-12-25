@@ -5,7 +5,7 @@ import { withDeadline } from './withDeadline.mjs'
 type State =
   | { status: 'idle' }
   | { status: 'running' }
-  | { status: 'done'; summary: { samples: number; wins: number; timeouts: number; probability: number; percent: number } }
+  | { status: 'done'; summary: { samples: number; wins: number; timeouts: number; probability: number; percent: number; low: number; high: number } }
   | { status: 'unavailable'; reason: string }
   | { status: 'failed'; code: string }
 
@@ -18,7 +18,7 @@ async function estimate(gymId: string, signal: AbortSignal): Promise<State> {
   const team = await loadPlayerTeam()
   const reason = wc.winChanceEligibility(team)
   if (reason) return { status: 'unavailable', reason }
-  return { status: 'done', summary: await wc.estimateWinChance({ jobs: wc.winChanceJobs({ gymId, team }), createWorker, signal }) }
+  return { status: 'done', summary: await wc.estimateWinChance({ jobs: wc.winChanceJobs({ gymId, team }), createWorker, workers: wc.workerCount(navigator.hardwareConcurrency), signal }) }
 }
 
 /**
@@ -51,8 +51,8 @@ export default function WinChance({ gymId }: { gymId: string }) {
   const running = state.status === 'running'
   return (
     <div className="mp-auto-row" role="group" aria-label="Ước tính tỷ lệ thắng">
-      <button type="button" className="mp-auto-pill" onClick={run} disabled={running} aria-busy={running}>
-        {running ? 'Đang ước tính…' : state.status === 'done' ? 'Ước tính lại' : 'Ước tính tỷ lệ Auto thắng'}
+      <button type="button" className="mp-auto-pill" onClick={run} disabled={running || state.status === 'done'} aria-busy={running}>
+        {running ? 'Đang ước tính…' : 'Ước tính tỷ lệ Auto thắng'}
       </button>
       {text.headline && <strong className="mp-win-chance">{text.headline}</strong>}
       <small className="mp-auto-note" role={text.error ? 'alert' : 'status'} data-err={text.error}>{text.note ?? ''}</small>
