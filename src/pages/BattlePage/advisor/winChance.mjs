@@ -5,9 +5,11 @@ import { playSessionEncounter } from './sessionSimulate.mjs'
  * Pre-battle "Auto wins within 150 turns" estimate for a Gym, exactly the estimator validated by
  * docs/superpowers/specs/2026-12-21-win-probability-final-protocol.md (v3: AUC .897, calibration gap .047, Brier gain .381):
  * the mean of 32 whole-battle simulations with the default Auto config, fresh opponent roster and battle seed per draw,
- * draws and timeouts counted as non-wins. Validated population: teams without held items, Gym encounters.
+ * draws and timeouts counted as non-wins. The evaluated teams were synthetic: 4-6 members at level 27-46, no held items,
+ * IV 31, full attack and speed EVs, level-up moves. Size, level and items are enforced below; the card's text covers the rest.
  */
 export const WIN_CHANCE = Object.freeze({ draws: 32, maxTurns: 150, deadlineMs: 30000, workers: 2 })
+const EVALUATED = { minSize: 4, maxSize: 6, minLevel: 27, maxLevel: 46 }
 const OUTCOMES = [0, 1, 'draw', 'timeout']
 
 // FNV-1a: a stable per (team, gym, draw, domain) seed without node:crypto, so the same question gets the same answer.
@@ -20,10 +22,12 @@ function seedOf(parts) {
   return h >>> 0
 }
 
-/** null when the estimate applies, otherwise why not: 'empty' | 'held-item'. */
+/** null when the estimate applies, otherwise why not: 'empty' | 'held-item' | 'team-size' | 'level'. */
 export function winChanceEligibility(team) {
   if (!Array.isArray(team) || !team.length) return 'empty'
   if (team.some((c) => c?.item)) return 'held-item'
+  if (team.length < EVALUATED.minSize || team.length > EVALUATED.maxSize) return 'team-size'
+  if (team.some((c) => !(c.level >= EVALUATED.minLevel && c.level <= EVALUATED.maxLevel))) return 'level'
   return null
 }
 

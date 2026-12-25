@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { winChanceText } from './winChanceText.mjs'
+import { withDeadline } from './withDeadline.mjs'
 
 type State =
   | { status: 'idle' }
@@ -8,11 +9,21 @@ type State =
   | { status: 'unavailable'; reason: string }
   | { status: 'failed'; code: string }
 
+const DEADLINE_MS = 30_000
+
 const createWorker = () => new Worker(new URL('../../BattlePage/advisor/winChance.worker.ts', import.meta.url), { type: 'module' })
+
+async function estimate(gymId: string, signal: AbortSignal): Promise<State> {
+  const [{ loadPlayerTeam }, wc] = await Promise.all([import('pages/BattlePage/loadTeam.mjs'), import('pages/BattlePage/advisor/winChance.mjs')])
+  const team = await loadPlayerTeam()
+  const reason = wc.winChanceEligibility(team)
+  if (reason) return { status: 'unavailable', reason }
+  return { status: 'done', summary: await wc.estimateWinChance({ jobs: wc.winChanceJobs({ gymId, team }), createWorker, signal }) }
+}
 
 /**
  * Explicit, on-request estimate on a Gym card: the battle code and the player's team load only when pressed,
- * the draws run in Workers, and anything slower than 30 seconds is stopped without a number.
+ * the draws run in Workers, and a press that takes over 30 seconds, loading included, is stopped without a number.
  */
 export default function WinChance({ gymId }: { gymId: string }) {
   const [state, setState] = useState<State>({ status: 'idle' })
@@ -28,15 +39,12 @@ export default function WinChance({ gymId }: { gymId: string }) {
     ctl.current = mine
     setState({ status: 'running' })
     try {
-      const [{ loadPlayerTeam }, wc] = await Promise.all([import('pages/BattlePage/loadTeam.mjs'), import('pages/BattlePage/advisor/winChance.mjs')])
-      const team = await loadPlayerTeam()
-      if (mine.signal.aborted) return
-      const reason = wc.winChanceEligibility(team)
-      if (reason) return setState({ status: 'unavailable', reason })
-      const summary = await wc.estimateWinChance({ jobs: wc.winChanceJobs({ gymId, team }), createWorker, signal: mine.signal })
-      if (!mine.signal.aborted) setState({ status: 'done', summary })
+      const result = await withDeadline(estimate(gymId, mine.signal), DEADLINE_MS)
+      if (!mine.signal.aborted) setState(result)
     } catch (e: any) {
-      if (!mine.signal.aborted) setState({ status: 'failed', code: e?.code ?? 'error' })
+      if (mine.signal.aborted) return
+      setState({ status: 'failed', code: e?.code ?? 'error' })
+      mine.abort() // stops Workers still running after the deadline
     }
   }
   const text = winChanceText(state)

@@ -25,10 +25,12 @@ Status: Gate A PASSED on the owner-requested rerun of protocol v3 (2026-12-23), 
 
 ## Integration
 
-- `src/pages/BattlePage/advisor/winChance.mjs`: the registered estimator. It runs 32 draws with the 150-turn cap and the default Auto config, using deterministic per (team, Gym, draw) roster and battle seeds. Draws and timeouts count as non-wins. The module also holds the eligibility check (non-empty team, no held items) and the Worker client (2 Workers, 30 s deadline, abort, no partial result).
+- `src/pages/BattlePage/advisor/winChance.mjs`: the registered estimator. It runs 32 draws with the 150-turn cap and the default Auto config, using deterministic per (team, Gym, draw) roster and battle seeds. Draws and timeouts count as non-wins. The module also holds the eligibility check (4-6 Pokémon, every level 27-46, no held items) and the Worker client (2 Workers, 30 s deadline, abort, no partial result).
 - `winChance.worker.ts`: the Worker entry. `src/pages/MapPage/ui/WinChance.tsx` and `winChanceText.mjs`: an on-request button on unlocked Gym cards, which shows "Auto thắng khoảng N% (trong 150 lượt)" and the basis of the estimate.
 - Scope decisions:
-  - Teams with held items get a "chưa ước tính" message, because they are outside the validated population.
+  - Only teams within the evaluated size (4-6), levels (27-46) and no held items get a number; others get a message saying why. An independent QC review on 2026-12-24 found that the first version checked held items only, which the protocol does not allow.
+  - The evaluated teams also had IV 31, full attack and speed EVs and level-up moves. Real teams differ, so the card says accuracy is not verified for the player's own IV/EV and moves.
+  - The 30-second limit covers the whole press, team loading included. Before the same review a stalled load left the button stuck.
   - All Gyms are shown, not only the evaluated half. The evaluated half was a systematic every-other sample of the catalogue.
   - The estimate is shown before the ticket, so it matches the validated quantity, which is averaged over opponent rosters.
 - Removed the unused `probabilityBounds` helper. It treated timeouts as unknown, which conflicts with the registered event.

@@ -34,12 +34,18 @@ test('the registered estimator: 32 Auto draws per gym, 150-turn cap, independent
   assert.throws(() => winChanceJobs({ gymId: 'nowhere', team: t }), /gym/i)
 })
 
-test('only the validated population is estimated: a non-empty team without held items', () => {
+test('only teams like the evaluated ones are estimated: 4-6 Pokémon at level 27-46 without held items', () => {
+  const at = (...levels) => levels.map((level, i) => ({ uid: `p${i}`, species: 25, level, item: null }))
   assert.equal(winChanceEligibility([]), 'empty')
   assert.equal(winChanceEligibility(null), 'empty')
-  const held = team(); held[1].item = 'leftovers'
+  assert.equal(winChanceEligibility(at(1)), 'team-size')
+  assert.equal(winChanceEligibility(at(40, 40, 40)), 'team-size')
+  assert.equal(winChanceEligibility(at(27, 30, 40, 46)), null)
+  assert.equal(winChanceEligibility(at(27, 30, 40, 46, 46, 27)), null)
+  assert.equal(winChanceEligibility(at(26, 40, 40, 40)), 'level')
+  assert.equal(winChanceEligibility(at(40, 40, 40, 47)), 'level')
+  const held = at(40, 40, 40, 40); held[1].item = 'leftovers'
   assert.equal(winChanceEligibility(held), 'held-item')
-  assert.equal(winChanceEligibility(team()), null)
 })
 
 test('the target is a win within the cap: draws and timeouts are non-wins', () => {
