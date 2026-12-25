@@ -286,11 +286,12 @@ export const defineServerConfig = (options: IServerConfigOptional) => {
       ? serverConfig.crawler
       : PROCESS_ENV.CRAWLER || serverConfig.crawler
 
-  serverConfig.crawlerSecretKey = serverConfig.isRemoteCrawler
-    ? ''
-    : ENV_MODE === 'development'
+  // The main server sends this key and the remote crawler requires it, so both
+  // sides have to keep it
+  serverConfig.crawlerSecretKey =
+    ENV_MODE === 'development'
       ? serverConfig.crawlerSecretKey
-      : PROCESS_ENV.CRAWLER_SECRET_KEY || undefined
+      : PROCESS_ENV.CRAWLER_SECRET_KEY || serverConfig.crawlerSecretKey
 
   return serverConfig as IServerConfig
 }
