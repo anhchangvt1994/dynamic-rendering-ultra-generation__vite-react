@@ -211,6 +211,39 @@ export const buildStyle = css`
       grid-template-columns: 1fr 1fr;
     }
   }
+  .bp-suggest {
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: 13px;
+  }
+  .bp-suggest p,
+  .bp-suggest ul {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .bp-suggest p {
+    display: block;
+  }
+  .bp-suggest p[data-err] {
+    color: #ff6b6b;
+  }
+  .bp-suggest small {
+    opacity: 0.8;
+  }
+  .bp-suggest .rm-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .bp-suggest-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
   .bp-slot,
   .bp-move {
     --tc: var(--track);

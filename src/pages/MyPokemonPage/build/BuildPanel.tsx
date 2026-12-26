@@ -4,6 +4,7 @@ import { useBagStore } from 'pages/BagPage/bagStore'
 import type { Individual } from 'pages/BagPage/individuals/client'
 import { ITEMS } from 'pages/QuizPage/items.mjs'
 import MovePicker from './MovePicker'
+import MoveSuggest from './MoveSuggest'
 import {
   abilityLabel,
   buildDiff,
@@ -36,7 +37,7 @@ export default function BuildPanel({ item, affection, api }: Props) {
     status,
     error,
     retry,
-    busy,
+    busy: sending,
     actionError,
     setMove,
     applyItem,
@@ -45,6 +46,8 @@ export default function BuildPanel({ item, affection, api }: Props) {
   } = api
 
   const { bag } = useBagStore()
+  const [savingMoves, setSavingMoves] = useState(false)
+  const busy = sending || savingMoves
   const learnset = useLearnset(build?.species ?? null, status === 'ready')
   const [slot, setSlot] = useState<number | null>(null)
   const [choosing, setChoosing] = useState(false)
@@ -284,6 +287,14 @@ export default function BuildPanel({ item, affection, api }: Props) {
             )
           })}
         </ul>
+        <MoveSuggest
+          key={`${item.id}:${build.species}`}
+          item={item}
+          moves={build.moves}
+          disabled={busy}
+          onSaving={setSavingMoves}
+          onSettled={retry}
+        />
 
         <h3 className="bp-h">
           Thuốc bổ (tăng EV) <small>+{VITAMIN_EV} EV mỗi viên</small>

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { applyMoveChanges, inverseChanges } from './moveApply.mjs'
+import { applyMoveChanges, inverseChanges, undoChanges } from './moveApply.mjs'
 
 /** An account that behaves like pokemon_set_move: one move per call, no duplicate inside a Pokémon. */
 function account(builds, failOn = () => false) {
@@ -76,4 +76,42 @@ test('a cancelled request writes nothing', async () => {
   const ctl = new AbortController(); ctl.abort()
   await assert.rejects(applyMoveChanges(acc, members(), { signal: ctl.signal }), (e) => e.code === 'aborted')
   assert.deepEqual(acc.log, [])
+})
+
+test('undo puts back what can be learned now, empty slots too, and names what cannot', async () => {
+  const acc = account(start())
+  await applyMoveChanges(acc, members())
+  const rows = (...list) => list.map(([move, reason]) => ({ move, reason }))
+  const { back, kept } = undoChanges(members(), new Map([['a', rows(['tackle', 'Cần cấp 40'])], ['c', rows(['leer', null])]]))
+  assert.deepEqual(kept, [{ uid: 'a', move: 'tackle', reason: 'Cần cấp 40' }])
+  await applyMoveChanges(acc, back)
+  assert.deepEqual(acc.db, { a: ['surf', 'bite', null, null], b: start().b, c: start().c })
+  assert.deepEqual(undoChanges(members(), new Map()).kept.map((k) => k.reason), ['Loài này không học được', 'Loài này không học được'])
+})
+
+test('a move that could not be learned back is replaced last, so an earlier failure never costs it', async () => {
+  const acc = account({ a: ['bubble', 'growl', null, null], c: ['leer', null, null, null] })
+  const list = [
+    { uid: 'a', before: ['bubble', 'growl', null, null], after: ['surf', 'bite', null, null], changes: [{ slot: 0, from: 'bubble', to: 'surf', lost: 'Cần cấp 40' }, { slot: 1, from: 'growl', to: 'bite', lost: null }] },
+    { uid: 'c', before: ['leer', null, null, null], after: ['pound', null, null, null], changes: [{ slot: 0, from: 'leer', to: 'pound', lost: null }] },
+  ]
+  await applyMoveChanges(acc, list)
+  assert.deepEqual(acc.log.map((x) => x[2]), ['bite', 'pound', 'surf'])
+})
+
+test('undo still works when evolving dropped one of the new moves, but not over a move picked by hand', async () => {
+  const rows = new Map([['a', [{ move: 'tackle', reason: null }]], ['c', [{ move: 'leer', reason: null }]]])
+  const dropped = account({ ...start(), a: [null, 'bite', 'ice-beam', null], c: ['growl', 'psychic', null, null] })
+  await applyMoveChanges(dropped, undoChanges(members(), rows, new Map(Object.entries(dropped.db))).back)
+  assert.deepEqual(dropped.db, start())
+  const picked = account({ ...start(), a: ['cut', 'bite', 'ice-beam', null], c: ['growl', 'psychic', null, null] })
+  await assert.rejects(applyMoveChanges(picked, undoChanges(members(), rows, new Map(Object.entries(picked.db))).back), (e) => e.code === 'stale')
+})
+
+test('a failed undo leaves a slot emptied by evolving empty again, not half undone', async () => {
+  const rows = new Map([['a', [{ move: 'tackle', reason: null }]], ['c', [{ move: 'leer', reason: null }]]])
+  const now = { ...start(), a: [null, 'bite', 'ice-beam', null], c: ['growl', 'psychic', null, null] }
+  const acc = account(now, (uid, slot, move) => move === 'leer' || move === 'surf') // surf can no longer be learned
+  await assert.rejects(applyMoveChanges(acc, undoChanges(members(), rows, new Map(Object.entries(now))).back), (e) => e.code === 'reverted')
+  assert.deepEqual(acc.db, now)
 })

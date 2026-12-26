@@ -132,15 +132,24 @@ test('what a teammate already covers changes what the next one brings', () => {
   assert.ok(differs > 0, 'the teammate was never taken into account')
 })
 
-test('nothing to improve gives no variant; inputs are not mutated and the answer is stable', () => {
+test('nothing to improve gives the current set back once, unchanged; inputs are not mutated and the answer is stable', () => {
   const team = [mon('w', 9, ['water'], ['surf', 'ice-beam', 'earthquake', 'hydro-pump'])]
   const same = { w: open('surf', 'ice-beam', 'earthquake', 'hydro-pump', 'tail-whip', 'splash') }
-  assert.deepEqual(ask(team, same, { w: { primary: 'ranged', secondary: null } }), [])
+  const kept = ask(team, same, { w: { primary: 'ranged', secondary: null } })
+  assert.equal(kept.length, 1)
+  assert.deepEqual(kept[0].members.map((m) => m.changes), [[]])
   const before = structuredClone(team)
   const options = { w: open('surf', 'ice-beam', 'earthquake', 'hydro-pump', 'recover') }
   const roles = { w: { primary: 'tank', secondary: null } }
   assert.deepEqual(ask(team, options, roles), ask(team, options, roles))
   assert.deepEqual(team, before)
+})
+
+test('a change says when the move it replaces could not be learned back now', () => {
+  const m = mon('w', 9, ['water'], ['bubble', 'growl', 'leer', null])
+  const list = ask([m], { w: [locked('bubble', 'Cần cấp 60'), ...open('growl', 'surf', 'ice-beam', 'earthquake', 'crunch')] })
+  const lost = Object.fromEntries(variant(list, 'attack').members[0].changes.map((c) => [c.from, c.lost]))
+  assert.deepEqual(lost, { bubble: 'Cần cấp 60', growl: null, leer: 'Loài này không học được', null: null })
 })
 
 test('slots come from the saved build, padded to four; a team without one uses the battle moves', () => {
@@ -157,4 +166,26 @@ test('better or worse needs clear paired evidence; draws and timeouts are non-wi
   assert.deepEqual(pairedVerdict(wins(9), wins(9)), { gain: 0, loss: 0, verdict: 'unclear' })
   assert.equal(pairedVerdict(['draw', 'timeout'], [1, 'draw']).gain, 0)
   assert.throws(() => pairedVerdict([0], [0, 1]), /length/i)
+})
+
+const general = (m, rows, roles) => proposeMovesets({ team: [m], gymId: null, options: new Map([[m.uid, rows]]), roles })
+
+test('without a Gym the set is judged against every Gym, so one with broad coverage wins over a repeat of its own type', () => {
+  const m = mon('w', 9, ['water'], ['tackle', 'water-gun', 'growl', 'withdraw'])
+  const slots = after(general(m, open('tackle', 'water-gun', 'growl', 'withdraw', 'surf', 'ice-beam', 'earthquake', 'crunch', 'aqua-tail', 'waterfall')), 'attack', 'w')
+  assert.deepEqual([...slots].sort(), ['crunch', 'earthquake', 'ice-beam', 'surf'])
+})
+
+test('without a Gym a Pokémon is still expected to fight in a team: redirecting counts for a saved tank', () => {
+  const m = mon('t', 36, ['fairy'], ['pound', 'growl', 'sing', 'moonblast'])
+  const rows = open('pound', 'growl', 'sing', 'moonblast', 'follow-me')
+  assert.ok(after(general(m, rows, { t: { primary: 'tank', secondary: null } }), 'role', 't').includes('follow-me'))
+})
+
+test('without a Gym an already good set is still returned, unchanged, to name the locked move', () => {
+  const m = mon('w', 9, ['water'], ['tackle', 'water-gun', 'bite', 'icy-wind'])
+  const list = general(m, [...open('tackle', 'water-gun', 'bite', 'icy-wind'), locked('earthquake', 'Cần TM Earthquake')])
+  assert.equal(list.length, 1)
+  assert.deepEqual(list[0].members[0].changes, [])
+  assert.deepEqual(list[0].members[0].locked, { move: 'earthquake', reason: 'Cần TM Earthquake' })
 })

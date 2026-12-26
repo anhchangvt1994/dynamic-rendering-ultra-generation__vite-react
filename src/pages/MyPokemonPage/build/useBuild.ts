@@ -51,8 +51,15 @@ export function useBuild(individualId: string | null, version = 0) {
     [mode]
   )
 
+  // a re-read asked for while an action is on its way: it waits, or it would drop the action's answer
+  const reread = useRef(false)
+
   const load = useCallback(() => {
     if (!individualId || mode !== 'server') return
+    if (inFlight.current) {
+      reread.current = true
+      return
+    }
     const mine = epoch.current.next()
     deps()
       .then((d) => fetchBuild(d, individualId))
@@ -63,7 +70,12 @@ export function useBuild(individualId: string | null, version = 0) {
         },
         (error: Error) => {
           if (epoch.current.isCurrent(mine))
-            setLoaded({ key, build: null, error: error.message })
+            // a build already on screen stays, with a word that it may be old
+            setLoaded((old) => ({
+              key,
+              build: old.key === key ? old.build : null,
+              error: error.message,
+            }))
         }
       )
     // key carries mode, account and individual
@@ -84,6 +96,16 @@ export function useBuild(individualId: string | null, version = 0) {
   useEffect(() => {
     load()
   }, [load, version, rev])
+
+  const latestLoad = useRef(load)
+  latestLoad.current = load
+  const settle = useCallback(() => {
+    inFlight.current = false
+    setBusy(false)
+    if (!reread.current) return
+    reread.current = false
+    latestLoad.current()
+  }, [])
 
   const run = useCallback(
     async (
@@ -111,11 +133,10 @@ export function useBuild(individualId: string | null, version = 0) {
           setActionError(error?.message ?? BUILD_ERRORS.network)
         return null
       } finally {
-        inFlight.current = false
-        setBusy(false)
+        settle()
       }
     },
-    [deps, individualId, key]
+    [deps, individualId, key, settle]
   )
 
   const setMove = useCallback(
@@ -172,10 +193,9 @@ export function useBuild(individualId: string | null, version = 0) {
         setActionError(error?.message ?? BUILD_ERRORS.network)
       return null
     } finally {
-      inFlight.current = false
-      setBusy(false)
+      settle()
     }
-  }, [deps, individualId, key])
+  }, [deps, individualId, key, settle])
 
   const mine = loaded.key === key
   const status: BuildStatus =
@@ -194,7 +214,8 @@ export function useBuild(individualId: string | null, version = 0) {
     error: mine ? loaded.error : null,
     retry: load,
     busy,
-    actionError,
+    // a failed re-read shows here too, until one succeeds
+    actionError: actionError ?? (mine && loaded.build ? loaded.error : null),
     setMove,
     applyItem,
     awaken,

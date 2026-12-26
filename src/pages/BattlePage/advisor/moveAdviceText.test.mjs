@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { compareText, deadlineText, reasonText, roleText } from './moveAdviceText.mjs'
+import { compareText, deadlineText, errorText, fitsMoves, reasonText, roleText, undoText } from './moveAdviceText.mjs'
 
 test('a new move says why it was picked, in plain words', () => {
   assert.equal(reasonText({ superEffective: 67, stab: true, reach: false }), 'khắc hệ 67% đối thủ hay gặp, cùng hệ với Pokémon')
@@ -34,4 +34,25 @@ test('a timeout names what is missing: only a comparison leaves advice on screen
   assert.match(deadlineText('sim'), /chưa có so sánh.*Gợi ý bên dưới vẫn dùng được/)
   assert.match(deadlineText('load'), /chưa có gợi ý/)
   assert.doesNotMatch(deadlineText('load'), /bên dưới/)
+})
+
+test('advice stays on screen for the set it was made for and the set it saved, not for one picked elsewhere', () => {
+  const member = { before: ['tackle', 'growl', null, null], after: ['surf', 'growl', 'bite', null] }
+  assert.equal(fitsMoves(member, ['tackle', 'growl']), true)
+  assert.equal(fitsMoves(member, ['surf', 'growl', 'bite', null]), true)
+  assert.equal(fitsMoves(member, ['tackle', 'growl', 'bite', null]), false)
+})
+
+test('undo names each move that did not come back and why', () => {
+  assert.equal(undoText([], 2), 'Đã trả lại bộ chiêu cũ.')
+  const kept = [{ name: 'Raichu', move: 'Bubble', reason: 'Cần cấp 40' }]
+  assert.equal(undoText(kept, 2), 'Đã trả lại các chiêu lấy lại được. Chưa lấy lại được: Bubble của Raichu (Cần cấp 40).')
+  assert.equal(undoText(kept, 0), 'Chưa lấy lại được: Bubble của Raichu (Cần cấp 40).')
+})
+
+test('an error names the Pokémon left half changed; a page that failed to load is not shown in English', () => {
+  assert.equal(errorText({ code: 'partial', message: 'Mất kết nối. Một số Pokémon mới đổi được một phần chiêu.', uids: ['a', 'b'] }, 'save', (u) => ({ a: 'Raichu', b: 'Mew' })[u]), 'Mất kết nối. Một số Pokémon mới đổi được một phần chiêu: Raichu, Mew.')
+  assert.equal(errorText(TypeError('Failed to fetch dynamically imported module'), 'load'), 'Chưa làm được, hãy thử lại.')
+  assert.match(errorText({ code: 'deadline', message: 'Took too long' }, 'load'), /30 giây/)
+  assert.equal(errorText(Error('Đội hình đang trống.'), 'load'), 'Đội hình đang trống.')
 })

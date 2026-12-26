@@ -4,8 +4,10 @@ import { ROLE_META, rolesForMember } from '../auto/roles.mjs'
 import { isHealSelf, isProtectMove, isSetupMove, REDIRECT_IDS, SCREEN_IDS, TEAM_HEAL_IDS } from '../engine/auto.mjs'
 import { spatialFactors } from '../engine/grid.mjs'
 import { AVOID_MOVES } from '../engine/npcTeams.mjs'
+import { GYMS } from '../../MapPage/data/gyms.mjs'
 import { usableMoves } from '../engine/teamAdapter.mjs'
 import { hitFraction } from './features.mjs'
+import { learnBackReason } from './moveApply.mjs'
 import { winChanceJobs } from './winChance.mjs'
 
 /** Opponent line-ups looked at when choosing moves, paired battles per moveset, and the seed domain of that comparison. */
@@ -21,7 +23,7 @@ const CARRIED_FACTOR = 0.6
 // the engine's own special rules beyond that list: half of max HP per use, or a failure unless the user was hit first
 const COSTLY = new Set(['raging-fury', 'steel-beam', 'mind-blown', 'shell-trap', 'metal-burst', 'comeuppance', 'bide', 'endeavor'])
 const avoided = (id) => AVOID_MOVES.has(id) || COSTLY.has(id)
-const KEEP = 0.03 // a new move must add this much more of a foe's HP than the one it replaces
+const KEEP = 0.12 // a move already carried counts for this much more of its own damage: near ties change nothing, a weak move still goes
 const UNKNOWN_POWER = 60 // damage that depends on the battle (Gyro Ball, Low Kick…)
 const NO_STATUS_ITEMS = new Set(['choiceband', 'choicespecs', 'choicescarf', 'assaultvest'])
 
@@ -38,9 +40,10 @@ export const moveSlots = (c) => {
 
 const withMoves = (c, slots) => ({ ...structuredClone(c), moves: usableMoves(slots), build: { ...structuredClone(c.build ?? {}), moves: slots } })
 
-/** Every opponent of a few line-ups this Gym can send, each with the column its role stands in. */
+/** Every opponent of a few line-ups this Gym can send (no Gym: one line-up of each), with the column its role stands in. */
 function sampleFoes(team, gymId) {
-  return winChanceJobs({ gymId, team, draws: MOVE_ADVICE.rosters, domain: 'moveset-shortlist', comparison: true }).flatMap((job) => {
+  const from = (id, draws) => winChanceJobs({ gymId: id, team, draws, domain: 'moveset-shortlist', comparison: true })
+  return (gymId ? from(gymId, MOVE_ADVICE.rosters) : GYMS.flatMap((g) => from(g.id, 1))).flatMap((job) => {
     const built = buildEncounter(job)
     if (built.blocked) throw Error(built.blocked)
     return built.sides[1].team.map((c) => ({ c, col: ROLE_META[built.enemyRoles?.[c.uid]?.primary]?.col ?? 1 }))
@@ -96,7 +99,7 @@ function pickAttacks(rows, count, weights) {
   const left = [...rows]
   while (chosen.length < count && left.length) {
     const types = new Set(chosen.map((r) => r.m.type))
-    const gain = (r) => r.hits.reduce((s, h, i) => s + weights[i] * (Math.max(0, h.frac - best[i]) + (types.has(r.m.type) ? 0 : 0.15 * h.frac + r.keep)), 0)
+    const gain = (r) => r.hits.reduce((s, h, i) => s + weights[i] * (Math.max(0, h.frac - best[i]) + (types.has(r.m.type) ? 0 : (0.15 + r.keep) * h.frac)), 0)
     left.sort((a, b) => gain(b) - gain(a) || (a.id < b.id ? -1 : 1))
     const next = left.shift()
     if (gain(next) <= 0) break
@@ -122,7 +125,7 @@ function chooseFor({ c, rows, foes, weights, role, kind, allies }) {
   let status = null
   if (kind === 'role' && !NO_STATUS_ITEMS.has(c.item)) {
     const ranked = open.filter((m) => m.cls === 'status')
-      .map((m) => ({ m, v: statusValue(m, role, c, allies) * (before.includes(m.id) ? 1 + KEEP : 1) }))
+      .map((m) => ({ m, v: statusValue(m, role, c, allies) * (before.includes(m.id) ? 1.03 : 1) }))
       .sort((a, b) => b.v - a.v || (a.m.id < b.m.id ? -1 : 1))
     if (ranked[0]?.v >= STATUS_WORTH) status = ranked[0].m
   }
@@ -149,6 +152,8 @@ function chooseFor({ c, rows, foes, weights, role, kind, allies }) {
  * Up to two alternative movesets for the whole team against one Gym: `attack` (four attacks) and `role` (one status move that
  * suits the role). `options`: Map(uid -> picker rows { move, reason }), reason null = can be set now. `roles`: saved roles.
  * Heuristic order only: no win rate is implied. A variant equal to the current moves, or to the other variant, is left out.
+ * When nothing is better the current set comes back alone, without changes, for the locked moves it names.
+ * `gymId` null = general advice for the one Pokémon in `team`, wherever it fights.
  */
 export function proposeMovesets({ team, gymId, options, roles = null }) {
   const foes = sampleFoes(team, gymId)
@@ -159,7 +164,7 @@ export function proposeMovesets({ team, gymId, options, roles = null }) {
     const covered = foes.map(() => 0)
     const members = team.map((c) => {
       const weights = covered.map((x) => 1 / (0.35 + x))
-      const ask = (role, as = kind) => chooseFor({ c, rows: options.get(c.uid) ?? [], foes, weights, role, kind: as, allies: team.length > 1 })
+      const ask = (role, as = kind) => chooseFor({ c, rows: options.get(c.uid) ?? [], foes, weights, role, kind: as, allies: !gymId || team.length > 1 })
       const roleWith = (slots) => rolesForMember(saved, c.uid, { ...c, moves: usableMoves(slots) }).primary
       const roleBefore = rolesForMember(saved, c.uid, c).primary
       // without a saved role the new moves can change where it stands: choose again from there until both agree
@@ -171,12 +176,13 @@ export function proposeMovesets({ team, gymId, options, roles = null }) {
       picked.best.forEach((x, i) => { covered[i] = Math.max(covered[i], x) })
       const roleAfter = roleWith(picked.after)
       const changes = picked.after.flatMap((to, slot) => (to === picked.before[slot] ? [] : [{
-        slot, from: picked.before[slot], to, why: reasonFor(picked, to, c, roleAfter),
+        slot, from: picked.before[slot], to, why: reasonFor(picked, to, c, roleAfter), lost: learnBackReason(options.get(c.uid), picked.before[slot]),
       }]))
       return { uid: c.uid, before: picked.before, after: picked.after, changes, locked: picked.locked, roleBefore, roleAfter }
     })
     const id = JSON.stringify(members.map((m) => m.after))
-    if (seen.has(id)) continue
+    const nothingYet = kind === 'role' && !variants.length
+    if (seen.has(id) && !nothingYet) continue
     seen.add(id)
     variants.push({ kind, members, team: team.map((c, i) => withMoves(c, members[i].after)) })
   }

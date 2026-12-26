@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAccount } from 'app/supabase/account'
 import { winChanceText } from './winChanceText.mjs'
-import { withDeadline } from './withDeadline.mjs'
+import { withDeadline } from 'pages/BattlePage/advisor/withDeadline.mjs'
 import { useSpeciesNames } from 'pages/MiniGamePage/useSpeciesNames'
 import MoveAdvice from './MoveAdvice'
 
