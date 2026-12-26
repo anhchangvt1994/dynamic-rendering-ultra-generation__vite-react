@@ -19,13 +19,14 @@ export function speciesPool({ types = [], level, exclude = [], prefer = [] }) {
 }
 
 // moves whose real effect depends on conditions the engine data does not carry
-const AVOID = new Set(['dream-eater', 'fake-out', 'first-impression', 'last-resort', 'focus-punch', 'belch', 'steel-roller', 'poltergeist', 'snore', 'spit-up', 'upper-hand', 'synchronoise', 'sucker-punch', 'thunderclap', 'counter', 'mirror-coat', 'explosion', 'self-destruct', 'misty-explosion', 'memento', 'final-gambit', 'rollout', 'ice-ball', 'fling', 'natural-gift', 'future-sight', 'doom-desire', 'uproar', 'outrage', 'thrash', 'petal-dance'])
+/** Moves whose printed power misleads: first turn only, faints the user, locks it in, or needs a condition. */
+export const AVOID_MOVES = new Set(['dream-eater', 'fake-out', 'first-impression', 'last-resort', 'focus-punch', 'belch', 'steel-roller', 'poltergeist', 'snore', 'spit-up', 'upper-hand', 'synchronoise', 'sucker-punch', 'thunderclap', 'counter', 'mirror-coat', 'explosion', 'self-destruct', 'misty-explosion', 'memento', 'final-gambit', 'rollout', 'ice-ball', 'fling', 'natural-gift', 'future-sight', 'doom-desire', 'uproar', 'outrage', 'thrash', 'petal-dance'])
 let damaging = null
 const byType = () => {
   if (damaging) return damaging
   damaging = {}
   for (const m of Object.values(MOVES)) {
-    if (m.unsupported || AVOID.has(m.id) || m.cls === 'status' || !m.power || m.ohko || m.fixed != null || m.flags.includes('charge') || m.flags.includes('recharge')) continue
+    if (m.unsupported || AVOID_MOVES.has(m.id) || m.cls === 'status' || !m.power || m.ohko || m.fixed != null || m.flags.includes('charge') || m.flags.includes('recharge')) continue
     if (m.acc !== true && m.acc < 75) continue
     ;(damaging[m.type] ??= []).push(m)
   }
@@ -49,7 +50,7 @@ const ROLE_UTILITY = {
 export function pickMoves(types, level, stats, rng, species = null, role = null) {
   const cap = 40 + level * 1.1
   const cls = stats.atk >= stats.spa ? 'physical' : 'special'
-  const canonical = species ? learnsetFor(species).filter((id) => MOVES[id] && !MOVES[id].unsupported && !AVOID.has(id)) : null
+  const canonical = species ? learnsetFor(species).filter((id) => MOVES[id] && !MOVES[id].unsupported && !AVOID_MOVES.has(id)) : null
   const canSet = canonical?.length ? new Set(canonical) : null
 
   const poolFor = (type, exclude) => {

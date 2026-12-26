@@ -40,3 +40,33 @@ test('an empty active team can search owned Pokémon and failures never yield a 
  assert.ok(teams.length>0);assert.ok(teams.every(t=>t.length===1))
  await assert.rejects(searchTeams({teams,gymId,estimate:async()=>{throw Error('deadline')}}),/deadline/)
 })
+
+test('saved roles of the team reach every simulated battle, like the real one', async () => {
+  const roles = { a: { primary: 'tank', secondary: null }, stranger: { primary: 'support', secondary: null } }
+  const plain = winChanceJobs({ gymId, team: [mon('a')] })
+  const saved = winChanceJobs({ gymId, team: [mon('a')], roles })
+  assert.equal('cfg' in plain[0], false, 'no saved role: the engine keeps suggesting')
+  assert.deepEqual(saved[0].cfg.rolesByPokemon, { a: { primary: 'tank', secondary: null } }, 'only this team')
+  assert.equal(saved[0].cfg.enabled, true)
+  assert.deepEqual(saved.map((j) => j.seed), plain.map((j) => j.seed), 'the draws do not depend on roles')
+  let captured
+  const teams = [[mon('a')], [mon('b')]]
+  const out = await searchTeams({ teams, gymId, roles, draws: 3, domain: 'x', estimate: async ({ jobs }) => { captured = jobs; return [0, 1, 1, 0, 0, 'draw'] } })
+  assert.equal(captured.length, 6)
+  assert.equal(captured[0].cfg.rolesByPokemon.a.primary, 'tank')
+  assert.equal('cfg' in captured[3], false)
+  assert.deepEqual(out.results.map((r) => r.outcomes), [[0, 1, 1], [0, 0, 'draw']])
+  assert.equal(out.bestIndex, 1)
+})
+
+test('a saved role changes where the Pokémon opens in the simulated battle', async () => {
+  const { playSessionEncounter } = await import('./sessionSimulate.mjs')
+  const colOf = (roles) => {
+    let col
+    const [job] = winChanceJobs({ gymId, team: [mon('a')], draws: 1, roles })
+    playSessionEncounter({ ...job, maxTurns: 1, observe: (s) => { col = s.state.sides[0].team[0].pos.col } })
+    return col
+  }
+  assert.equal(colOf({ a: { primary: 'tank', secondary: null } }), 0)
+  assert.equal(colOf({ a: { primary: 'ranged', secondary: null } }), 2)
+})

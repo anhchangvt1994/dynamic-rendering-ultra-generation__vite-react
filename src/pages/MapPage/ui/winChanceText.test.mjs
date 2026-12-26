@@ -38,3 +38,10 @@ test('running, idle and failures have their own text; failures are errors withou
   assert.match(winChanceText({ status: 'failed', code: 'worker' }).note, /thử lại/i)
   assert.match(winChanceText({ status: 'failed', code: 'unknown' }).note, /thử lại/i)
 })
+
+test('the estimate says when it played with the saved roles', () => {
+  const t = winChanceText({ status: 'done', savedRoles: true, evidence: 'roles', summary: { samples: 32, percent: 50, low: 34, high: 66 } })
+  assert.match(t.note, /vai trò bạn đã lưu/)
+  assert.doesNotMatch(t.note, /Auto mặc định/)
+  assert.match(t.note, /ngoài phạm vi kiểm định/)
+})

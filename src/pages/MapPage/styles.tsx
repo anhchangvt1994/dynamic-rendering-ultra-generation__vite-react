@@ -391,6 +391,37 @@ export const MapStyle = styled.div`
     font-weight: 900;
     font-variant-numeric: tabular-nums;
   }
+  .mp-advice {
+    flex: 1 0 100%;
+    min-width: 0;
+    display: grid;
+    justify-items: start;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .mp-advice p,
+  .mp-advice ul,
+  .mp-advice ol {
+    margin: 0;
+  }
+  .mp-card-text .mp-advice p {
+    display: block;
+  }
+  .mp-card-text .mp-moves b {
+    display: inline;
+    font-weight: 800;
+  }
+  .mp-moves {
+    display: grid;
+    gap: 6px;
+    padding: 0;
+    list-style: none;
+  }
+  .mp-moves-locked {
+    opacity: 0.75;
+  }
   .mp-battle:disabled:not([aria-busy='true']) {
     cursor: not-allowed;
     filter: grayscale(0.8);

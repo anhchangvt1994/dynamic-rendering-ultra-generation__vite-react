@@ -1,4 +1,5 @@
 import { GYMS } from '../../MapPage/data/gyms.mjs'
+import { defaultAutoConfig } from '../auto/schema.mjs'
 import { playSessionEncounter } from './sessionSimulate.mjs'
 
 /**
@@ -38,10 +39,18 @@ export function winChanceEligibility(team) {
   return null
 }
 
-export function winChanceJobs({ gymId, team, draws = WIN_CHANCE.draws, domain = 'win-chance-v1', comparison = false }) {
+/** The Auto config of a real battle with this team's saved roles; null when none is saved (the engine then suggests them). */
+function configFor(team, roles) {
+  const rolesByPokemon = Object.fromEntries(team.filter((c) => roles?.[c.uid]?.primary).map((c) => [c.uid, roles[c.uid]]))
+  return Object.keys(rolesByPokemon).length ? { ...defaultAutoConfig(), enabled: true, rolesByPokemon } : null
+}
+
+/** `roles`: the account's saved `rolesByPokemon`. They change how the team opens and plays, never which draws are used. */
+export function winChanceJobs({ gymId, team, draws = WIN_CHANCE.draws, domain = 'win-chance-v1', comparison = false, roles = null }) {
   const gym = GYMS.find((g) => g.id === gymId)
   if (!gym) throw Error(`Unknown gym ${gymId}`)
   const playerLevel = Math.round(team.reduce((s, c) => s + c.level, 0) / team.length)
+  const cfg = configFor(team, roles)
   const identity = comparison ? 'shared-candidate-draws' : team.map((c) => [c.uid, c.species, c.level])
   return Array.from({ length: draws }, (_, i) => ({
     pick: { kind: 'gym', id: gym.id, rosterSeed: seedOf([domain, gym.id, identity, i, 'roster']) },
@@ -50,6 +59,7 @@ export function winChanceJobs({ gymId, team, draws = WIN_CHANCE.draws, domain = 
     playerLevel,
     mapContext: { gyms: GYMS, npcs: [], zoneKind: 'grass', regionId: gym.region },
     maxTurns: WIN_CHANCE.maxTurns,
+    ...(cfg ? { cfg } : {}),
   }))
 }
 

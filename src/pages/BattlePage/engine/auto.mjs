@@ -25,24 +25,24 @@ const cellKey = (c, path) => {
 const hpPct = (c) => (c?.maxHp ? (100 * c.hp) / c.maxHp : 0)
 const hasAnyStatus = (c) => Object.keys(c?.statuses ?? {}).length > 0
 
-const REDIRECT_IDS = new Set(['follow-me', 'rage-powder'])
+export const REDIRECT_IDS = new Set(['follow-me', 'rage-powder'])
 const PROTECT_IDS = new Set(['protect', 'detect', 'endure', 'spiky-shield', 'baneful-bunker', 'kings-shield', 'obstruct', 'silk-trap', 'burning-bulwark'])
 const PROTECT_VOLATILES = new Set(['protect', 'endure', 'spikyshield', 'banefulbunker', 'kingsshield', 'obstruct', 'silktrap', 'burningbulwark'])
-const isProtectMove = (m) => PROTECT_IDS.has(m?.id) || PROTECT_VOLATILES.has(m?.effect?.volatile)
-const SCREEN_IDS = new Set(['reflect', 'light-screen', 'aurora-veil', 'tailwind', 'safeguard', 'mist'])
-const TEAM_HEAL_IDS = new Set(['jungle-healing', 'lunar-blessing', 'life-dew', 'floral-healing', 'heal-pulse'])
+export const isProtectMove = (m) => PROTECT_IDS.has(m?.id) || PROTECT_VOLATILES.has(m?.effect?.volatile)
+export const SCREEN_IDS = new Set(['reflect', 'light-screen', 'aurora-veil', 'tailwind', 'safeguard', 'mist'])
+export const TEAM_HEAL_IDS = new Set(['jungle-healing', 'lunar-blessing', 'life-dew', 'floral-healing', 'heal-pulse'])
 const CURE_TEAM_IDS = new Set(['heal-bell', 'aromatherapy'])
 const ALLY_BUFF_IDS = new Set(['helping-hand', 'aromatic-mist', 'coaching', 'howl'])
 const HAZARD_IDS = new Set(['stealth-rock', 'spikes', 'toxic-spikes', 'sticky-web'])
 
-function isHealSelf(m) {
+export function isHealSelf(m) {
   if (!m) return false
   if (m.heal) return true
   if (['moonlight', 'morning-sun', 'synthesis', 'shore-up', 'wish', 'rest', 'swallow'].includes(m.id)) return true
   return m.official?.category === 'heal' && m.target === 'self'
 }
 
-function isSetupMove(m) {
+export function isSetupMove(m) {
   if (!m || m.cls !== 'status' || isHealSelf(m) || SCREEN_IDS.has(m.id)) return false
   if (m.target !== 'self' && m.target !== 'allies') return false
   return Object.values(m.effect?.boosts ?? {}).some((v) => v > 0)

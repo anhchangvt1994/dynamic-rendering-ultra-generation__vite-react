@@ -18,7 +18,7 @@ const boostsDamage = (item) => POWER_ITEMS.has(item) || Boolean(heldItemOf(item)
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
 
 /** Expected share of the defender's HP one use of `m` removes (no crit, average roll, accuracy, spread penalty, items). */
-function hitFraction(a, d, m) {
+export function hitFraction(a, d, m) {
   const physical = m.cls === 'physical'
   let atk = physical ? a.stats.atk : a.stats.spa
   let def = physical ? d.stats.def : d.stats.spd
