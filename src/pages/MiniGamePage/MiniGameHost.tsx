@@ -21,6 +21,8 @@ import { createBoard as createTileBoard, removePair as removePracticePair, isCom
 import Burst from './Burst'
 import ComboMeter from './ComboMeter'
 import GiftChest from './GiftChest'
+import HeldRewardList from 'pages/BagPage/HeldRewardList'
+import { refreshHeld } from 'pages/BagPage/heldStore'
 import Confetti from './hub/ConfettiFall'
 import { nextRun, tierOf } from './combo.mjs'
 import { boardComplete, remainingMs, ringProgress } from './countdown.mjs'
@@ -269,6 +271,7 @@ export default function MiniGameHost({
             game === 'candy' || game === 'block-lab' || game === 'silhouette-atelier' ? { round: round.id, moves: movesRef.current } : { round: round.id }
           )
           setOutcome(receipt)
+          if (Object.keys(receipt.held ?? {}).length) refreshHeld()
           setBarPct(before ? pct(before.xp, before.level) : 0)
           setPhase('result')
           return
@@ -515,6 +518,12 @@ export default function MiniGameHost({
               ? `${individual.nickname ?? nameOf(individual.speciesId)} · Thân thiết Lv ${bond}`
               : 'Chọn độ khó'}
           </p>
+          <p className="mg-sub">
+            {game === 'lucky-spin'
+              ? 'Tài khoản: hoàn tất cả 3 lượt quay có 20% cơ hội nhận thêm 1 đồ mang theo.'
+              : 'Tài khoản: thắng có cơ hội nhận thêm 1 đồ mang theo — Dễ 20% · Vừa 25% · Khó 30%.'}
+            {' '}Chơi thử không nhận vật phẩm.
+          </p>
           {preloadingMemoryArt && <p className="mg-sub" role="status">Đang chuẩn bị hình Pokémon…</p>}
           <ul className="mg-list mg-tiers">
             {([1, 2, 3] as const).map((d) => {
@@ -642,6 +651,7 @@ export default function MiniGameHost({
                   }
                   settling.current = true
                   setOutcome({ ...result.receipt, status: 'won', spinOutcome: result.outcome, spinRewards: result.rewards } as Receipt)
+                  if (Object.keys(result.receipt?.held ?? {}).length) refreshHeld()
                   void mg.refresh()
                   setPhase('result')
                 }}
@@ -744,6 +754,7 @@ export default function MiniGameHost({
                 </p>
               )}
               {outcome.gifts.length > 0 && <GiftChest items={outcome.gifts} />}
+              <HeldRewardList held={outcome.held} />
               {outcome.levelUp && <span className="mg-levelup">Lên cấp {outcome.level}!</span>}
               {outcome.needs && (
                 <p className="mg-sub">

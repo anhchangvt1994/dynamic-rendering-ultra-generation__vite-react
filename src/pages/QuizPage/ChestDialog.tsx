@@ -1,4 +1,5 @@
 import styled from 'styled-components'
+import HeldRewardList from 'pages/BagPage/HeldRewardList'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { TIERS, isValuable, itemById, itemSprite } from './items.mjs'
@@ -17,6 +18,7 @@ const speciesOf = (id: number) => catalog.species.find((e) => e.id === id)
 export type Chest = {
   kind: 'combo' | 'special'
   gifts: string[]
+  held?: Record<string, number>
   /** the round that won it: what opening it takes off the list */
   round: string
   /** set when the chest also carries shards (not on legacy rounds) */
@@ -689,6 +691,7 @@ export default function ChestDialog({
           </button>
           <p className="kicker">{COPY[chest.kind].kicker}</p>
           <h2 id="quiz-chest-title">{COPY[chest.kind].title}</h2>
+          <p className="hint">Rương mới: {chest.kind === 'combo' ? '30%' : '65%'} cơ hội nhận thêm 1 đồ mang theo.</p>
           <p className="hint" aria-live="polite">
             {phase === 'open'
               ? `${chest.gifts.length} món đã vào túi · chạm thẻ để xem`
@@ -706,6 +709,7 @@ export default function ChestDialog({
             </button>
           ) : (
             <>
+              <HeldRewardList held={chest.held} />
               <ul className="cards">
                 {chest.gifts.map((id, i) => {
                   const item = itemById(id)

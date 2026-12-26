@@ -2,6 +2,22 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createServerEngine } from './server.ts'
 
+test('held rewards survive both immediate verdicts and unopened-chest reloads without becoming ordinary gifts', async () => {
+  const chests = [
+    { kind: 'combo', round: 'held-round', gifts: ['rare-candy'], held: { leftovers: 1 } },
+    { kind: 'special', round: 'held-round', gifts: ['protein'], held: { lifeorb: 1 } },
+  ]
+  const engine = createServerEngine(client({
+    quiz_status: { data: { ...STATUS, chests }, error: null },
+    quiz_answer: { data: { ...STATUS, outcome: 'right', answer_id: 25, chests }, error: null },
+  }))
+  const status = await engine.status()
+  const verdict = await engine.answer({ id: 'held-round' }, 25)
+  assert.deepEqual(status.chests.map(c => c.held), [{ leftovers: 1 }, { lifeorb: 1 }])
+  assert.deepEqual(verdict.chests.map(c => c.held), [{ leftovers: 1 }, { lifeorb: 1 }])
+  assert.deepEqual(status.chests.map(c => c.gifts), [['rare-candy'], ['protein']])
+})
+
 const ROUND = {
   id: 'r-1',
   options: [25, 4, 7, 1],

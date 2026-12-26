@@ -15,6 +15,7 @@ import { Pokeball } from 'components/common/FieldIcon'
 import { GENERATIONS } from 'pages/HomePage/catalog.mjs'
 import { refreshBag, useBagStore } from 'pages/BagPage/bagStore'
 import { refreshShards } from 'pages/BagPage/shardStore'
+import { refreshHeld } from 'pages/BagPage/heldStore'
 import { useAccount } from 'app/supabase/account'
 import {
   findGuess,
@@ -492,6 +493,7 @@ export default function QuizPage() {
           setLostStreak(result.outcome === 'right' ? 0 : streakBefore)
           setChests(result.chests)
           if (result.gift || result.chests.length) refreshBag()
+          if (engine.rewards && result.chests.some((chest) => Object.keys(chest.held ?? {}).length)) refreshHeld()
           // the result takes over; Enter / the button moves on
           requestAnimationFrame(() => nextRef.current?.focus())
         })

@@ -84,6 +84,7 @@ export type Receipt = {
   exp: number
   tp?: number
   gifts: string[]
+  held?: Record<string, number>
   cost: { hunger: number; clean: number; fun: number }
   xp: number
   level: number

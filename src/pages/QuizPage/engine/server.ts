@@ -52,6 +52,7 @@ const toStatus = (data: any): Status => ({
   chests: (data.chests ?? []).map((chest: any) => ({
     kind: chest.kind,
     gifts: chest.gifts,
+    held: chest.held,
     round: chest.round,
     roundId: chest.chest_reward_version === 1 ? chest.round : undefined,
   })),
