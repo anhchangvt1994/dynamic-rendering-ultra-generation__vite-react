@@ -1,8 +1,7 @@
 const UNAVAILABLE = {
   empty: 'Đội hình đang trống, chưa ước tính được.',
-  'held-item': 'Chưa ước tính cho đội có Pokémon giữ vật phẩm.',
-  'team-size': 'Chỉ ước tính cho đội có 4–6 Pokémon.',
-  level: 'Chỉ ước tính khi mọi Pokémon trong đội ở level 27–46.',
+  'team-size': 'Đội hình phải có 1–6 Pokémon.',
+  level: 'Build Pokémon phải có level hợp lệ 1–100.',
 }
 
 /** Copy for the Gym card's pre-battle win-chance estimate. headline is null whenever there is no number to show. */
@@ -13,7 +12,7 @@ export function winChanceText(state) {
     case 'done':
       return {
         headline: `Auto thắng khoảng ${state.summary.percent}% (trong 150 lượt)`,
-        note: `Ước tính từ ${state.summary.samples} trận mô phỏng với đội hình hiện tại và Auto mặc định (sai số lấy mẫu: ${state.summary.low}% đến ${state.summary.high}%); đội hình đối thủ mỗi trận có thể khác. Độ chính xác chưa được kiểm định với IV/EV và chiêu thức riêng của đội bạn.`,
+        note: `Ước tính từ ${state.summary.samples} trận mô phỏng với ${state.teamLabel ?? 'đội hình hiện tại'} và Auto mặc định (sai số lấy mẫu: ${state.summary.low}% đến ${state.summary.high}%); đội hình đối thủ mỗi trận có thể khác. Độ chính xác chưa được kiểm định với IV/EV và chiêu thức riêng của đội bạn.${state.evidence ? ' Đội này ngoài phạm vi kiểm định; chỉ là mô phỏng tham khảo.' : ''}`,
         error: false,
       }
     case 'unavailable':

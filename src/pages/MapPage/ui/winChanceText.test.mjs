@@ -13,12 +13,19 @@ test('a finished estimate names the event, the horizon and its basis', () => {
   assert.equal(t.error, false)
 })
 
-test('cases outside the validated scope say so instead of showing a number', () => {
-  assert.equal(winChanceText({ status: 'unavailable', reason: 'held-item' }).headline, null)
-  assert.match(winChanceText({ status: 'unavailable', reason: 'held-item' }).note, /giữ vật phẩm/)
+test('research scope warns without blocking a simulation result; invalid teams still have no number', () => {
+  const result=winChanceText({status:'done',evidence:'level',summary:{samples:32,percent:50,low:34,high:66}})
+  assert.match(result.headline,/50%/)
+  assert.match(result.note,/ngoài phạm vi kiểm định/)
   assert.match(winChanceText({ status: 'unavailable', reason: 'empty' }).note, /trống/)
-  assert.match(winChanceText({ status: 'unavailable', reason: 'team-size' }).note, /4–6 Pokémon/)
-  assert.match(winChanceText({ status: 'unavailable', reason: 'level' }).note, /27–46/)
+  assert.match(winChanceText({ status: 'unavailable', reason: 'team-size' }).note, /1–6/)
+  assert.match(winChanceText({ status: 'unavailable', reason: 'level' }).note, /1–100/)
+})
+
+test('independent suggested-team estimate is never labeled as the current saved team',()=>{
+ const t=winChanceText({status:'done',teamLabel:'đội đề xuất chưa áp dụng',summary:{samples:32,percent:50,low:34,high:66}})
+ assert.match(t.note,/đội đề xuất chưa áp dụng/)
+ assert.doesNotMatch(t.note,/với đội hình hiện tại/)
 })
 
 test('running, idle and failures have their own text; failures are errors without a number', () => {
